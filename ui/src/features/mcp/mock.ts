@@ -8,6 +8,8 @@
  */
 import {
   PLUGIN_AUDIT_NAME_PREFIX,
+  type ActionActor,
+  type ChangeUndo,
   type McpAuditEntry,
   type McpClient,
   type McpGrant,
@@ -17,6 +19,9 @@ import {
   type Response,
 } from "../../api/generated";
 import { errorResponse, type MockCore } from "../../api/mockMail";
+import { answerMailAction, mailBatchUndo } from "../../api/mockMailActions";
+import { answerPim, type PimRequest } from "../pim/mock";
+import { pimChangeUndo } from "../pim/mockChanges";
 
 /** The requests this feature answers. */
 export const MCP_REQUESTS = [
@@ -157,6 +162,119 @@ export function simulateContextRead(core: MockCore, clientId: string, edit = fal
   return allowed;
 }
 
+/**
+ * An entry with its undo's state of now (R9, ADR 0259), worked out from the
+ * recorded mail batch or PIM change like the core's `mcp_audit_page`.
+ */
+function withUndoState(core: MockCore, entry: McpAuditEntry): McpAuditEntry {
+  const undo = entry.undo;
+  if (undo === undefined || undo.state === "not-undoable") return entry;
+  const { handle } = undo;
+  const now =
+    handle.kind === "mail"
+      ? mailBatchUndo(core, handle.batch_id)
+      : pimChangeUndo(core.data.features.pim, handle.change_id);
+  const state: ChangeUndo =
+    now.state === "undoable"
+      ? { state: "undoable", handle, until: now.until }
+      : { state: now.state, handle };
+  return { ...entry, undo: state };
+}
+
+/** Who writes in {@link simulateAgentWrite}: an MCP client or a plug-in. */
+export type SimulatedWriter =
+  { kind: "mcp-client"; clientId: string } | { kind: "plugin"; pluginId: string; name: string };
+
+/** The write requests {@link simulateAgentWrite} runs: a mail action or an event, contact or task write. */
+export type SimulatedWrite = Extract<Request, { type: "ApplyMailAction" }> | PimRequest;
+
+/** The undo of a write's answer: its mail batch or PIM change, or why it has none. */
+function undoOfAnswer(response: Response): ChangeUndo {
+  if (response.type === "MailActionQueued") {
+    const { batch_id, undo_until } = response.result;
+    return batch_id === null || undo_until === null
+      ? { state: "not-undoable", reason: "delete-permanently" }
+      : { state: "undoable", handle: { kind: "mail", batch_id }, until: undo_until };
+  }
+  const undo = "undo" in response ? response.undo : undefined;
+  return undo === undefined
+    ? { state: "not-undoable", reason: "unsupported" }
+    : { state: "undoable", handle: { kind: "pim", change_id: undo.change_id }, until: undo.until };
+}
+
+/**
+ * Simulates a write of an agent or plug-in (demos and tests) like the core's
+ * MCP write path (R9, ADR 0259): runs `request`, writes the audit entry
+ * (`operation`; a plug-in's is `plugin:<id> <operation>`) with the batch or
+ * change it recorded (or why there is none), and for a mail batch emits
+ * `AgentChangedMail` for the mail window's notice. Answers the write's
+ * answer.
+ */
+export function simulateAgentWrite(
+  core: MockCore,
+  writer: SimulatedWriter,
+  operation: string,
+  request: SimulatedWrite,
+): Response {
+  const s = state(core);
+  const client =
+    writer.kind === "mcp-client"
+      ? s.clients.find((c) => c.id === writer.clientId && c.revoked_at === null)
+      : undefined;
+  if (writer.kind === "mcp-client" && client === undefined) {
+    return errorResponse("not_found", `MCP client ${writer.clientId}`);
+  }
+  const actor: ActionActor =
+    writer.kind === "plugin"
+      ? { kind: "plugin", plugin_id: writer.pluginId }
+      : { kind: "mcp-client", client_id: writer.clientId };
+  const actorName = writer.kind === "plugin" ? writer.name : (client?.name ?? "");
+  const response =
+    request.type === "ApplyMailAction" ? answerMailAction(core, request) : answerPim(core, request);
+  if (response.type === "Error") return response;
+  const undo = undoOfAnswer(response);
+  if (
+    response.type === "MailActionQueued" &&
+    undo.state === "undoable" &&
+    undo.handle.kind === "mail"
+  ) {
+    const result = response.result;
+    const messages = result.message_ids.length;
+    core.emit({
+      type: "AgentChangedMail",
+      change: {
+        actor,
+        actor_name: actorName,
+        kind: result.kind,
+        messages,
+        conversations: result.conversations,
+        batch_id: undo.handle.batch_id,
+        undo_until: undo.until,
+        summary: {
+          id: `undo-agent-mail-${result.kind}`,
+          args: { actor: actorName, count: messages },
+        },
+      },
+    });
+  }
+  s.audit.push({
+    id: s.nextAudit++,
+    client_id: writer.kind === "mcp-client" ? writer.clientId : null,
+    client_name: actorName,
+    at: new Date().toISOString(),
+    kind: "tool",
+    name:
+      writer.kind === "plugin"
+        ? `${PLUGIN_AUDIT_NAME_PREFIX}${writer.pluginId} ${operation}`
+        : operation,
+    outcome: "allowed",
+    detail: null,
+    undo,
+  });
+  core.emit({ type: "McpClientsChanged" });
+  return response;
+}
+
 export function answerMcp(core: MockCore, request: McpRequest): Response {
   const s = state(core);
   switch (request.type) {
@@ -223,7 +341,8 @@ export function answerMcp(core: MockCore, request: McpRequest): Response {
         )
         .filter((e) => before === null || e.id < before)
         .sort((a, b) => b.id - a.id)
-        .slice(0, limit);
+        .slice(0, limit)
+        .map((e) => withUndoState(core, e));
       return { type: "McpAudit", entries: structuredClone(entries) };
     }
     case "GetMcpServerInfo":

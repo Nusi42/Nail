@@ -10,3 +10,17 @@
 undo-state-undoable = Can be undone until { $until }
 undo-state-done = Undone
 undo-state-expired = Can no longer be undone
+
+## What an undo did (the activity log's Undo, the undo notice)
+
+undo-result-undone = Undone.
+undo-result-undone-mail = Undone. The attendees got mail about it.
+
+## The question before undoing a change whose mail went out (PimUndoQuestion)
+
+window-undo-pim-question = Undo a change
+undo-pim-question-note = Mail that already went out cannot be taken back.
+undo-pim-send-update = Undo and send update
+undo-pim-send-cancellation = Undo and send cancellation
+undo-pim-without-mail = Undo without mail
+undo-pim-keep = Keep the change

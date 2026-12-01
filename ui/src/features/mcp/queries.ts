@@ -9,6 +9,7 @@ import type {
   McpRateLimitIssue,
   McpRateLimits,
   McpScope,
+  PluginId,
 } from "../../api/generated";
 import { useClient } from "../../state/queries";
 import { AUDIT_PAGE } from "../../state/queries";
@@ -20,7 +21,8 @@ export const mcpKeys = {
   all: ["mcp"] as const,
   clients: ["mcp", "clients"] as const,
   server: ["mcp", "server"] as const,
-  audit: (clientId: McpClientId | null) => ["mcp", "audit", clientId] as const,
+  audit: (clientId: McpClientId | null, pluginId: PluginId | null = null) =>
+    ["mcp", "audit", clientId, pluginId] as const,
   allAudit: ["mcp", "audit"] as const,
 };
 
@@ -112,11 +114,11 @@ export function useMcpServerInfo() {
   });
 }
 
-/** The audit log, newest first, paged with `before`. */
-export function useMcpAudit(clientId: McpClientId | null) {
+/** The audit log (of a client, or of a plug-in's writes), newest first, paged with `before`. */
+export function useMcpAudit(clientId: McpClientId | null, pluginId: PluginId | null = null) {
   const client = useClient();
   return useInfiniteQuery({
-    queryKey: mcpKeys.audit(clientId),
+    queryKey: mcpKeys.audit(clientId, pluginId),
     initialPageParam: null as number | null,
     queryFn: async ({ pageParam }): Promise<McpAuditEntry[]> =>
       (
@@ -124,7 +126,7 @@ export function useMcpAudit(clientId: McpClientId | null) {
           {
             type: "ListMcpAudit",
             client_id: clientId,
-            plugin_id: null,
+            plugin_id: pluginId,
             before: pageParam,
             limit: AUDIT_PAGE,
           },

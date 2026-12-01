@@ -4,6 +4,9 @@
  * outs, vetoes, time spent), its background jobs (schedule, events, last
  * run and how it ended, next run, "Run now") and its CPU time against the
  * hourly quota — plus everything it adds (extensions, MCP tools).
+ * R9 (ADR 0259): "Changes" lists what the plug-in changed in mail,
+ * calendars, contacts and tasks — the MCP activity log filtered to its
+ * writes (`../mcp/AuditLog.tsx`), each with its Undo.
  */
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -20,6 +23,7 @@ import { useClient } from "../../state/queries";
 import { contributionItems, hookMessageId, isRunning } from "./extensions";
 import { pluginKeys, usePluginActivity } from "./queries";
 import { ContributionList } from "./InstallDialog";
+import { AuditLog } from "../mcp/AuditLog";
 
 /** CPU use as a share of the quota, 0–100 (whole percent). */
 export function cpuPercent(usedMs: number, quotaMs: number): number {
@@ -185,6 +189,18 @@ function Adds({ plugin }: { plugin: PluginInfo }) {
   );
 }
 
+/** What the plug-in changed, with Undo (R9). */
+function Changes({ plugin }: { plugin: PluginInfo }) {
+  const t = useT();
+  return (
+    <div data-part="plugin-activity.changes">
+      <h4 data-part="plugin-activity.heading">{t("plugin-activity-changes")}</h4>
+      <p data-part="plugin-activity.changes.hint">{t("plugin-activity-changes-hint")}</p>
+      <AuditLog clientId={null} plugin={{ id: plugin.id, name: plugin.manifest.name }} />
+    </div>
+  );
+}
+
 /** The "Activity" section of a plug-in in the manager. */
 export function Activity({ plugin }: { plugin: PluginInfo }) {
   const t = useT();
@@ -246,6 +262,7 @@ export function Activity({ plugin }: { plugin: PluginInfo }) {
           )}
         </>
       )}
+      <Changes plugin={plugin} />
       <Adds plugin={plugin} />
     </div>
   );

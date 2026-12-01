@@ -50,6 +50,10 @@ export const handleMcpEvent: FeatureEventHandler = (event, { queryClient }) => {
       mcpStore.getState().noteAccess(event.client_id, event.client_name, event.edit);
       void queryClient.invalidateQueries({ queryKey: mcpKeys.allAudit });
       break;
+    // R9: an agent's or plug-in's mail batch has a new log entry with its Undo.
+    case "AgentChangedMail":
+      void queryClient.invalidateQueries({ queryKey: mcpKeys.allAudit });
+      break;
   }
 };
 

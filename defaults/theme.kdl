@@ -4179,6 +4179,13 @@ theme "default" mode="system" {
     // the mail window's notice of an agent's change, the Undo notices of
     // calendar, contact and task changes (ui/src/features/undo and the
     // features that show them). Their parts go here.
+    part "mcp-audit.undo" { display "flex"; flex-wrap "wrap"; align-items "center"; gap "$space.xs"; }
+    part "mcp-audit.undo.state" { font-size "$font-size.sm"; color "$color.fg-muted"; }
+    part "mcp-audit.undo[state=\"done\"] mcp-audit.undo.state" { color "$color.success"; }
+    part "mcp-audit.undo.result" { font-size "$font-size.sm"; font-weight "$font-weight.medium"; }
+    part "mcp-audit.undo.result[outcome=\"refused\"]" { color "$color.danger"; }
+    part "plugin-activity.changes" { display "flex"; flex-direction "column"; gap "$space.xs"; }
+    part "plugin-activity.changes.hint" { margin 0; font-size "$font-size.sm"; color "$color.fg-muted"; }
     // ---- end of R9 undo ----
 
     // ---- R9 (ADR 0259): About Nail, the rail's states, the action cursor ----

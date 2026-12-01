@@ -458,6 +458,22 @@ function applyMailAction(core: MockCore, targets: MessageTarget[], action: MailA
   return { type: "MailActionQueued", result };
 }
 
+/**
+ * The undo state of batch `batchId` as the MCP activity log shows it (R9,
+ * ADR 0259: `ChangeUndo`): undoable until when, undone, or expired (also
+ * when the mock never made it).
+ */
+export function mailBatchUndo(
+  core: MockCore,
+  batchId: MailBatchId,
+): { state: "undoable" | "done" | "expired"; until: string } {
+  const batch = batchesOf(core.data).get(batchId);
+  if (!batch) return { state: "expired", until: new Date(0).toISOString() };
+  const until = new Date(batch.until).toISOString();
+  if (batch.undone) return { state: "done", until };
+  return { state: batch.until < Date.now() ? "expired" : "undoable", until };
+}
+
 function undoMailAction(core: MockCore, batchId: MailBatchId): Response {
   const d = core.data;
   const batch = batchesOf(d).get(batchId);

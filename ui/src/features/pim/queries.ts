@@ -27,6 +27,8 @@ import type {
 } from "../../api/generated";
 import type { NailClient } from "../../api/client";
 import { useClient } from "../../state/queries";
+import type { UiStore } from "../../state/uiStore";
+import { offerPimUndo } from "./undoNotice";
 
 export const pimKeys = {
   all: ["pim"] as const,
@@ -60,6 +62,11 @@ export const pimKeys = {
 export interface PimWriteContext {
   client: NailClient;
   queryClient: QueryClient;
+  /**
+   * The app's UI store: with it, a write whose change can be undone offers
+   * Undo in the undo notice (R9, `./undoNotice.ts`).
+   */
+  store?: UiStore;
 }
 
 /** Refetches all PIM data (after a write; the core's events do the same). */
@@ -69,7 +76,7 @@ export function invalidatePim(queryClient: QueryClient): void {
 
 type ResponseOf<T extends Response["type"]> = Extract<Response, { type: T }>;
 
-/** Sends a PIM write and refetches PIM data. */
+/** Sends a PIM write, refetches PIM data and offers the change's Undo. */
 export async function pimWrite<T extends Response["type"]>(
   ctx: PimWriteContext,
   request: Request,
@@ -77,6 +84,7 @@ export async function pimWrite<T extends Response["type"]>(
 ): Promise<ResponseOf<T>> {
   const response = await ctx.client.request(request, expected);
   invalidatePim(ctx.queryClient);
+  if (ctx.store !== undefined) offerPimUndo(ctx.store, request, response);
   return response;
 }
 

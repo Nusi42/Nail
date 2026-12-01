@@ -1,0 +1,103 @@
+/**
+ * The Undo cell of an activity log entry (R9, ADR 0259): a write's recorded
+ * change with its state — Undo while it can be undone ("Can be undone until
+ * 10:41"), disabled with the reason once it was undone, expired or never
+ * could be ("Sent mail cannot be taken back.") — and what the undo did
+ * ("Undone.", or the core's refusal). Reads and entries from before R9 have
+ * no undo and show nothing. The MCP clients' log and the plug-in activity
+ * view (the same log, `./AuditLog.tsx`) both use it; the undo itself is the
+ * undo feature's (`../undo/run.ts`, which asks first when mail went out).
+ */
+import { useQueryClient } from "@tanstack/react-query";
+import { useId, useState } from "react";
+import {
+  NOT_UNDOABLE_REASON_MESSAGE_IDS,
+  type ChangeUndo,
+  type LocalizedMessage,
+  type McpAuditEntry,
+} from "../../api/generated";
+import { useLocale, useT } from "../../i18n/I18nProvider";
+import { useClient } from "../../state/queries";
+import { useUiStoreApi } from "../../state/uiStore";
+import { outcomeText, undoChange, type UndoOutcome } from "../undo/run";
+import { formatAuditTime } from "./auditTime";
+
+/** The state the cell shows: an undo whose window passed counts as expired. */
+export function shownUndoState(undo: ChangeUndo, now: number): ChangeUndo["state"] {
+  return undo.state === "undoable" && !(Date.parse(undo.until) > now) ? "expired" : undo.state;
+}
+
+/** Why the button is (not) enabled, as a text. */
+function stateText(undo: ChangeUndo, state: ChangeUndo["state"], locale: string): LocalizedMessage {
+  switch (state) {
+    case "undoable":
+      return {
+        id: "undo-state-undoable",
+        args: { until: undo.state === "undoable" ? formatAuditTime(undo.until, locale) : "" },
+      };
+    case "done":
+      return { id: "undo-state-done" };
+    case "expired":
+      return { id: "undo-state-expired" };
+    case "not-undoable":
+      return {
+        id: NOT_UNDOABLE_REASON_MESSAGE_IDS[
+          undo.state === "not-undoable" ? undo.reason : "unsupported"
+        ],
+      };
+  }
+}
+
+export function AuditUndo({ entry, call }: { entry: McpAuditEntry; call: string }) {
+  const t = useT();
+  const locale = useLocale();
+  const id = useId();
+  const client = useClient();
+  const store = useUiStoreApi();
+  const queryClient = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  const [outcome, setOutcome] = useState<UndoOutcome | null>(null);
+  const [now] = useState(Date.now);
+  const undo = entry.undo;
+  if (undo === undefined) return null;
+  const state = shownUndoState(undo, now);
+  const text = stateText(undo, state, locale);
+  const result = outcome === null ? null : outcomeText(outcome);
+  const run = async () => {
+    if (undo.state !== "undoable") return;
+    setBusy(true);
+    setOutcome(null);
+    setOutcome(await undoChange({ client, store, queryClient }, undo.handle));
+    setBusy(false);
+  };
+  return (
+    <div data-part="mcp-audit.undo" data-state={state} aria-busy={busy || undefined}>
+      <button
+        type="button"
+        data-part="form.button"
+        data-action="undo"
+        disabled={state !== "undoable" || busy}
+        aria-label={t("mcp-audit-undo-label", {
+          call,
+          time: formatAuditTime(entry.at, locale),
+        })}
+        aria-describedby={`${id}-state`}
+        onClick={() => void run()}
+      >
+        {t("common-undo")}
+      </button>
+      <span data-part="mcp-audit.undo.state" id={`${id}-state`}>
+        {t(text.id, text.args)}
+      </span>
+      {result !== null && outcome !== null && (
+        <span
+          data-part="mcp-audit.undo.result"
+          data-outcome={outcome.kind}
+          role={outcome.kind === "refused" ? "alert" : "status"}
+        >
+          {t(result.id, result.args)}
+        </span>
+      )}
+    </div>
+  );
+}

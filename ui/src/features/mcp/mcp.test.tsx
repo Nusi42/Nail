@@ -391,7 +391,8 @@ describe("mcp mock and helpers", () => {
       before: null,
       limit: 10,
     });
-    expect(plugin).toMatchObject({ entries: [{ id: 99, undo: { state: "undoable" } }] });
+    // The mock never made `batch-1`: its undo is listed as expired, like the core's.
+    expect(plugin).toMatchObject({ entries: [{ id: 99, undo: { state: "expired" } }] });
     expect(plugin.type === "McpAudit" && plugin.entries).toHaveLength(1);
     expect(answerMcp(core, { type: "GetMcpServerInfo" })).toMatchObject({
       info: { running: true },

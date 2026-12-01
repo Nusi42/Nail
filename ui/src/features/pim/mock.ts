@@ -13,7 +13,7 @@
  * import of uploaded text. Writes answer with queued operation ids and the
  * "replay" reports `PimOpStatus` plus a change event, like the PIM queue.
  */
-import { MAX_EVENT_TEXT, PIM_UNDO_ISSUE_MESSAGE_IDS } from "../../api/generated";
+import { MAX_EVENT_TEXT } from "../../api/generated";
 import type {
   AddressBook,
   Calendar,
@@ -62,6 +62,13 @@ import {
   sameOccurrence,
 } from "./mockExpand";
 import { demoPim, emptyContactFields, emptyEventFields, emptyTaskFields } from "./mockSeed";
+import {
+  planPimUndo,
+  recordPimChange,
+  snapshotOf,
+  UNDOABLE_PIM_WRITES,
+  type PimCollection,
+} from "./mockChanges";
 import {
   dateString,
   instantMs,
@@ -127,8 +134,7 @@ export const PIM_REQUESTS = [
   "CompleteTask",
   "MoveTask",
   "DeleteTask",
-  // R9 (ADR 0259): undo of a change; like the core, no save records one yet,
-  // so every change is unknown (answered like an expired one).
+  // R9 (ADR 0259): undo of a recorded change (`./mockChanges.ts`).
   "UndoPimChange",
   "TaskFromMessage",
   "SearchPim",
@@ -893,8 +899,62 @@ export function fireReminder(core: MockCore, id: string): Reminder | null {
 // ---------------------------------------------------------------------------
 // The answer
 
-/** Answers a PIM request like the core will (ADR 0058). */
+/**
+ * Answers a PIM request like the core will (ADR 0058); an event, contact or
+ * task write records its change for undo (R9, `./mockChanges.ts`).
+ */
 export function answerPim(core: MockCore, request: PimRequest): Response {
+  const pim = state(core);
+  const collection = pim.unsupported ? undefined : UNDOABLE_PIM_WRITES[request.type];
+  if (collection === undefined) return answerPimRequest(core, request);
+  const before = snapshotOf(pim[collection]);
+  return recordPimChange(pim, collection, before, answerPimRequest(core, request));
+}
+
+/** Undoes a recorded change (R9): asks first when mail went out with it. */
+function undoChange(
+  core: MockCore,
+  request: Extract<PimRequest, { type: "UndoPimChange" }>,
+): Response {
+  const pim = state(core);
+  const plan = planPimUndo(pim, request.change_id, request.send_update);
+  if ("refused" in plan) return plan.refused;
+  if ("ask" in plan) {
+    return { type: "PimChangeUndone", result: { outcome: "ask", question: plan.ask } };
+  }
+  const list: { id: string }[] = pim[plan.collection];
+  const kept = list.filter((item) => !plan.remove.includes(item.id));
+  for (const item of plan.restore) {
+    const at = kept.findIndex((k) => k.id === item.id);
+    if (at >= 0) kept[at] = item;
+    else kept.push(item);
+  }
+  list.splice(0, list.length, ...kept);
+  plan.done();
+  const [first] = plan.restore.length > 0 ? plan.restore : [];
+  const op_ids = queue(core, undoSource(pim, plan.collection, first), [
+    plan.collection === "events"
+      ? eventsChanged(pim.calendars.map((c) => c.id))
+      : plan.collection === "contacts"
+        ? contactsChanged(pim.addressBooks.map((b) => b.id))
+        : tasksChanged(pim.calendars.map((c) => c.id)),
+  ]);
+  return {
+    type: "PimChangeUndone",
+    result: { outcome: "undone", op_ids, mail_sent: plan.mailSent },
+  };
+}
+
+/** The source an undo is queued on: its first restored item's, else the local one. */
+function undoSource(pim: PimMockState, collection: PimCollection, item: unknown): string {
+  if (item === undefined) return "local";
+  if (collection === "contacts") {
+    return sourceOfBook(pim, (item as Contact).address_book_id);
+  }
+  return sourceOfCalendar(pim, (item as { calendar_id: string }).calendar_id);
+}
+
+function answerPimRequest(core: MockCore, request: PimRequest): Response {
   const pim = state(core);
   if (pim.unsupported) {
     return errorResponse("unsupported", `${request.type} is not wired yet (M3a WP75)`);
@@ -1593,12 +1653,7 @@ export function answerPim(core: MockCore, request: PimRequest): Response {
       return { type: "PimDeleted", op_ids };
     }
     case "UndoPimChange":
-      return {
-        type: "Error",
-        code: "not_found",
-        message: `change ${request.change_id} not found`,
-        localized: { id: PIM_UNDO_ISSUE_MESSAGE_IDS.expired },
-      };
+      return undoChange(core, request);
     case "TaskFromMessage": {
       const message = core.data.messages.find((m) => m.id === request.message_id);
       if (!message) return notFound(`message ${request.message_id}`);

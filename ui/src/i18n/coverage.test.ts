@@ -50,6 +50,7 @@ import * as shellMessages from "../features/shell/messages";
 import * as windowsMessages from "../features/windows/messages";
 import * as popoutMessages from "../features/popout/messages";
 import * as layoutEditorMessages from "../features/layout-editor/messages";
+import * as undoMessages from "../features/undo/messages";
 import { KEY_CONTEXTS as PLUGIN_KEY_CONTEXTS } from "../api/generated";
 import { KEY_CONTEXTS } from "../features/customization/editorModel";
 import { shippedCatalogs } from "./catalogs";
@@ -91,6 +92,8 @@ const FEATURE_MESSAGES = [
   pickersMessages,
   // R6 (ADR 0239): the shared dialog pattern.
   dialogMessages,
+  // R9 (ADR 0259): undo for agents, plug-ins and calendar edits.
+  undoMessages,
 ];
 
 const srcDir = resolve(process.cwd(), "src");

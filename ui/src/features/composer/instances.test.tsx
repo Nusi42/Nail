@@ -663,6 +663,8 @@ describe("window model", () => {
     // R6 review: deleting contacts, an Exchange server rule.
     "pim-delete-contacts",
     "exchange-server-rule-delete",
+    // R9 (ADR 0259): the question before undoing a change whose mail went out.
+    "undo-pim-question",
   ]);
 
   it("makes only confirmations modal", () => {

@@ -690,3 +690,21 @@ pim-settings-import-hint = Add events, tasks and contacts from .ics and .vcf fil
 pim-settings-keywords = calendar contacts tasks address book subscription webcal ics vcf caldav carddav colour reminders import
 
 ## R9 (ADR 0259): the Undo notices of calendar, contact and task changes
+
+pim-undo-event-created = Event created.
+pim-undo-event-changed = Event changed.
+pim-undo-event-deleted = Event deleted.
+pim-undo-contact-created = Contact created.
+pim-undo-contact-changed = Contact changed.
+# $count (number) — contacts deleted
+pim-undo-contacts-deleted = { $count ->
+    [one] Contact deleted.
+   *[other] { $count } contacts deleted.
+    }
+pim-undo-task-created = Task created.
+pim-undo-task-changed = Task changed.
+pim-undo-task-completed = Task completed.
+pim-undo-task-reopened = Task marked as not done.
+pim-undo-task-deleted = Task deleted.
+pim-undo-saved = Change saved.
+pim-undo-deleted = Deleted.

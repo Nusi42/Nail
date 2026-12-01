@@ -281,3 +281,6 @@ plugin-veto-plugin = Plug-in “{ $plugin }”:
 plugin-veto-expired = This was too long ago. Send the message again to check it once more.
 
 ## R9 (ADR 0259): the Undo of the plug-in activity view
+
+plugin-activity-changes = Changes
+plugin-activity-changes-hint = What the plug-in changed in your mail, calendars, contacts and tasks. You can undo a change for an hour.

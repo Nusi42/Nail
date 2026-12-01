@@ -38,6 +38,7 @@ import { CONFLICT_CHOICES } from "./common";
 import { DIALOGS, PIM_SETTINGS_WIDGET } from "./names";
 import { SIMPLE_FREQUENCIES } from "./recurrence";
 import { VIEW_KINDS } from "./time";
+import { PIM_CHANGE_WHATS } from "./undoNotice";
 
 /** Prefixes of message ids written literally in this feature's sources. */
 export const prefixes: readonly string[] = ["pim-"];
@@ -83,5 +84,7 @@ export function runtimeIds(): string[] {
     ...PRIORITY_KEYS.map((p) => `pim-priority-${p}`),
     ...TASK_STATUSES.map((s) => `pim-task-status-${s}`),
     ...CALENDAR_COLORS.map((c) => `pim-color-${c.id}`),
+    // R9: the Undo notices of the user's own changes (`./undoNotice.ts`).
+    ...PIM_CHANGE_WHATS.map((what) => `pim-undo-${what}`),
   ];
 }
