@@ -259,13 +259,31 @@ fn failure_text(err: &ApiError) -> LocalizedMessage {
         .unwrap_or_else(|| LocalizedMessage::for_code(err.code))
 }
 
-fn idempotency_key(request: &CallToolRequestParams) -> Option<String> {
-    request
-        .arguments
-        .as_ref()
-        .and_then(|a| a.get("idempotency_key"))
-        .and_then(Value::as_str)
-        .map(str::to_owned)
+/// A write call's idempotency key and the digest of the request it names
+/// (the call's arguments without the key).
+#[derive(Debug, Clone)]
+pub(crate) struct IdempotencyKey {
+    key: String,
+    request: String,
+}
+
+/// What an idempotency key is remembered with: the digest of its request
+/// and the result.
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+struct Remembered {
+    request: String,
+    result: McpWriteResult,
+}
+
+fn idempotency_key(request: &CallToolRequestParams) -> Option<IdempotencyKey> {
+    let arguments = request.arguments.as_ref()?;
+    let key = arguments.get("idempotency_key")?.as_str()?.to_owned();
+    let mut rest = arguments.clone();
+    rest.remove("idempotency_key");
+    Some(IdempotencyKey {
+        key,
+        request: nail_store::mcp_request_digest(&Value::Object(rest)),
+    })
 }
 
 /// The `_meta` of a write result: the confirmation, if any.
@@ -354,13 +372,17 @@ impl<D: McpData> Shared<D> {
         &self,
         client: &McpClient,
         tool: &str,
-        key: Option<&str>,
+        key: Option<&IdempotencyKey>,
         plan: &Plan,
         outcome: &WriteOutcome,
     ) {
         if let (Some(key), WriteOutcome::Result(result)) = (key, outcome) {
-            let (id, key, tool) = (client.id.clone(), key.to_owned(), tool.to_owned());
-            let value = serde_json::to_value(result).unwrap_or(Value::Null);
+            let remembered = Remembered {
+                request: key.request.clone(),
+                result: result.clone(),
+            };
+            let (id, key, tool) = (client.id.clone(), key.key.clone(), tool.to_owned());
+            let value = serde_json::to_value(remembered).unwrap_or(Value::Null);
             let at = now();
             let ttl = i64::try_from(IDEMPOTENCY_TTL_SECS).unwrap_or(i64::MAX);
             if let Err(err) = self
@@ -389,7 +411,7 @@ impl<D: McpData> Shared<D> {
         self: Arc<Self>,
         client: McpClient,
         tool: String,
-        key: Option<String>,
+        key: Option<IdempotencyKey>,
         plan: Plan,
         id: ConfirmationId,
     ) -> WriteOutcome {
@@ -418,7 +440,7 @@ impl<D: McpData> Shared<D> {
             },
             Err(err) => WriteOutcome::Failed(err),
         };
-        self.record(&client, &tool, key.as_deref(), &plan, &outcome)
+        self.record(&client, &tool, key.as_ref(), &plan, &outcome)
             .await;
         outcome
     }
@@ -428,7 +450,7 @@ impl<D: McpData> Shared<D> {
         self: &Arc<Self>,
         client: &McpClient,
         tool: &str,
-        key: Option<&str>,
+        key: Option<&IdempotencyKey>,
         plan: Plan,
         confirmation: &ConfirmationId,
     ) -> watch::Receiver<Option<WriteOutcome>> {
@@ -445,7 +467,7 @@ impl<D: McpData> Shared<D> {
         let (client, tool, key, id) = (
             client.clone(),
             tool.to_owned(),
-            key.map(str::to_owned),
+            key.cloned(),
             confirmation.clone(),
         );
         tokio::spawn(async move {
@@ -584,7 +606,7 @@ pub(crate) async fn call<D: McpData>(
     }
     let key = idempotency_key(request);
     if let Some(k) = &key
-        && !is_idempotency_key(k)
+        && !is_idempotency_key(&k.key)
     {
         let err = ErrorData::invalid_params(
             "invalid idempotency_key: 1 to 128 printable ASCII characters without spaces",
@@ -601,12 +623,19 @@ pub(crate) async fn call<D: McpData>(
             .await;
         return Err(err);
     }
+    let refused = |failure: Failure| async move {
+        let result = shared
+            .audited(client, McpCallKind::Tool, tool, Err::<(), _>(failure))
+            .await;
+        let failure = result.err().unwrap_or(Failure::Api(ApiError::internal("")));
+        Ok::<_, ErrorData>(CallToolResponse::from(failure_result(&failure)))
+    };
     let serial = match &key {
-        Some(k) => Some(shared.writes.lock_key(&client.id, k).await),
+        Some(k) => Some(shared.writes.lock_key(&client.id, &k.key).await),
         None => None,
     };
     if let Some(k) = &key {
-        let (id, k2) = (client.id.clone(), k.clone());
+        let (id, k2) = (client.id.clone(), k.key.clone());
         let since = now() - i64::try_from(IDEMPOTENCY_TTL_SECS).unwrap_or(i64::MAX);
         let earlier = shared
             .store
@@ -617,18 +646,32 @@ pub(crate) async fn call<D: McpData>(
                 None
             });
         if let Some((earlier_tool, value)) = earlier {
+            let conflict =
+                |detail: String| refused(Failure::Api(ApiError::new(ErrorCode::Conflict, detail)));
             if earlier_tool != tool {
-                let failure = Failure::Api(ApiError::new(
-                    ErrorCode::Conflict,
-                    format!("the idempotency_key was used for {earlier_tool}"),
-                ));
-                let result = shared
-                    .audited(client, McpCallKind::Tool, tool, Err::<(), _>(failure))
-                    .await;
-                let failure = result.err().unwrap_or(Failure::Api(ApiError::internal("")));
-                return Ok(failure_result(&failure).into());
+                return conflict(format!("the idempotency_key was used for {earlier_tool}")).await;
             }
-            if let Ok(result) = serde_json::from_value::<McpWriteResult>(value) {
+            // Results remembered before requests were (a day at most):
+            // taken as the same request.
+            let remembered = serde_json::from_value::<Remembered>(value.clone())
+                .ok()
+                .or_else(|| {
+                    serde_json::from_value::<McpWriteResult>(value)
+                        .ok()
+                        .map(|result| Remembered {
+                            request: k.request.clone(),
+                            result,
+                        })
+                });
+            if let Some(remembered) = &remembered
+                && remembered.request != k.request
+            {
+                return conflict(format!(
+                    "the idempotency_key was used for another {tool} request"
+                ))
+                .await;
+            }
+            if let Some(Remembered { result, .. }) = remembered {
                 shared
                     .audit(
                         Some(client),
@@ -642,13 +685,6 @@ pub(crate) async fn call<D: McpData>(
             }
         }
     }
-    let refused = |failure: Failure| async move {
-        let result = shared
-            .audited(client, McpCallKind::Tool, tool, Err::<(), _>(failure))
-            .await;
-        let failure = result.err().unwrap_or(Failure::Api(ApiError::internal("")));
-        Ok::<_, ErrorData>(CallToolResponse::from(failure_result(&failure)))
-    };
     if let Err(limited) = shared
         .limiter
         .check(client, crate::limits::Window::Writes, 1)
@@ -697,7 +733,7 @@ pub(crate) async fn call<D: McpData>(
     // again, which checks that it names the same request (review M4a).
     let key_confirmed = match &key {
         Some(k) => {
-            let (actor, k) = (by.actor.clone(), k.clone());
+            let (actor, k) = (by.actor.clone(), k.key.clone());
             shared
                 .store
                 .call(move |s| s.has_confirmation_key(&actor, &k))
@@ -718,11 +754,16 @@ pub(crate) async fn call<D: McpData>(
     if !asks {
         let outcome = shared.run_plan(&by, &plan).await;
         shared
-            .record(client, tool, key.as_deref(), &plan, &outcome)
+            .record(client, tool, key.as_ref(), &plan, &outcome)
             .await;
         return Ok(tool_result(&outcome).into());
     }
-    let new = shared.new_confirmation(&plan, by, tool.to_owned(), key.clone());
+    let new = shared.new_confirmation(
+        &plan,
+        by,
+        tool.to_owned(),
+        key.as_ref().map(|k| k.key.clone()),
+    );
     let (confirmation, existing): (Confirmation, bool) = match shared.broker.submit(new).await {
         Ok(Submitted::New(c)) => (c, false),
         Ok(Submitted::Existing(c)) => (c, true),
@@ -763,14 +804,14 @@ pub(crate) async fn call<D: McpData>(
     if let Some(result) = early {
         let outcome = WriteOutcome::Result(result);
         shared
-            .record(client, tool, key.as_deref(), &plan, &outcome)
+            .record(client, tool, key.as_ref(), &plan, &outcome)
             .await;
         return Ok(tool_result(&outcome).into());
     }
     let id = confirmation.id.clone();
     let kind = plan.kind;
     let form = shared.elicitation(&plan);
-    let rx = shared.wait_for(client, tool, key.as_deref(), plan, &id);
+    let rx = shared.wait_for(client, tool, key.as_ref(), plan, &id);
     drop(serial);
     if elicits(context) {
         if stateless(context) {

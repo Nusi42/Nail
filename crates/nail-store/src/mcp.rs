@@ -21,6 +21,34 @@ pub fn hash_mcp_token(token: &str) -> String {
     hex::encode(Sha256::digest(token.as_bytes()))
 }
 
+/// What a write call's idempotency key is stored with to tell its request
+/// from another one under the same key: lowercase hex SHA-256 of the
+/// arguments' JSON (object keys sorted, so the order a client sends them
+/// in does not matter).
+pub fn mcp_request_digest(arguments: &serde_json::Value) -> String {
+    fn sorted(value: &serde_json::Value) -> serde_json::Value {
+        match value {
+            serde_json::Value::Object(map) => {
+                let mut entries: Vec<_> = map.iter().collect();
+                entries.sort_by(|a, b| a.0.cmp(b.0));
+                serde_json::Value::Object(
+                    entries
+                        .into_iter()
+                        .map(|(k, v)| (k.clone(), sorted(v)))
+                        .collect(),
+                )
+            }
+            serde_json::Value::Array(items) => {
+                serde_json::Value::Array(items.iter().map(sorted).collect())
+            }
+            other => other.clone(),
+        }
+    }
+    // A `Value` always serializes.
+    let json = serde_json::to_vec(&sorted(arguments)).unwrap_or_default();
+    hex::encode(Sha256::digest(&json))
+}
+
 fn client_id(n: i64) -> McpClientId {
     McpClientId(format!("mcp-{n}"))
 }
@@ -427,6 +455,19 @@ mod tests {
             excluded_folders: vec!["work/secret".into()],
             skip_draft_confirmation: true,
         }
+    }
+
+    #[test]
+    fn request_digests_ignore_key_order_and_tell_requests_apart() {
+        let a: serde_json::Value =
+            serde_json::from_str(r#"{"to": ["a@example.com"], "x": {"b": 1, "a": 2}}"#).unwrap();
+        let b: serde_json::Value =
+            serde_json::from_str(r#"{"x": {"a": 2, "b": 1}, "to": ["a@example.com"]}"#).unwrap();
+        let c: serde_json::Value =
+            serde_json::from_str(r#"{"to": ["b@example.com"], "x": {"b": 1, "a": 2}}"#).unwrap();
+        assert_eq!(mcp_request_digest(&a), mcp_request_digest(&b));
+        assert_ne!(mcp_request_digest(&a), mcp_request_digest(&c));
+        assert_eq!(mcp_request_digest(&a).len(), 64);
     }
 
     #[test]

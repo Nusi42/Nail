@@ -152,7 +152,7 @@ pub use mail_batches::{
     MailBatchApplied, MailBatchPlan, MailBatchRecord, MailBatchUndo, MailBatchUndoRest,
     mail_batch_id, parse_mail_batch_id,
 };
-pub use mcp::{McpAuditRecord, hash_mcp_token};
+pub use mcp::{McpAuditRecord, hash_mcp_token, mcp_request_digest};
 pub use plugin_activity::{MAX_ACTIVITY_ERROR, PluginJobState};
 pub use plugins::{
     PluginInstall, PluginLogLine, PluginRecord, check_grants as check_plugin_grants,

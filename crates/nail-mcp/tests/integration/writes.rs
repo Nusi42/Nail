@@ -247,8 +247,20 @@ async fn drafts_run_without_asking_and_retries_do_not_double_act() {
     assert_eq!(by.name, "Claude");
 
     // The same key: the first result, nothing runs again.
-    let again = call(&client, "create_draft", args).await;
+    let again = call(&client, "create_draft", args.clone()).await;
     assert_eq!(value(&again), result);
+    assert_eq!(env.data.written().len(), 2);
+    // The key with another request is refused, and nothing runs.
+    let mut other = args.clone();
+    other["subject"] = json!("Another plan");
+    let refused = call(&client, "create_draft", other).await;
+    assert_eq!(refused.is_error, Some(true));
+    assert_eq!(
+        value(&refused)["error"],
+        "conflict",
+        "{:?}",
+        value(&refused)
+    );
     assert_eq!(env.data.written().len(), 2);
     // The key belongs to create_draft now.
     let other = call(
@@ -279,6 +291,7 @@ async fn drafts_run_without_asking_and_retries_do_not_double_act() {
         [
             ("create_draft", McpOutcome::Allowed),
             ("create_draft", McpOutcome::Allowed),
+            ("create_draft", McpOutcome::Error),
             ("update_draft", McpOutcome::Error),
             ("create_draft", McpOutcome::Error),
         ]
