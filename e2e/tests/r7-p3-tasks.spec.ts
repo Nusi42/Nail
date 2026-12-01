@@ -121,9 +121,13 @@ test("a second time zone from the zone chip adds a gutter to the time grid", asy
 test("the year shades busy days, and an empty range offers the way back", async ({ page }) => {
   const calendar = await open(page);
   await calendar.getByRole("button", { name: "Year", exact: true }).click();
+  // A month's leading and trailing days of other months are hidden: in late
+  // November the next month's busy days would come first.
   await expect(
     calendar
-      .locator('[data-part="calendar.year.grid.day"][data-heat]:not([data-heat="0"])')
+      .locator(
+        '[data-part="calendar.year.grid.day"][data-heat]:not([data-heat="0"]):not([data-state~="outside"])',
+      )
       .first(),
   ).toBeVisible();
 
