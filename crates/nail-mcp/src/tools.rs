@@ -318,7 +318,8 @@ fn read_definitions() -> Vec<Tool> {
         ),
         read_only(
             "list_events",
-            "Calendar events in a range (default: the next 30 days): occurrences of recurring              events expanded, plus the event series and their iCalendar text (read grant).",
+            "Calendar events in a range (default: the next 30 days): occurrences of recurring \
+             events expanded, plus the event series and their iCalendar text (read grant).",
             schema_for_type::<crate::pim::ListEventsArgs>(),
         ),
         read_only(
