@@ -161,9 +161,10 @@ fn write_definitions() -> Vec<Tool> {
             "update_messages",
             "Flag, tag, mark read, move, archive or snooze up to 500 messages (organize grant; the \
              messages' accounts and folders must be granted). Runs through Nail's operation queue \
-             like the user's own changes; there is no undo for it, so reverse a change with the \
-             opposite one. A moved message keeps its id. Asks the user first only if they set this \
-             client to ask.",
+             like the user's own changes. Each call is one change the user can undo in Nail for an \
+             hour (activity log, mail window); there is no undo tool for you, so reverse a change \
+             yourself with the opposite one. A moved message keeps its id. Asks the user first only \
+             if they set this client to ask.",
             schema_for_type::<UpdateMessagesArgs>(),
             false,
             false,
@@ -172,7 +173,8 @@ fn write_definitions() -> Vec<Tool> {
             "delete_messages",
             "Move messages to Trash (organize grant) or, with permanent: true, delete them for good \
              (also needs the permanent-delete grant). Always waits until the user confirms in Nail; \
-             a denial or timeout changes nothing.",
+             a denial or timeout changes nothing. The user can undo a move to Trash in Nail for an \
+             hour; a permanent delete cannot be undone.",
             schema_for_type::<DeleteMessagesArgs>(),
             true,
             false,

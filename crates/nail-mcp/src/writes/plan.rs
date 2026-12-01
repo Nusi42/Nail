@@ -23,6 +23,7 @@ use nail_api::{
 use serde::{Deserialize, Serialize};
 
 use crate::data::McpData;
+use crate::mail_steps::MailStep;
 use crate::server::{Failure, Shared};
 
 /// One before / after line of the audit log: field names and values that
@@ -74,6 +75,9 @@ pub(crate) enum UploadSource {
 pub(crate) enum Action {
     /// Client API requests, in order.
     Requests { requests: Vec<Request> },
+    /// Mail actions run as one undoable batch (R9, ADR 0259;
+    /// [`crate::mail_steps`]).
+    MailSteps { steps: Vec<MailStep> },
     /// Upload the attachments, then save the draft.
     SaveDraft {
         draft: Box<Draft>,
@@ -300,7 +304,7 @@ impl<D: McpData> Shared<D> {
             Response::Queued { op_ids: ids } | Response::PimDeleted { op_ids: ids, .. } => {
                 done.op_ids.extend(op_ids(ids));
             }
-            // P3: a mail action's batch; R9: the user undoes it.
+            // A mail action's batch: the user undoes it (R9, ADR 0259).
             Response::MailActionQueued { result } => done.op_ids.extend(op_ids(&result.op_ids)),
             Response::Done | Response::Scheduled { .. } => {}
             Response::DraftSaved { draft_id } => {
@@ -414,6 +418,10 @@ impl<D: McpData> Shared<D> {
                         break;
                     }
                 }
+            }
+            Action::MailSteps { steps } => {
+                let response = self.data.write_mail(by, steps.clone()).await?;
+                Self::collect(&response, false, &mut done)?;
             }
             Action::SaveDraft { draft, uploads } => {
                 let mut draft = draft.as_ref().clone();
@@ -666,5 +674,14 @@ mod tests {
         let value = serde_json::to_value(&action).unwrap();
         assert_eq!(value["action"], "requests");
         assert_eq!(serde_json::from_value::<Action>(value).unwrap(), action);
+        let steps = Action::MailSteps {
+            steps: vec![MailStep::new(
+                vec![nail_api::MessageTarget::message("m1")],
+                nail_api::MailAction::Trash,
+            )],
+        };
+        let value = serde_json::to_value(&steps).unwrap();
+        assert_eq!(value["action"], "mail_steps");
+        assert_eq!(serde_json::from_value::<Action>(value).unwrap(), steps);
     }
 }

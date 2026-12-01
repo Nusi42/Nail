@@ -124,7 +124,7 @@ the encryption-at-rest default) live in `docs/release-checklist.md` "Human gates
 | Encrypted attachments over MCP | Attachments of encrypted mail are served from the raw (encrypted) message even with the `encrypted` grant. (check) | plan.md M2a follow-ups (ADR 0034) | M |
 | Activity view | An "all entries" MCP activity view for plug-in writes without a client. | plan.md M4a follow-ups (ADR 0083) | S |
 | Audit details | A sealed audit detail, if the activity log should name subjects. | plan.md M4a follow-ups | M |
-| Undo of agent writes | Mail changes of MCP clients (and plug-ins) have no undo the user can reach: per-message requests have none, a conversation batch only the agent's actor may undo. design.md promises it; `mcp-grant-write-intro` and the plug-in guides still say "can be undone". | ADR 0257 | M |
+| Undo of agent writes | Calendar, contact and task changes of MCP clients (and plug-ins) have no undo the user can reach (their mail changes are one batch per call, undoable by the user for an hour, ADR 0259). design.md promises it; `mcp-grant-write-intro` still says "can be undone". | ADR 0257, 0259 | M |
 
 ## Security, encryption and remote UI
 

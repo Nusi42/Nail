@@ -805,7 +805,9 @@ pub(crate) fn summary_json(summary: &MessageSummary) -> Value {
 pub const INSTRUCTIONS: &str = "Nail is the user's email client. Read accounts, folders, messages, \
 threads, calendars, contacts, tasks and rules through the nail:// resources or the read tools. \
 Write tools change mail, drafts, events, contacts, tasks and rules through Nail's operation queue, \
-like the user's own changes (the user can undo rule runs and stop sends in Nail). Deleting, \
+like the user's own changes. The user can undo your mail changes (flags, tags, moves, Trash; \
+each call as one) in Nail for an hour, undo rule runs and stop sends; a permanent delete and sent \
+mail cannot be undone, and there is no undo tool for you. Deleting, \
 sending, invitations and rule changes wait until the user confirms in Nail (or in your client's \
 form where it offers one); a denied or expired confirmation changed nothing. \
 Pass an idempotency_key to retry a write safely. Prompts: summarize_thread, triage_folder, \

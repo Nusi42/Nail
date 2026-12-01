@@ -1,5 +1,8 @@
 //! Mail writes: `update_messages`, `delete_messages`, `create_draft`,
 //! `update_draft`, `send_message`, `edit_open_draft`.
+//!
+//! `update_messages` and `delete_messages` to Trash run as one undoable
+//! mail action batch each (R9, ADR 0259; [`crate::mail_steps`]).
 
 use std::collections::HashMap;
 
@@ -27,6 +30,7 @@ use super::plan::{
 use super::{AuditChange, Ctx, audit, audit_bools};
 use crate::access::Denial;
 use crate::data::McpData;
+use crate::mail_steps::MailStep;
 use crate::server::Failure;
 
 /// Longest text `edit_open_draft` inserts (characters).
@@ -264,35 +268,44 @@ pub(crate) fn deletes(role: FolderRole) -> bool {
     matches!(role, FolderRole::Trash | FolderRole::Junk)
 }
 
-/// Conversation targets of `update_messages` / `delete_messages` (P3,
-/// ADR 0164): each component of the call is one [`MailAction`], resolved
-/// by the core per [`MailAction::reach`] (`ResolveMailTargets`) and run as
-/// one `ApplyMailAction` batch on exactly the resolved messages the grant
-/// covers. Messages outside the grant are left out, never refused (a
-/// refusal would tell the agent they exist), like a remote session's.
-struct Conversations<'a> {
+/// The messages of `update_messages` / `delete_messages` (R9, ADR 0259):
+/// each component of the call is one [`MailAction`] on the messages it
+/// reaches, and the call runs as one undoable batch of [`MailStep`]s.
+/// Messages named by id reach themselves; conversations (P3, ADR 0164)
+/// resolve per [`MailAction::reach`] (`ResolveMailTargets`) to exactly the
+/// messages the grant covers. Messages outside the grant are left out,
+/// never refused (a refusal would tell the agent they exist), like a remote
+/// session's.
+struct Targets<'a> {
     args: &'a [McpConversationArg],
-    /// Messages named beside the conversations (checked already).
+    /// Messages named by id (checked already).
     named: Vec<MessageSummary>,
 }
 
-/// What one action of a conversation call reaches.
+/// What one action of a call reaches.
 struct Reached {
     action: MailAction,
     messages: Vec<MessageSummary>,
     conversations: u32,
 }
 
-impl Conversations<'_> {
+impl Targets<'_> {
     /// The messages `action` reaches, within the grant. Each conversation
     /// is resolved on its own, so the count names only conversations with
     /// at least one message the grant covers (what runs, and nothing that
-    /// hints at hidden ones).
+    /// hints at hidden ones). Without conversations: the named messages.
     async fn reach<D: McpData>(
         &self,
         ctx: &Ctx<'_, D>,
         action: MailAction,
     ) -> Result<Reached, Failure> {
+        if self.args.is_empty() {
+            return Ok(Reached {
+                action,
+                messages: self.named.clone(),
+                conversations: 0,
+            });
+        }
         let mut messages: Vec<MessageSummary> = Vec::new();
         let mut conversations = 0;
         let named: Vec<MessageTarget> = self
@@ -368,6 +381,19 @@ fn check_conversations<D: McpData>(
     Ok(())
 }
 
+/// The messages a call names by id (none beside conversations is fine).
+async fn named_messages<D: McpData>(
+    ctx: &Ctx<'_, D>,
+    ids: &[String],
+    conversations: &[McpConversationArg],
+) -> Result<Vec<MessageSummary>, Failure> {
+    if ids.is_empty() && !conversations.is_empty() {
+        Ok(Vec::new())
+    } else {
+        ctx.target_messages(ids).await
+    }
+}
+
 /// The messages of several reaches, each once, in order.
 fn union_of(reached: &[Reached]) -> Vec<MessageSummary> {
     let mut out: Vec<MessageSummary> = Vec::new();
@@ -381,21 +407,88 @@ fn union_of(reached: &[Reached]) -> Vec<MessageSummary> {
     out
 }
 
-/// The confirmation summary of a conversation call: the action and the
-/// message count of the resolved conversations.
-fn conversation_summary(
-    id: &str,
-    actor: &str,
-    conversations: u32,
-    messages: usize,
-) -> LocalizedMessage {
-    LocalizedMessage::new(id)
-        .arg("actor", actor)
-        .arg("conversations", conversations)
-        .arg("count", messages)
+/// The steps of one batch: each action that reaches messages, on exactly
+/// those messages, in the call's order.
+fn mail_steps(reached: &[Reached]) -> Action {
+    Action::MailSteps {
+        steps: reached
+            .iter()
+            .filter(|r| !r.messages.is_empty())
+            .map(|r| MailStep {
+                targets: r
+                    .messages
+                    .iter()
+                    .map(|m| MessageTarget::message(m.id.clone()))
+                    .collect(),
+                action: r.action.clone(),
+                conversations: r.conversations,
+            })
+            .collect(),
+    }
 }
 
-/// `update_messages`.
+/// The confirmation summary of a call: by id the first id of `ids` with
+/// the message count; with conversations the second, with the counts of
+/// the resolved conversations and messages.
+fn call_summary(
+    actor: &str,
+    (by_id, by_conversation): (&str, &str),
+    reached: &[Reached],
+    conversational: bool,
+    messages: usize,
+) -> LocalizedMessage {
+    if conversational {
+        let conversations = reached.iter().map(|r| r.conversations).max().unwrap_or(0);
+        LocalizedMessage::new(by_conversation)
+            .arg("actor", actor)
+            .arg("conversations", conversations)
+            .arg("count", messages)
+    } else {
+        LocalizedMessage::new(by_id)
+            .arg("actor", actor)
+            .arg("count", messages)
+    }
+}
+
+/// The mail actions of `update_messages`, the flag changes first and the
+/// move, archive or snooze last: the batch is named after its last step
+/// ("archived 3 messages").
+fn update_actions(
+    a: &UpdateMessagesArgs,
+    add_tags: &[String],
+    remove_tags: &[String],
+) -> Vec<MailAction> {
+    let mut actions = Vec::new();
+    if let Some(read) = a.read {
+        actions.push(MailAction::MarkRead { read });
+    }
+    if let Some(flagged) = a.flagged {
+        actions.push(MailAction::Flag { flagged });
+    }
+    if !add_tags.is_empty() || !remove_tags.is_empty() {
+        actions.push(MailAction::Tags {
+            add: add_tags.to_vec(),
+            remove: remove_tags.to_vec(),
+        });
+    }
+    if let Some(folder) = &a.move_to_folder_id {
+        actions.push(MailAction::Move {
+            target: MoveTarget::FolderId(FolderId::new(folder.clone())),
+        });
+    }
+    if a.archive {
+        actions.push(MailAction::Archive);
+    }
+    if let Some(until) = &a.snooze_until {
+        actions.push(MailAction::Snooze {
+            until: until.clone(),
+            wake_folder_id: None,
+        });
+    }
+    actions
+}
+
+/// `update_messages`: one undoable batch (R9, ADR 0259).
 pub(crate) async fn update_messages<D: McpData>(
     ctx: &Ctx<'_, D>,
     a: UpdateMessagesArgs,
@@ -434,58 +527,19 @@ pub(crate) async fn update_messages<D: McpData>(
     if flags.is_empty() && moves == 0 {
         return Err(invalid("nothing to change"));
     }
-    // P3: conversations resolve per action (each one batch).
     let conversational = !a.conversations.is_empty();
-    let mut reached: Vec<Reached> = Vec::new();
-    let messages = if conversational {
-        let named = if a.message_ids.is_empty() {
-            Vec::new()
-        } else {
-            ctx.target_messages(&a.message_ids).await?
-        };
-        let conversations = Conversations {
-            args: &a.conversations,
-            named,
-        };
-        let mut actions = Vec::new();
-        if let Some(read) = a.read {
-            actions.push(MailAction::MarkRead { read });
-        }
-        if let Some(flagged) = a.flagged {
-            actions.push(MailAction::Flag { flagged });
-        }
-        if !add_tags.is_empty() || !remove_tags.is_empty() {
-            actions.push(MailAction::Tags {
-                add: add_tags.clone(),
-                remove: remove_tags.clone(),
-            });
-        }
-        if let Some(folder) = &a.move_to_folder_id {
-            actions.push(MailAction::Move {
-                target: MoveTarget::FolderId(FolderId::new(folder.clone())),
-            });
-        }
-        if a.archive {
-            actions.push(MailAction::Archive);
-        }
-        if let Some(until) = &a.snooze_until {
-            actions.push(MailAction::Snooze {
-                until: until.clone(),
-                wake_folder_id: None,
-            });
-        }
-        for action in actions {
-            reached.push(conversations.reach(ctx, action).await?);
-        }
-        let all = union_of(&reached);
-        if all.is_empty() {
-            return Err(invalid("the conversations have no messages to change"));
-        }
-        all
-    } else {
-        ctx.target_messages(&a.message_ids).await?
+    let targets = Targets {
+        args: &a.conversations,
+        named: named_messages(ctx, &a.message_ids, &a.conversations).await?,
     };
-    let ids: Vec<MessageId> = messages.iter().map(|m| m.id.clone()).collect();
+    let mut reached: Vec<Reached> = Vec::new();
+    for action in update_actions(&a, &add_tags, &remove_tags) {
+        reached.push(targets.reach(ctx, action).await?);
+    }
+    let messages = union_of(&reached);
+    if messages.is_empty() {
+        return Err(invalid("the conversations have no messages to change"));
+    }
     let account_ids = accounts(messages.iter().map(|m| &m.account_id));
     let folders = ctx.folders_of(&account_ids).await?;
     let folder_name = |id: &FolderId| {
@@ -495,7 +549,6 @@ pub(crate) async fn update_messages<D: McpData>(
     };
     let mut changes = Vec::new();
     let mut audit_lines = Vec::new();
-    let mut requests = Vec::new();
     if let Some(read) = a.read {
         changes.push(change(
             "action-field-read",
@@ -536,12 +589,6 @@ pub(crate) async fn update_messages<D: McpData>(
         changes.push(change("action-field-tags", before.clone(), after.clone()));
         audit_lines.push(audit("tags", before, after));
     }
-    if !flags.is_empty() {
-        requests.push(Request::UpdateFlags {
-            message_ids: ids.clone(),
-            change: flags,
-        });
-    }
     let before_folders = joined(messages.iter().map(|m| m.folder_id.as_str()));
     let before_names = {
         let names: Vec<String> = messages.iter().map(|m| folder_name(&m.folder_id)).collect();
@@ -575,10 +622,6 @@ pub(crate) async fn update_messages<D: McpData>(
             before_folders.clone(),
             Some(folder.id.as_str().to_owned()),
         ));
-        requests.push(Request::MoveMessages {
-            message_ids: ids.clone(),
-            target: MoveTarget::FolderId(folder.id),
-        });
     }
     if a.archive {
         let archive = folders
@@ -587,10 +630,6 @@ pub(crate) async fn update_messages<D: McpData>(
             .map(|f| f.name.as_str());
         changes.push(change("action-field-folder", before_names, joined(archive)));
         audit_lines.push(audit("folder", before_folders, Some("archive".into())));
-        requests.push(Request::MoveMessages {
-            message_ids: ids.clone(),
-            target: MoveTarget::Role(FolderRole::Archive),
-        });
     }
     if let Some(until) = &a.snooze_until {
         let at = chrono::DateTime::parse_from_rfc3339(until)
@@ -604,53 +643,25 @@ pub(crate) async fn update_messages<D: McpData>(
             Some(until.clone()),
         ));
         audit_lines.push(audit("snoozed_until", None, Some(until.clone())));
-        requests.push(Request::SnoozeMessages {
-            message_ids: ids,
-            until: until.clone(),
-            wake_folder_id: None,
-        });
     }
-    let summary = if conversational {
-        let requests = reached
-            .iter()
-            .filter(|r| !r.messages.is_empty())
-            .map(|r| Request::ApplyMailAction {
-                targets: r
-                    .messages
-                    .iter()
-                    .map(|m| MessageTarget::message(m.id.clone()))
-                    .collect(),
-                action: r.action.clone(),
-            })
-            .collect();
-        let conversations = reached.iter().map(|r| r.conversations).max().unwrap_or(0);
-        let id = if kind == ActionKind::Trash {
-            "mail-action-confirmation-trash"
-        } else {
-            "mail-action-confirmation-organize"
-        };
-        return Ok(requests_plan(
-            kind,
-            conversation_summary(id, ctx.actor(), conversations, messages.len()),
-            &messages,
-            account_ids,
-            (changes, audit_lines),
-            requests,
-        ));
-    } else if kind == ActionKind::Trash {
-        "confirmation-summary-trash"
+    let ids = if kind == ActionKind::Trash {
+        (
+            "confirmation-summary-trash",
+            "mail-action-confirmation-trash",
+        )
     } else {
-        "confirmation-summary-organize"
+        (
+            "confirmation-summary-organize",
+            "mail-action-confirmation-organize",
+        )
     };
-    Ok(requests_plan(
+    Ok(mail_plan(
         kind,
-        LocalizedMessage::new(summary)
-            .arg("actor", ctx.actor())
-            .arg("count", messages.len()),
+        call_summary(ctx.actor(), ids, &reached, conversational, messages.len()),
         &messages,
         account_ids,
         (changes, audit_lines),
-        requests,
+        mail_steps(&reached),
     ))
 }
 
@@ -661,14 +672,14 @@ fn draft_summary(actor: &str, subject: &str) -> LocalizedMessage {
         .arg("subject", subject)
 }
 
-/// A plan that runs mail `requests` on `messages`.
-fn requests_plan(
+/// A plan that runs `action` on `messages`.
+fn mail_plan(
     kind: ActionKind,
     summary: LocalizedMessage,
     messages: &[MessageSummary],
     accounts: Vec<AccountId>,
     (changes, audit): (Vec<ActionChange>, Vec<AuditChange>),
-    requests: Vec<Request>,
+    action: Action,
 ) -> Plan {
     Plan {
         kind,
@@ -681,7 +692,7 @@ fn requests_plan(
         accounts,
         audit,
         sends: 0,
-        action: Action::Requests { requests },
+        action,
     }
 }
 
@@ -724,8 +735,12 @@ fn deletion_changes(
     )
 }
 
-/// `delete_messages`: Trash, or permanent with its own scope; always
-/// confirmed.
+/// `delete_messages`: Trash (one undoable batch, R9) or permanent with its
+/// own scope (never undoable); always confirmed. With conversations (P3),
+/// Trash reaches the whole thread in its account (ADR 0170: archived copies
+/// and the user's replies in Sent too, never what is in Trash already), a
+/// permanent delete only the messages in Trash or Junk (the core refuses
+/// others: `mail-action-issue-not-in-trash`).
 pub(crate) async fn delete_messages<D: McpData>(
     ctx: &Ctx<'_, D>,
     a: DeleteMessagesArgs,
@@ -739,15 +754,27 @@ pub(crate) async fn delete_messages<D: McpData>(
         ctx.access.require(*scope)?;
     }
     check_conversations(ctx, &a.conversations)?;
-    if !a.conversations.is_empty() {
-        return delete_conversations(ctx, a, kind).await;
+    let conversational = !a.conversations.is_empty();
+    let targets = Targets {
+        args: &a.conversations,
+        named: named_messages(ctx, &a.message_ids, &a.conversations).await?,
+    };
+    let action = if a.permanent {
+        MailAction::DeletePermanently
+    } else {
+        MailAction::Trash
+    };
+    let reached = [targets.reach(ctx, action).await?];
+    let messages = union_of(&reached);
+    if messages.is_empty() {
+        return Err(invalid("the conversations have no messages to delete"));
     }
-    let messages = ctx.target_messages(&a.message_ids).await?;
     let account_ids = accounts(messages.iter().map(|m| &m.account_id));
     let folders = ctx.folders_of(&account_ids).await?;
     // Moving a message in Trash "to Trash" would delete it for good: that
     // needs `permanent` (its own scope and confirmation text).
-    if !a.permanent
+    if !conversational
+        && !a.permanent
         && let Some(m) = messages.iter().find(|m| {
             folders
                 .get(&m.folder_id)
@@ -759,76 +786,36 @@ pub(crate) async fn delete_messages<D: McpData>(
             m.id
         )));
     }
-    let summary_id = if a.permanent {
-        "confirmation-summary-permanent-delete"
+    let action = if a.permanent && !conversational {
+        // By id any message, also outside Trash (Delete permanently of a
+        // conversation reaches only what is in Trash or Junk).
+        Action::Requests {
+            requests: vec![Request::DeleteMessages {
+                message_ids: messages.iter().map(|m| m.id.clone()).collect(),
+                permanent: true,
+            }],
+        }
     } else {
-        "confirmation-summary-trash"
+        mail_steps(&reached)
     };
-    let requests = vec![Request::DeleteMessages {
-        message_ids: messages.iter().map(|m| m.id.clone()).collect(),
-        permanent: a.permanent,
-    }];
-    Ok(requests_plan(
+    let ids = if a.permanent {
+        (
+            "confirmation-summary-permanent-delete",
+            "mail-action-confirmation-permanent-delete",
+        )
+    } else {
+        (
+            "confirmation-summary-trash",
+            "mail-action-confirmation-trash",
+        )
+    };
+    Ok(mail_plan(
         kind,
-        LocalizedMessage::new(summary_id)
-            .arg("actor", ctx.actor())
-            .arg("count", messages.len()),
+        call_summary(ctx.actor(), ids, &reached, conversational, messages.len()),
         &messages,
         account_ids,
         deletion_changes(&messages, &folders, a.permanent),
-        requests,
-    ))
-}
-
-/// `delete_messages` with conversations (P3): Trash reaches the whole thread
-/// in its account (ADR 0170: archived copies and the user's replies in Sent
-/// too, never what is in Trash already), a permanent delete only the messages in Trash or
-/// Junk (the core refuses others: `mail-action-issue-not-in-trash`).
-async fn delete_conversations<D: McpData>(
-    ctx: &Ctx<'_, D>,
-    a: DeleteMessagesArgs,
-    kind: ActionKind,
-) -> Result<Plan, Failure> {
-    let listed = if a.message_ids.is_empty() {
-        Vec::new()
-    } else {
-        ctx.target_messages(&a.message_ids).await?
-    };
-    let conversations = Conversations {
-        args: &a.conversations,
-        named: listed,
-    };
-    let action = if a.permanent {
-        MailAction::DeletePermanently
-    } else {
-        MailAction::Trash
-    };
-    let reached = conversations.reach(ctx, action.clone()).await?;
-    let messages = reached.messages;
-    if messages.is_empty() {
-        return Err(invalid("the conversations have no messages to delete"));
-    }
-    let account_ids = accounts(messages.iter().map(|m| &m.account_id));
-    let folders = ctx.folders_of(&account_ids).await?;
-    let id = if a.permanent {
-        "mail-action-confirmation-permanent-delete"
-    } else {
-        "mail-action-confirmation-trash"
-    };
-    let requests = vec![Request::ApplyMailAction {
-        targets: messages
-            .iter()
-            .map(|m| MessageTarget::message(m.id.clone()))
-            .collect(),
         action,
-    }];
-    Ok(requests_plan(
-        kind,
-        conversation_summary(id, ctx.actor(), reached.conversations, messages.len()),
-        &messages,
-        account_ids,
-        deletion_changes(&messages, &folders, a.permanent),
-        requests,
     ))
 }
 

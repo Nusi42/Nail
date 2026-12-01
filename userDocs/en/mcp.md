@@ -226,11 +226,22 @@ open another message.
 
 - **Like your own changes.** Changes go through Nail's operation queue,
   like your own: they sync to your servers the same way and are written to
-  the activity log with what changed. A rule run can be undone in the
-  Rules window, and a message an agent sends waits in the Outbox for your
-  undo-send delay, where you can stop it. Other changes have no **Undo**:
-  reverse them yourself in Nail (move the message back, remove the flag or
-  tag, change the event, contact or task back).
+  the activity log with what changed.
+- **Undoing an agent's mail changes.** Each `update_messages` or
+  `delete_messages` call to Trash is one change you can undo for **one
+  hour**: with **Undo** on its entry in the activity log (Settings →
+  Agents (MCP)), or on the notice the mail window shows ("Claude archived 20
+  messages"). The undo reverses the whole call — every flag, tag, move or
+  Trash of it, by message id or by conversation — and the messages come
+  back where they were, also on your servers. A message you or anyone
+  changed again since (moved elsewhere, deleted) is left as it is. After
+  the hour, or for a permanent delete, there is no **Undo**; the activity
+  log says why. Only you undo: agents have no undo tool, and one agent
+  cannot undo another's changes.
+- **Other undos.** A rule run can be undone in the Rules window, and a
+  message an agent sends waits in the Outbox for your undo-send delay,
+  where you can stop it. A draft an agent wrote you edit or delete
+  yourself.
 - **Repeating events.** `update_event` changes the whole series, one
   occurrence (`this`, named by its original start) or an occurrence and
   the following ones (`this-and-following`). What the agent leaves out

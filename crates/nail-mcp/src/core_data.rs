@@ -26,6 +26,7 @@ use nail_store::{BlobStore, Store};
 
 use crate::broker::ConfirmationBroker;
 use crate::data::{AttachmentData, DataResult, McpData, MessagePage, SearchOutcome, ThreadData};
+use crate::mail_steps::MailStep;
 
 /// What [`CoreData`] needs from the core.
 pub trait CoreAccess: Send + Sync + 'static {
@@ -63,6 +64,24 @@ pub trait CoreAccess: Send + Sync + 'static {
     ) -> impl Future<Output = Response> + Send {
         let _ = by;
         self.handle(request)
+    }
+
+    /// Runs the mail actions of one write of an MCP client or plug-in as
+    /// one undoable batch (R9, ADR 0259; [`crate::mail_steps`]). The
+    /// default runs each step with [`Self::handle_write`] (a batch each);
+    /// the core overrides it to join them.
+    fn handle_mail_write(
+        &self,
+        by: &ActionAttribution,
+        steps: Vec<MailStep>,
+    ) -> impl Future<Output = Response> + Send {
+        async move {
+            crate::mail_steps::run_one_by_one(steps, |request| async {
+                answered(self.handle_write(by, request).await)
+            })
+            .await
+            .unwrap_or_else(Response::from)
+        }
     }
 
     /// The core's confirmation broker; `None` = the server's store-backed
@@ -273,6 +292,14 @@ impl<C: CoreAccess> McpData for CoreData<C> {
 
     async fn write(&self, by: &ActionAttribution, request: Request) -> DataResult<Response> {
         answered(self.0.handle_write(by, request).await)
+    }
+
+    async fn write_mail(
+        &self,
+        by: &ActionAttribution,
+        steps: Vec<MailStep>,
+    ) -> DataResult<Response> {
+        answered(self.0.handle_mail_write(by, steps).await)
     }
 
     fn confirmations(&self) -> Option<Arc<dyn ConfirmationBroker>> {

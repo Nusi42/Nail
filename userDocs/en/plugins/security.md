@@ -28,9 +28,12 @@ your mail. Nail limits what it can do, and makes what it does visible.
 
 ## What protects your data
 
-- **Writes are yours to undo.** Every change a plug-in makes goes through
-  Nail's operation queue, appears in the undo history and the log like
-  your own changes, and syncs the same way.
+- **Writes are yours to see and undo.** Every change a plug-in makes goes
+  through Nail's operation queue, appears in the log like your own
+  changes, and syncs the same way. Its mail changes you can undo for an
+  hour from its **Activity** or the mail window's notice
+  ([undo](writing-data.md#undo)); a permanent delete always asks you
+  first, because it cannot be undone.
 - **Confirmations.** Deleting always asks you in Nail — a plug-in, an AI
   agent or an agent's own prompt can never confirm a delete for you, and a
   permanent delete is only ever confirmed by you. Sending, invitations and

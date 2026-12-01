@@ -27,6 +27,7 @@ use nail_api::{
 };
 
 use crate::broker::ConfirmationBroker;
+use crate::mail_steps::MailStep;
 
 /// Result of a data call.
 pub type DataResult<T> = Result<T, ApiError>;
@@ -210,7 +211,7 @@ pub trait McpData: Send + Sync + 'static {
     }
 
     /// Runs one write for an MCP client (M4a): the request is the Client
-    /// API request the UI would send (`UpdateFlags`, `SaveDraft`,
+    /// API request the UI would send (`ApplyMailAction`, `SaveDraft`,
     /// `SendDraft`, `CreateEvent`, …); the core runs it through the
     /// operation queue like the user's own writes, attributed to `by`.
     /// The server has checked the grant, the policy and the confirmation
@@ -221,6 +222,19 @@ pub trait McpData: Send + Sync + 'static {
         _request: nail_api::Request,
     ) -> impl Future<Output = DataResult<nail_api::Response>> + Send {
         async { Err(ApiError::unsupported("writes are not available")) }
+    }
+
+    /// Runs the mail actions of one write for an MCP client or plug-in
+    /// (R9, ADR 0259): the core runs the steps as one undoable batch and
+    /// answers one `MailActionQueued`. The default runs each step as its
+    /// own `ApplyMailAction` with [`Self::write`] and merges the answers
+    /// ([`crate::mail_steps::run_one_by_one`]).
+    fn write_mail(
+        &self,
+        by: &ActionAttribution,
+        steps: Vec<MailStep>,
+    ) -> impl Future<Output = DataResult<nail_api::Response>> + Send {
+        crate::mail_steps::run_one_by_one(steps, move |request| self.write(by, request))
     }
 
     /// The confirmation broker the core provides (it wakes waiting calls

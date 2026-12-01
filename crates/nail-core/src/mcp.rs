@@ -9,10 +9,16 @@
 //! context reports to its subscriptions, and makes its address available
 //! to `GetMcpServerInfo`. The returned [`McpRunning`] owns the server; the
 //! transports (`nail serve`, the desktop shell) keep it for their lifetime.
+//!
+//! Writes of agents and plug-ins run as the client's or plug-in's actor
+//! ([`crate::mail_actions::agent_actor`]). Their mail changes are one
+//! undoable batch per write (R9, ADR 0259): the user undoes it from the
+//! activity log or the mail window's notice ([`Event::AgentChangedMail`]).
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use nail_api::undo::{AgentMailChange, agent_mail_summary};
 use nail_api::{ApiError, Event, LocalizedMessage, McpSettings, MessageId, Request, Response};
 use nail_mcp::{CoreAccess, CoreData, McpServer, ServerOptions};
 use nail_store::{BlobStore, MCP_SETTINGS_KEY, Store};
@@ -154,18 +160,15 @@ impl CoreAccess for McpCore {
         // the confirmation and the audit log.
         tracing::debug!(actor = %by.name, "agent write");
         let service = self.0.clone();
-        // P3: a mail action's batch is the agent's (only it can undo it).
+        // A mail action's batch is the agent's (it can undo only its own;
+        // the user any, R9).
         let actor = crate::mail_actions::agent_actor(&by.actor);
+        let by = by.clone();
         async move {
             match request {
                 Request::ApplyMailAction { targets, action } => {
-                    match service
-                        .apply_mail_action(&targets, action, None, &actor)
-                        .await
-                    {
-                        Ok(result) => Response::MailActionQueued { result },
-                        Err(err) => ApiError::from(err).into(),
-                    }
+                    let steps = [nail_mcp::MailStep::new(targets, action)];
+                    mail_write(&service, &by, &steps).await
                 }
                 Request::UndoMailAction { batch_id } => {
                     match service.undo_mail_action(&batch_id, &actor).await {
@@ -176,6 +179,15 @@ impl CoreAccess for McpCore {
                 other => Box::pin(service.handle(other)).await,
             }
         }
+    }
+
+    fn handle_mail_write(
+        &self,
+        by: &nail_api::agents::ActionAttribution,
+        steps: Vec<nail_mcp::MailStep>,
+    ) -> impl Future<Output = Response> + Send {
+        let (service, by) = (self.0.clone(), by.clone());
+        async move { mail_write(&service, &by, &steps).await }
     }
 
     fn confirmations(&self) -> Option<Arc<dyn nail_mcp::broker::ConfirmationBroker>> {
@@ -250,6 +262,47 @@ impl CoreAccess for McpCore {
                 .map_err(ApiError::from)
         }
     }
+}
+
+/// Runs the mail actions of one agent or plug-in write as one batch of its
+/// actor and tells the mail window ([`agent_mail_change`]).
+async fn mail_write(
+    service: &Service,
+    by: &nail_api::agents::ActionAttribution,
+    steps: &[nail_mcp::MailStep],
+) -> Response {
+    let actor = crate::mail_actions::agent_actor(&by.actor);
+    match service.apply_mail_steps(steps, &actor).await {
+        Ok(result) => {
+            if let Some(change) = agent_mail_change(by, &result) {
+                service.broadcast(Event::AgentChangedMail {
+                    change: Box::new(change),
+                });
+            }
+            Response::MailActionQueued { result }
+        }
+        Err(err) => ApiError::from(err).into(),
+    }
+}
+
+/// The mail window's notice of an agent's or plug-in's mail change (R9,
+/// ADR 0259): only for a batch that can be undone.
+fn agent_mail_change(
+    by: &nail_api::agents::ActionAttribution,
+    result: &nail_api::mail_actions::MailActionResult,
+) -> Option<AgentMailChange> {
+    let (batch_id, undo_until) = (result.batch_id.clone()?, result.undo_until.clone()?);
+    let messages = u32::try_from(result.message_ids.len()).unwrap_or(u32::MAX);
+    Some(AgentMailChange {
+        actor: by.actor.clone(),
+        actor_name: by.name.clone(),
+        kind: result.kind,
+        messages,
+        conversations: result.conversations,
+        batch_id,
+        undo_until,
+        summary: agent_mail_summary(&by.name, result.kind, messages),
+    })
 }
 
 type Server = McpServer<CoreData<McpCore>>;
@@ -364,5 +417,41 @@ async fn forward_events(
                 server.ui_context_changed().await;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nail_api::agents::{ActionActor, ActionAttribution};
+    use nail_api::mail_actions::{MailActionKind, MailActionResult};
+
+    fn result(batch: Option<&str>) -> MailActionResult {
+        MailActionResult {
+            batch_id: batch.map(Into::into),
+            op_ids: vec![],
+            kind: MailActionKind::Archive,
+            message_ids: vec!["m1".into(), "m2".into()],
+            conversations: 1,
+            undo_until: batch.map(|_| "2026-12-01T11:00:00Z".to_owned()),
+            left_out: 0,
+        }
+    }
+
+    #[test]
+    fn the_notice_names_the_actor_and_the_batch() {
+        let by = ActionAttribution::new(ActionActor::mcp_client("c1"), "Claude");
+        let change = agent_mail_change(&by, &result(Some("batch-7"))).unwrap();
+        assert_eq!(change.actor, ActionActor::mcp_client("c1"));
+        assert_eq!(change.actor_name, "Claude");
+        assert_eq!((change.messages, change.conversations), (2, 1));
+        assert_eq!(change.batch_id.as_str(), "batch-7");
+        assert_eq!(change.undo_until, "2026-12-01T11:00:00Z");
+        assert_eq!(
+            change.summary,
+            agent_mail_summary("Claude", MailActionKind::Archive, 2)
+        );
+        // No batch (nothing to undo): no notice.
+        assert_eq!(agent_mail_change(&by, &result(None)), None);
     }
 }

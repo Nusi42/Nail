@@ -16,7 +16,8 @@ use nail_api::agents::{
     ConfirmationSource, ConfirmationState,
 };
 use nail_api::mcp::{McpCallKind, McpGrant, McpOutcome, McpRateLimits, McpScope};
-use nail_api::{Event, Request, UiContext};
+use nail_api::{Event, MailAction, MessageTarget, MoveTarget, Request, UiContext};
+use nail_mcp::MailStep;
 use nail_mcp::WriteSettings;
 use nail_store::Store;
 use rmcp::model::{
@@ -416,7 +417,7 @@ async fn every_write_checks_the_grant() {
     let bad = CallToolRequestParams::new("update_messages")
         .with_arguments(json!({"message_ids": "m1"}).as_object().unwrap().clone());
     assert!(client.call_tool(bad).await.is_err());
-    assert_eq!(env.data.write_names(), ["UpdateFlags"]);
+    assert_eq!(env.data.write_names(), ["ApplyMailAction"]);
     drop(client.cancel().await);
 }
 
@@ -585,7 +586,7 @@ async fn policies_relax_or_tighten_confirmations() {
         (Some("No"), Some("Yes"))
     );
     approve(&env.store, &confirmation, waiting).await;
-    assert_eq!(env.data.write_names(), ["SendDraft", "UpdateFlags"]);
+    assert_eq!(env.data.write_names(), ["SendDraft", "ApplyMailAction"]);
 }
 
 #[tokio::test]
@@ -688,7 +689,7 @@ async fn rate_limits_trip_per_client() {
         .await
         .unwrap_err();
     assert!(err.to_string().contains("rate limited"), "{err}");
-    assert_eq!(env.data.write_names(), ["SendDraft", "UpdateFlags"]);
+    assert_eq!(env.data.write_names(), ["SendDraft", "ApplyMailAction"]);
     let entries = audit(&env.store, &id);
     let denied: Vec<_> = entries
         .iter()
@@ -743,7 +744,7 @@ async fn elicitation_in_a_session_approves_sends_but_never_deletes() {
     decide(&env.store, &confirmation, true);
     let deleted = finished(waiting).await;
     assert_eq!(value(&deleted)["status"], "done");
-    assert_eq!(env.data.write_names(), ["SendDraft", "DeleteMessages"]);
+    assert_eq!(env.data.write_names(), ["SendDraft", "ApplyMailAction"]);
 }
 
 #[tokio::test]
@@ -777,7 +778,7 @@ async fn declining_the_form_leaves_the_decision_to_nail() {
     decide(&env.store, &confirmation, true);
     let deleted = finished(waiting).await;
     assert_eq!(value(&deleted)["status"], "done", "{deleted:?}");
-    assert_eq!(env.data.write_names(), ["SendDraft", "DeleteMessages"]);
+    assert_eq!(env.data.write_names(), ["SendDraft", "ApplyMailAction"]);
 
     // The same for a stateless client's MRTR round; denying in Nail denies.
     let (id, token) = create_client(&env.store, "Modern").await;
@@ -793,7 +794,7 @@ async fn declining_the_form_leaves_the_decision_to_nail() {
         value(&denied)["hint"],
         "The user denied this action; nothing changed."
     );
-    assert_eq!(env.data.write_names(), ["SendDraft", "DeleteMessages"]);
+    assert_eq!(env.data.write_names(), ["SendDraft", "ApplyMailAction"]);
 }
 
 #[tokio::test]
@@ -869,21 +870,40 @@ async fn mail_organizing_validates_and_queues() {
     )
     .await;
     assert_eq!(value(&r)["status"], "done", "{r:?}");
-    let written = env.data.written();
-    assert_eq!(written.len(), 2);
-    let Request::UpdateFlags {
-        message_ids,
-        change,
-    } = &written[0]
-    else {
-        panic!()
+    // One batch: each change one step on the named messages, the move
+    // last (the batch is named after it).
+    let on = |ids: &[&str]| -> Vec<MessageTarget> {
+        ids.iter().map(|id| MessageTarget::message(*id)).collect()
     };
-    assert_eq!(message_ids.len(), 2, "duplicates removed");
+    let step = |action: MailAction| Request::ApplyMailAction {
+        targets: on(&["m1", "m3"]),
+        action,
+    };
     assert_eq!(
-        (change.seen, change.add_tags.clone()),
-        (Some(true), vec!["work".to_owned()])
+        env.data.written(),
+        [
+            step(MailAction::MarkRead { read: true }),
+            step(MailAction::Tags {
+                add: vec!["work".into()],
+                remove: vec![]
+            }),
+            step(MailAction::Move {
+                target: MoveTarget::FolderId("work-hr".into())
+            }),
+        ],
+        "duplicates removed"
     );
-    assert!(matches!(&written[1], Request::MoveMessages { .. }));
+    // The audit entry names the batch (the fake records none in the
+    // store, so it shows as expired).
+    let entries = audit(&env.store, &id);
+    assert_eq!(
+        entries.last().and_then(|e| e.undo.clone()),
+        Some(nail_api::undo::ChangeUndo::Expired {
+            handle: nail_api::undo::UndoHandle::Mail {
+                batch_id: "batch-1".into()
+            }
+        })
+    );
     for (args, needle) in [
         (json!({"message_ids": ["m1"]}), "nothing to change"),
         (json!({"message_ids": [], "flagged": true}), "empty"),
@@ -923,15 +943,7 @@ async fn mail_organizing_validates_and_queues() {
     )
     .await;
     assert_eq!(value(&r)["status"], "done");
-    assert_eq!(
-        env.data.write_names(),
-        [
-            "UpdateFlags",
-            "MoveMessages",
-            "MoveMessages",
-            "SnoozeMessages"
-        ]
-    );
+    assert_eq!(env.data.write_names(), ["ApplyMailAction"; 5]);
     drop(client.cancel().await);
 }
 
@@ -1725,9 +1737,9 @@ async fn a_reused_key_never_attaches_another_request_to_a_confirmation() {
     approve(&env.store, &confirmation, waiting).await;
     assert_eq!(
         env.data.written(),
-        [Request::DeleteMessages {
-            message_ids: vec!["m1".into()],
-            permanent: false
+        [Request::ApplyMailAction {
+            targets: vec![MessageTarget::message("m1")],
+            action: MailAction::Trash,
         }]
     );
 }
@@ -1744,8 +1756,8 @@ async fn an_orphaned_confirmation_under_a_key_is_cancelled() {
     // run of the server.
     let args = json!({"message_ids": ["m1"], "idempotency_key": "k2"});
     let payload = json!({
-        "action": "requests",
-        "requests": [{"type": "DeleteMessages", "message_ids": ["m1"], "permanent": false}],
+        "action": "mail_steps",
+        "steps": [MailStep::new(vec![MessageTarget::message("m1")], MailAction::Trash)],
     });
     let orphan = env
         .store
@@ -1830,14 +1842,14 @@ async fn conversations_act_within_the_grant_and_confirm_with_counts() {
     let written = env.data.written();
     assert_eq!(written.len(), 2, "{written:?}");
     for (request, expected) in written.iter().zip([
-        nail_api::MailAction::MarkRead { read: true },
-        nail_api::MailAction::Flag { flagged: true },
+        MailAction::MarkRead { read: true },
+        MailAction::Flag { flagged: true },
     ]) {
         let Request::ApplyMailAction { targets, action } = request else {
             panic!("{request:?}");
         };
         assert_eq!(*action, expected);
-        assert_eq!(*targets, vec![nail_api::MessageTarget::message("m1")]);
+        assert_eq!(*targets, vec![MessageTarget::message("m1")]);
     }
     // A conversation listed in an excluded folder is refused.
     set_grant(
@@ -1887,8 +1899,8 @@ async fn conversations_act_within_the_grant_and_confirm_with_counts() {
     let Some(Request::ApplyMailAction { targets, action }) = env.data.written().pop() else {
         panic!("no mail action");
     };
-    assert_eq!(action, nail_api::MailAction::Trash);
-    assert_eq!(targets, vec![nail_api::MessageTarget::message("m1")]);
+    assert_eq!(action, MailAction::Trash);
+    assert_eq!(targets, vec![MessageTarget::message("m1")]);
     // More than the limit is refused before anything is resolved.
     let many: Vec<Value> = (0..501)
         .map(|i| json!({"thread_id": format!("t{i}")}))

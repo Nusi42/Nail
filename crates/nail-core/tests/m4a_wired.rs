@@ -417,6 +417,40 @@ async fn plugin_writes_jobs_and_tools_run_through_the_core() {
             .any(|m| m.id == target.id)
     })
     .await;
+    // R9 (ADR 0259): the plug-in's Trash is one batch, which the user
+    // undoes from the plug-in's activity view like an agent's.
+    let Response::McpAudit { entries } = f
+        .service
+        .handle(Request::ListMcpAudit {
+            client_id: None,
+            plugin_id: Some(plugin.clone()),
+            before: None,
+            limit: 50,
+        })
+        .await
+    else {
+        panic!("audit expected")
+    };
+    let undo = entries
+        .iter()
+        .find(|e| e.name == "plugin:writer nail.mail.delete")
+        .and_then(|e| e.undo.clone());
+    let Some(nail_api::undo::ChangeUndo::Undoable {
+        handle: nail_api::undo::UndoHandle::Mail { batch_id },
+        ..
+    }) = undo
+    else {
+        panic!("an undoable batch: {undo:?}")
+    };
+    let undone = f.service.handle(Request::UndoMailAction { batch_id }).await;
+    assert!(matches!(undone, Response::Queued { .. }), "{undone:?}");
+    assert!(
+        messages_in(&f.service, MULTI_WORK_ID, FolderRole::Inbox)
+            .await
+            .iter()
+            .any(|m| m.id == target.id),
+        "back in the inbox"
+    );
     assert!(
         log_lines(&f, &plugin)
             .await

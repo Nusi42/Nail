@@ -2,8 +2,9 @@
 
 With the write permissions a plug-in can change mail, drafts, events,
 contacts and tasks. Every write goes through Nail's operation queue — the
-same undo history, sync and log as your own changes — and may first ask
-the user in **Confirmations**.
+same sync and log as your own changes — and may first ask the user in
+**Confirmations**. The user can undo a plug-in's mail changes
+([undo](#undo)).
 
 | API | Permission | Kind of change |
 | --- | --- | --- |
@@ -26,13 +27,23 @@ too; what is in Trash already stays); moves, archive and snooze reach its messag
 `flagged: true` flags its newest message. Mail writes also need
 read access to the messages they name, in the accounts the grant covers.
 
+## Undo
+
+A plug-in's mail change — flags, tags, read state, a move, archive,
+snooze or Trash — is one change per call that you can undo for **one
+hour**: with **Undo** on the write in the plug-in's **Activity**, or on
+the notice the mail window shows. A message changed again since is left
+as it is; a permanent delete and sent mail cannot be undone.
+Only the user undoes: a plug-in has no undo call, and the result of a
+write looks the same whether or not it can be undone.
+
 ## Results
 
 Every write resolves with a `PluginWriteResult`:
 
 | `status` | Meaning |
 | --- | --- |
-| `done` | Queued (undoable). `created` holds the ids of what was created — the draft, event, contact or task (`created[0]`, or `createdId(result)`); `confirmationId` is set when the user approved it. |
+| `done` | Queued. `created` holds the ids of what was created — the draft, event, contact or task (`created[0]`, or `createdId(result)`); `confirmationId` is set when the user approved it. |
 | `denied` | The user denied it. Nothing changed. |
 | `expired` | Nobody decided within the time limit (5 minutes). Nothing changed. |
 | `vetoed` | `nail.mail.send` only: a before-send hook stopped the message (`reasons` names the plug-ins). The draft is kept; the user can send it from Nail. |

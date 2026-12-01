@@ -14,6 +14,10 @@
 //! [`MAIL_UNDO_SECS`], and all but each actor's newest [`MAIL_UNDO_KEEP`], are purged
 //! on every write.
 //!
+//! An actor undoes only its own batches; the local user (`only_of` =
+//! `None`) undoes a batch of any actor, an agent's or a plug-in's too (R9,
+//! ADR 0259).
+//!
 //! # Inverses
 //!
 //! Computed from the message's state right before its operation applies:
@@ -59,7 +63,7 @@ pub fn parse_mail_batch_id(id: &str) -> Option<i64> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MailBatchPlan<'a> {
     /// Who acts (`user`, `remote:<session>`, `mcp:<client>`,
-    /// `plugin:<id>`); only this actor may undo.
+    /// `plugin:<id>`); only this actor and the local user may undo.
     pub actor: &'a str,
     /// `nail_api::mail_actions::MailActionKind` wire name.
     pub kind: &'a str,
@@ -123,7 +127,8 @@ pub enum MailBatchUndo {
         rest: Option<i64>,
     },
     /// Unknown, purged, older than [`MAIL_UNDO_SECS`], or another actor's
-    /// (never told apart, so an actor learns nothing of others' batches).
+    /// when only an actor's own may be undone (never told apart, so an
+    /// actor learns nothing of others' batches).
     Expired,
     /// Undone before.
     UndoneAlready,
@@ -244,10 +249,13 @@ fn plan_one(tx: &Transaction<'_>, op: &Operation) -> Result<Planned> {
 
 /// Drops batches older than [`MAIL_UNDO_SECS`] and all but `actor`'s newest
 /// [`MAIL_UNDO_KEEP`] (the limit is per actor, so an agent's or another
-/// session's writes never evict the user's undo).
-fn purge(tx: &Transaction<'_>, actor: &str, now: i64) -> Result<()> {
+/// session's writes never evict the user's undo; `None`: the age only).
+fn purge(tx: &Transaction<'_>, actor: Option<&str>, now: i64) -> Result<()> {
     let oldest = now.saturating_sub(i64::try_from(MAIL_UNDO_SECS).unwrap_or(i64::MAX));
     tx.execute("DELETE FROM mail_batches WHERE created_at < ?1", [oldest])?;
+    let Some(actor) = actor else {
+        return Ok(());
+    };
     tx.execute(
         "DELETE FROM mail_batches WHERE actor = ?1 AND id NOT IN
            (SELECT id FROM mail_batches WHERE actor = ?1 ORDER BY id DESC LIMIT ?2)",
@@ -415,6 +423,12 @@ fn rest_below(
     Ok(more.then_some(oldest))
 }
 
+/// Whether a batch of `actor` may be undone by `only_of` (`None`: the
+/// local user, who may undo any actor's batch).
+fn may_undo(only_of: Option<&str>, actor: &str) -> bool {
+    only_of.is_none_or(|only| only == actor)
+}
+
 /// The actor of batch `id` when it is in `state`.
 fn batch_actor(tx: &Transaction<'_>, id: i64, state: &str) -> Result<Option<String>> {
     Ok(tx
@@ -516,7 +530,7 @@ impl Store {
                 }
                 None => None,
             };
-            purge(tx, plan.actor, plan.now)?;
+            purge(tx, Some(plan.actor), plan.now)?;
             Ok(MailBatchApplied {
                 batch,
                 queued,
@@ -532,13 +546,20 @@ impl Store {
         self.with_tx(|tx| batch_in_tx(tx, id))
     }
 
-    /// Undoes a batch of `actor` in one transaction: queues its inverses,
-    /// newest first, and marks it `undone`. An inverse whose message is no
-    /// longer where the batch put it, or is gone, is skipped. Answers
-    /// [`MailBatchUndo::Expired`] for unknown, old or other actors'
-    /// batches.
-    pub fn undo_mail_batch(&self, id: i64, actor: &str, now: i64) -> Result<MailBatchUndo> {
-        self.undo_mail_batch_part(id, actor, now, usize::MAX)
+    /// Undoes a batch in one transaction: queues its inverses, newest
+    /// first, and marks it `undone`. An inverse whose message is no longer
+    /// where the batch put it, or is gone, is skipped. `only_of` = the
+    /// actor whose own batches may be undone (`None`: the local user, any
+    /// actor's batch, R9). Answers [`MailBatchUndo::Expired`] for unknown
+    /// and old batches and for other actors' batches when `only_of` names
+    /// one.
+    pub fn undo_mail_batch(
+        &self,
+        id: i64,
+        only_of: Option<&str>,
+        now: i64,
+    ) -> Result<MailBatchUndo> {
+        self.undo_mail_batch_part(id, only_of, now, usize::MAX)
     }
 
     /// The first part of an undo (R5, ADR 0235): like
@@ -549,16 +570,16 @@ impl Store {
     pub fn undo_mail_batch_part(
         &self,
         id: i64,
-        actor: &str,
+        only_of: Option<&str>,
         now: i64,
         limit: usize,
     ) -> Result<MailBatchUndo> {
         self.with_tx(|tx| {
-            purge(tx, actor, now)?;
+            purge(tx, only_of, now)?;
             let Some(record) = batch_in_tx(tx, id)? else {
                 return Ok(MailBatchUndo::Expired);
             };
-            if record.actor != actor {
+            if !may_undo(only_of, &record.actor) {
                 return Ok(MailBatchUndo::Expired);
             }
             if record.undone {
@@ -583,17 +604,17 @@ impl Store {
 
     /// A later part of an undo [`Self::undo_mail_batch_part`] started:
     /// queues at most `limit` of the inverses older than seq `below`,
-    /// newest first, in one transaction. `None` when the batch is gone or
-    /// is not `actor`'s undone batch.
+    /// newest first, in one transaction. `None` when the batch is gone, is
+    /// not undone, or is not `only_of`'s (when it names an actor).
     pub fn undo_mail_batch_rest(
         &self,
         id: i64,
-        actor: &str,
+        only_of: Option<&str>,
         below: i64,
         limit: usize,
     ) -> Result<Option<MailBatchUndoRest>> {
         self.with_tx(|tx| {
-            if batch_actor(tx, id, "undone")?.as_deref() != Some(actor) {
+            if !batch_actor(tx, id, "undone")?.is_some_and(|actor| may_undo(only_of, &actor)) {
                 return Ok(None);
             }
             let (inverses, oldest) = inverses_below(tx, id, Some(below), limit)?;
@@ -705,7 +726,9 @@ mod tests {
         store.enqueue(&moves(&["m2"], "a/Trash")[0]).unwrap();
         let MailBatchUndo::Undone {
             queued, skipped, ..
-        } = store.undo_mail_batch(batch, "user", NOW + 10).unwrap()
+        } = store
+            .undo_mail_batch(batch, Some("user"), NOW + 10)
+            .unwrap()
         else {
             panic!("not undone");
         };
@@ -716,7 +739,9 @@ mod tests {
         // Newest first.
         assert_eq!(queued[0].op.operation.message_id().as_str(), "m3");
         assert_eq!(
-            store.undo_mail_batch(batch, "user", NOW + 11).unwrap(),
+            store
+                .undo_mail_batch(batch, Some("user"), NOW + 11)
+                .unwrap(),
             MailBatchUndo::UndoneAlready
         );
         assert_eq!(store.list_ops(Some(OpState::Pending)).unwrap().len(), 6);
@@ -731,20 +756,84 @@ mod tests {
             .batch
             .unwrap();
         assert_eq!(
-            store.undo_mail_batch(batch, "user", NOW).unwrap(),
+            store.undo_mail_batch(batch, Some("user"), NOW).unwrap(),
             MailBatchUndo::Expired
         );
         assert_eq!(
-            store.undo_mail_batch(batch + 99, "remote:s1", NOW).unwrap(),
+            store
+                .undo_mail_batch(batch + 99, Some("remote:s1"), NOW)
+                .unwrap(),
             MailBatchUndo::Expired
         );
         let late = NOW + i64::try_from(MAIL_UNDO_SECS).unwrap() + 1;
         assert_eq!(
-            store.undo_mail_batch(batch, "remote:s1", late).unwrap(),
+            store
+                .undo_mail_batch(batch, Some("remote:s1"), late)
+                .unwrap(),
             MailBatchUndo::Expired
         );
         assert!(store.mail_batch(batch).unwrap().is_none(), "purged");
         assert_eq!(folder_of(&store, "m1"), "a/Archive");
+    }
+
+    #[test]
+    fn the_local_user_undoes_an_agents_batch_and_other_agents_cannot() {
+        let store = store();
+        let batch = store
+            .apply_mail_batch(&plan("mcp:c1"), &moves(&["m1", "m2", "m3"], "a/Archive"))
+            .unwrap()
+            .batch
+            .unwrap();
+        for other in ["mcp:c2", "plugin:p.x", "remote:s1"] {
+            assert_eq!(
+                store.undo_mail_batch(batch, Some(other), NOW).unwrap(),
+                MailBatchUndo::Expired,
+                "{other}"
+            );
+        }
+        // The user's undo, in parts: the rest is the user's to queue too,
+        // never another agent's.
+        let MailBatchUndo::Undone {
+            record,
+            queued,
+            rest,
+            ..
+        } = store.undo_mail_batch_part(batch, None, NOW, 2).unwrap()
+        else {
+            panic!("the user undoes the agent's batch");
+        };
+        assert_eq!(record.actor, "mcp:c1");
+        assert_eq!(queued.len(), 2);
+        let below = rest.unwrap();
+        assert_eq!(
+            store
+                .undo_mail_batch_rest(batch, Some("mcp:c2"), below, 2)
+                .unwrap(),
+            None
+        );
+        let rest = store
+            .undo_mail_batch_rest(batch, None, below, 2)
+            .unwrap()
+            .unwrap();
+        assert_eq!((rest.queued.len(), rest.rest), (1, None));
+        for id in ["m1", "m2", "m3"] {
+            assert_eq!(folder_of(&store, id), "a/INBOX", "{id}");
+        }
+        assert_eq!(
+            store.undo_mail_batch(batch, None, NOW).unwrap(),
+            MailBatchUndo::UndoneAlready
+        );
+        // The window holds for the user as for the actor.
+        let late = NOW + i64::try_from(MAIL_UNDO_SECS).unwrap() + 1;
+        let again = store
+            .apply_mail_batch(&plan("mcp:c1"), &moves(&["m1"], "a/Archive"))
+            .unwrap()
+            .batch
+            .unwrap();
+        assert_eq!(
+            store.undo_mail_batch(again, None, late).unwrap(),
+            MailBatchUndo::Expired
+        );
     }
 
     #[test]
@@ -788,7 +877,7 @@ mod tests {
         }
         assert!(store.mail_batch(mine).unwrap().is_some());
         assert!(matches!(
-            store.undo_mail_batch(mine, "user", NOW).unwrap(),
+            store.undo_mail_batch(mine, Some("user"), NOW).unwrap(),
             MailBatchUndo::Undone { .. }
         ));
         assert_eq!(folder_of(&store, "m1"), "a/INBOX");
@@ -817,7 +906,7 @@ mod tests {
         assert_eq!(again.batch, None);
         assert_eq!(again.unchanged.len(), 2);
         let MailBatchUndo::Undone { .. } = store
-            .undo_mail_batch(applied.batch.unwrap(), "user", NOW)
+            .undo_mail_batch(applied.batch.unwrap(), Some("user"), NOW)
             .unwrap()
         else {
             panic!("not undone");
@@ -851,7 +940,7 @@ mod tests {
         assert_eq!(gone.batch, None);
         assert!(store.get_message(&MessageId("m1".into())).is_err());
         let MailBatchUndo::Undone { skipped, .. } = store
-            .undo_mail_batch(applied.batch.unwrap(), "user", NOW)
+            .undo_mail_batch(applied.batch.unwrap(), Some("user"), NOW)
             .unwrap()
         else {
             panic!("not undone");
@@ -891,8 +980,9 @@ mod tests {
         assert_eq!(record.conversations, 1);
 
         // The undo in parts of two: newest first, then the rest.
-        let MailBatchUndo::Undone { queued, rest, .. } =
-            store.undo_mail_batch_part(batch, "user", NOW, 2).unwrap()
+        let MailBatchUndo::Undone { queued, rest, .. } = store
+            .undo_mail_batch_part(batch, Some("user"), NOW, 2)
+            .unwrap()
         else {
             panic!("not undone");
         };
@@ -905,19 +995,19 @@ mod tests {
         let below = rest.unwrap();
         assert_eq!(folder_of(&store, "m1"), "a/Archive", "not yet");
         assert_eq!(
-            store.undo_mail_batch(batch, "user", NOW).unwrap(),
+            store.undo_mail_batch(batch, Some("user"), NOW).unwrap(),
             MailBatchUndo::UndoneAlready,
             "never undone twice"
         );
         assert_eq!(
             store
-                .undo_mail_batch_rest(batch, "mcp:c1", below, 2)
+                .undo_mail_batch_rest(batch, Some("mcp:c1"), below, 2)
                 .unwrap(),
             None,
             "another actor's undo goes on nowhere"
         );
         let rest = store
-            .undo_mail_batch_rest(batch, "user", below, 2)
+            .undo_mail_batch_rest(batch, Some("user"), below, 2)
             .unwrap()
             .unwrap();
         assert_eq!(ids(&rest.queued), ["m1"]);
@@ -935,8 +1025,9 @@ mod tests {
             .unwrap()
             .batch
             .unwrap();
-        let MailBatchUndo::Undone { queued, rest, .. } =
-            store.undo_mail_batch_part(batch, "user", NOW, 2).unwrap()
+        let MailBatchUndo::Undone { queued, rest, .. } = store
+            .undo_mail_batch_part(batch, Some("user"), NOW, 2)
+            .unwrap()
         else {
             panic!("not undone");
         };
@@ -991,7 +1082,7 @@ mod tests {
             store.apply_mail_batch_part(&plan("mcp:c1"), Some(batch), &moves(&["m2"], "a/Archive"));
         assert!(matches!(other, Err(Error::Conflict(_))), "{other:?}");
         assert_eq!(folder_of(&store, "m2"), "a/INBOX", "rolled back");
-        store.undo_mail_batch(batch, "user", NOW).unwrap();
+        store.undo_mail_batch(batch, Some("user"), NOW).unwrap();
         let undone =
             store.apply_mail_batch_part(&plan("user"), Some(batch), &moves(&["m2"], "a/Archive"));
         assert!(matches!(undone, Err(Error::Conflict(_))), "{undone:?}");

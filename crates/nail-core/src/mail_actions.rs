@@ -22,11 +22,16 @@
 //!   call. `ResolveMailTargets` answers a list with the count and an
 //!   `as_of` mark (the store's message mark); an apply with the mark
 //!   leaves out messages stored after it.
-//! * **Undo** queues the inverses of the actor's own batch (newest first)
-//!   and marks it undone; a snooze also cancels its wake timer, a junk
-//!   verdict its training.
+//! * **Agents and plug-ins** (R9, ADR 0259): the mail actions of one
+//!   MCP or plug-in write (`update_messages`, `delete_messages` to Trash)
+//!   run as steps of **one** batch ([`Service::apply_mail_steps`]), named
+//!   after the write's last step (its main action).
+//! * **Undo** queues the inverses of a batch (newest first) and marks it
+//!   undone; a snooze also cancels its wake timer, a junk verdict its
+//!   training. Inverses of messages changed since are skipped.
 //! * **Actors**: `user` (the UI), `remote:<session>`, `mcp:<client>`,
-//!   `plugin:<id>` — only the actor of a batch can undo it.
+//!   `plugin:<id>` — the actor of a batch can undo it, and the local user
+//!   any batch, an agent's or a plug-in's too (R9).
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
@@ -91,6 +96,33 @@ pub(crate) fn agent_actor(actor: &ActionActor) -> String {
         ActionActor::McpClient { client_id } => format!("mcp:{client_id}"),
         ActionActor::Plugin { plugin_id } => format!("plugin:{plugin_id}"),
     }
+}
+
+/// Whose batches `actor` may undo (`only_of` of the store's undo): its
+/// own, or for the local user ([`USER_ACTOR`]) any actor's (R9, ADR 0259).
+/// Remote sessions, agents and plug-ins never undo another actor's batch.
+fn only_of(actor: &str) -> Option<String> {
+    (actor != USER_ACTOR).then(|| actor.to_owned())
+}
+
+/// The batch a mail action records into: who acts, the batch's kind (the
+/// action's, or the write's main action for the steps of an agent's
+/// write), and the batch of the parts or steps before.
+#[derive(Debug, Clone, Copy)]
+struct Batch<'a> {
+    actor: &'a str,
+    kind: MailActionKind,
+    into: Option<i64>,
+}
+
+/// A mail action that reached no message.
+fn no_messages() -> crate::error::CoreError {
+    nail_mcp::mail_steps::no_messages().into()
+}
+
+/// How many messages `resolved` reach in all.
+fn resolved_messages(resolved: &[Resolved]) -> usize {
+    resolved.iter().map(|r| r.messages.len()).sum()
 }
 
 /// What resolving a message row that is no longer stored does.
@@ -614,26 +646,96 @@ impl Service {
         actor: &str,
     ) -> Result<MailActionResult> {
         let resolved = self.resolve_targets(targets, &action, filter, None).await?;
-        self.apply_resolved(&resolved, action, actor, MAIL_ACTION_PART_MESSAGES)
-            .await
+        let batch = Batch {
+            actor,
+            kind: action.kind(),
+            into: None,
+        };
+        self.apply_resolved(&resolved, action, batch, MAIL_ACTION_PART_MESSAGES)
+            .await?
+            .ok_or_else(no_messages)
     }
 
-    /// Applies resolved messages in parts of `part_size` (see
-    /// [`Self::apply_mail_action`]).
+    /// The mail actions of one write of an MCP client or plug-in as one
+    /// batch of `actor` (R9, ADR 0259): every step is resolved first (an
+    /// invalid one changes nothing), then applied in order, each joining
+    /// the batch of the steps before, so one undo reverses the whole
+    /// write. The batch is named after the last step (the write's main
+    /// action: archive after its flag changes). A step that reaches nothing
+    /// to change (an archive of archived mail) is left out; when a later
+    /// step fails, the steps done stay applied and undoable and the answer
+    /// counts the messages of the steps not done as left out.
+    pub(crate) async fn apply_mail_steps(
+        &self,
+        steps: &[nail_mcp::MailStep],
+        actor: &str,
+    ) -> Result<MailActionResult> {
+        let Some(last) = steps.last() else {
+            return Err(issue(MailActionIssue::NoTargets, "no targets").into());
+        };
+        let kind = last.action.kind();
+        let mut resolved = Vec::with_capacity(steps.len());
+        for step in steps {
+            let mut reached = self
+                .resolve_targets(&step.targets, &step.action, None, None)
+                .await?;
+            // Conversations the tool resolved within the grant.
+            reached.conversations = reached.conversations.max(step.conversations);
+            resolved.push(reached);
+        }
+        let mut results: Vec<MailActionResult> = Vec::new();
+        let mut into = None;
+        for (n, (step, reached)) in steps.iter().zip(&resolved).enumerate() {
+            let batch = Batch { actor, kind, into };
+            let part = MAIL_ACTION_PART_MESSAGES;
+            match self
+                .apply_resolved(reached, step.action.clone(), batch, part)
+                .await
+            {
+                Ok(Some(result)) => {
+                    into = result
+                        .batch_id
+                        .as_ref()
+                        .and_then(|b| parse_mail_batch_id(b.as_str()));
+                    results.push(result);
+                }
+                Ok(None) => {}
+                Err(err) if results.is_empty() => return Err(err),
+                Err(err) => {
+                    let left = resolved_messages(&resolved[n..]);
+                    tracing::warn!(%err, step = n, left, "a later step of an agent's mail write failed; the steps done stay");
+                    if let Some(first) = results.first_mut() {
+                        first.left_out = first
+                            .left_out
+                            .saturating_add(u32::try_from(left).unwrap_or(u32::MAX));
+                    }
+                    break;
+                }
+            }
+        }
+        let mut result =
+            nail_mcp::mail_steps::merge_mail_results(results).ok_or_else(no_messages)?;
+        result.kind = kind;
+        Ok(result)
+    }
+
+    /// Applies resolved messages in parts of `part_size` into `target` (see
+    /// [`Self::apply_mail_action`]); `None` when no message was left to act
+    /// on.
     async fn apply_resolved(
         &self,
         resolved: &Resolved,
         action: MailAction,
-        actor: &str,
+        target: Batch<'_>,
         part_size: usize,
-    ) -> Result<MailActionResult> {
+    ) -> Result<Option<MailActionResult>> {
         if resolved.messages.is_empty() {
-            return Err(issue(MailActionIssue::NoMessages, "no messages to act on").into());
+            return Ok(None);
         }
-        let kind = action.kind();
+        let Batch { actor, kind, into } = target;
         let now = self.triage_now();
         let snooze = matches!(action, MailAction::Snooze { .. });
-        let mut batch: Option<i64> = None;
+        let mut batch: Option<i64> = into;
         let mut undoable = action.undoable();
         let mut op_ids = Vec::new();
         let mut message_ids: Vec<MessageId> = Vec::new();
@@ -643,8 +745,13 @@ impl Service {
         let parts: Vec<&[TargetMessage]> = resolved.messages.chunks(part_size.max(1)).collect();
         for (n, part) in parts.iter().copied().enumerate() {
             let part_ids = || part.iter().map(|m| m.id.clone()).collect::<Vec<_>>();
-            let who = (actor, resolved.conversations, undoable);
-            let applied = match self.apply_part(part, &action, now, who, batch).await {
+            let into = Batch {
+                actor,
+                kind,
+                into: batch,
+            };
+            let who = (into, resolved.conversations, undoable);
+            let applied = match self.apply_part(part, &action, now, who).await {
                 Ok(applied) => applied,
                 Err(err) => {
                     if snooze {
@@ -679,7 +786,7 @@ impl Service {
             op_ids.extend(self.announce_enqueued(&applied.queued));
         }
         if message_ids.is_empty() {
-            return Err(issue(MailActionIssue::NoMessages, "no messages to act on").into());
+            return Ok(None);
         }
         match &action {
             MailAction::Snooze { .. } => {
@@ -696,7 +803,7 @@ impl Service {
             _ => {}
         }
         let undo_secs = i64::try_from(MAIL_UNDO_SECS).unwrap_or(i64::MAX);
-        Ok(MailActionResult {
+        Ok(Some(MailActionResult {
             batch_id: batch.map(|n| MailBatchId(mail_batch_id(n))),
             op_ids,
             kind,
@@ -704,12 +811,12 @@ impl Service {
             conversations: resolved.conversations,
             undo_until: batch.map(|_| nail_util::time::rfc3339_utc(now.saturating_add(undo_secs))),
             left_out: u32::try_from(left_out).unwrap_or(u32::MAX),
-        })
+        }))
     }
 
     /// Plans and applies one part of a mail action in one store
-    /// transaction, joining `into` (the batch of the parts before).
-    /// `None` when the part plans no operation. `who` = the actor, the
+    /// transaction, joining the batch of the parts (or steps) before.
+    /// `None` when the part plans no operation. `who` = the batch, the
     /// action's conversations and whether it is still undoable. Messages
     /// removed since the action was resolved (deleted elsewhere, expunged
     /// by the sync) are left out, not an error: before planning, and in
@@ -722,8 +829,7 @@ impl Service {
         part: &[TargetMessage],
         action: &MailAction,
         now: i64,
-        who: (&str, u32, bool),
-        into: Option<i64>,
+        who: (Batch<'_>, u32, bool),
     ) -> Result<Option<(Vec<Operation>, MailBatchApplied)>> {
         let mut retried = false;
         loop {
@@ -733,7 +839,7 @@ impl Service {
             }
             match self.plan_mail_action(&stored, action).await {
                 Ok(operations) => {
-                    return self.apply_planned(operations, action, now, who, into).await;
+                    return self.apply_planned(operations, now, who).await;
                 }
                 Err(err) if !retried && err.code() == ErrorCode::NotFound => retried = true,
                 Err(err) => return Err(err),
@@ -763,16 +869,14 @@ impl Service {
     async fn apply_planned(
         &self,
         operations: Vec<Operation>,
-        action: &MailAction,
         now: i64,
-        who: (&str, u32, bool),
-        into: Option<i64>,
+        who: (Batch<'_>, u32, bool),
     ) -> Result<Option<(Vec<Operation>, MailBatchApplied)>> {
         if operations.is_empty() {
             return Ok(None);
         }
-        let (actor, conversations, undoable) = (who.0.to_owned(), who.1, who.2);
-        let kind = action.kind();
+        let (Batch { actor, kind, into }, conversations, undoable) = who;
+        let actor = actor.to_owned();
         let planned = operations.clone();
         let applied = self
             .inner
@@ -800,7 +904,9 @@ impl Service {
         Ok(Some((operations, applied)))
     }
 
-    /// `UndoMailAction` as `actor`: the actor's own batch only. A large
+    /// `UndoMailAction` as `actor`: the actor's own batch only, or for the
+    /// local user ([`USER_ACTOR`]) a batch of any actor, an agent's or a
+    /// plug-in's too (R9, ADR 0259). A large
     /// batch is undone in parts of [`MAIL_ACTION_PART_MESSAGES`] inverses,
     /// each in its own store transaction with one `MailChanged` and one
     /// `OpsChanged`.
@@ -819,11 +925,14 @@ impl Service {
         let Some(n) = parse_mail_batch_id(batch.as_str()) else {
             return Err(expired());
         };
-        let (who, now) = (actor.to_owned(), self.triage_now());
+        let (only_of, now) = (only_of(actor), self.triage_now());
+        let who = only_of.clone();
         let undone = self
             .inner
             .store
-            .call(move |s| s.undo_mail_batch_part(n, &who, now, MAIL_ACTION_PART_MESSAGES))
+            .call(move |s| {
+                s.undo_mail_batch_part(n, who.as_deref(), now, MAIL_ACTION_PART_MESSAGES)
+            })
             .await?;
         let (record, queued, mut skipped, mut rest) = match undone {
             MailBatchUndo::Undone {
@@ -846,11 +955,13 @@ impl Service {
         };
         let mut op_ids = self.announce_enqueued(&queued);
         while let Some(below) = rest {
-            let who = actor.to_owned();
+            let who = only_of.clone();
             match self
                 .inner
                 .store
-                .call(move |s| s.undo_mail_batch_rest(n, &who, below, MAIL_ACTION_PART_MESSAGES))
+                .call(move |s| {
+                    s.undo_mail_batch_rest(n, who.as_deref(), below, MAIL_ACTION_PART_MESSAGES)
+                })
                 .await
             {
                 Ok(Some(part)) => {
@@ -906,6 +1017,23 @@ mod tests {
         store.target_messages(&ids).unwrap()
     }
 
+    /// A second account, "other", with an inbox `other-In` and no
+    /// Archive folder (archiving its mail fails).
+    fn other_account_without_archive(t: &TempService) {
+        let store = t.service.store();
+        store
+            .upsert_account(&testing::account("other", nail_api::AccountKind::Local))
+            .unwrap();
+        store
+            .upsert_folder(&testing::folder(
+                "other-In",
+                "other",
+                "INBOX",
+                FolderRole::Inbox,
+            ))
+            .unwrap();
+    }
+
     fn resolved(messages: Vec<TargetMessage>) -> Resolved {
         Resolved {
             messages,
@@ -914,9 +1042,14 @@ mod tests {
     }
 
     fn inbox(t: &TempService) -> FolderId {
+        role_folder(t, FolderRole::Inbox)
+    }
+
+    /// The demo account's folder with `role`.
+    fn role_folder(t: &TempService, role: FolderRole) -> FolderId {
         t.service
             .store()
-            .folder_with_role(&crate::demo::DEMO_ACCOUNT_ID.into(), FolderRole::Inbox)
+            .folder_with_role(&crate::demo::DEMO_ACCOUNT_ID.into(), role)
             .unwrap()
             .unwrap()
     }
@@ -941,10 +1074,11 @@ mod tests {
                     MailAction::Flag {
                         flagged: part_size == 1,
                     },
-                    USER_ACTOR,
+                    user(MailActionKind::Flag),
                     part_size,
                 )
                 .await
+                .unwrap()
                 .unwrap();
             assert_eq!(
                 result.message_ids,
@@ -961,17 +1095,7 @@ mod tests {
         let t = TempService::seeded();
         let store = t.service.store();
         // A second account without an Archive folder: its part fails.
-        store
-            .upsert_account(&testing::account("other", nail_api::AccountKind::Local))
-            .unwrap();
-        store
-            .upsert_folder(&testing::folder(
-                "other-In",
-                "other",
-                "INBOX",
-                FolderRole::Inbox,
-            ))
-            .unwrap();
+        other_account_without_archive(&t);
         store
             .upsert_folder(&testing::folder(
                 "demo-Arch",
@@ -988,10 +1112,11 @@ mod tests {
             .apply_resolved(
                 &resolved(messages.clone()),
                 MailAction::Archive,
-                USER_ACTOR,
+                user(MailActionKind::Archive),
                 1,
             )
             .await
+            .unwrap()
             .unwrap();
         assert_eq!(result.message_ids, [MessageId::from("p-1")]);
         assert_eq!(result.left_out, 2, "the failed part and the one after it");
@@ -1000,9 +1125,162 @@ mod tests {
         messages.reverse();
         let first = t
             .service
-            .apply_resolved(&resolved(messages), MailAction::Archive, USER_ACTOR, 1)
+            .apply_resolved(
+                &resolved(messages),
+                MailAction::Archive,
+                user(MailActionKind::Archive),
+                1,
+            )
             .await;
         assert!(first.is_err());
+    }
+
+    /// The user's own batch of `kind`.
+    fn user(kind: MailActionKind) -> Batch<'static> {
+        Batch {
+            actor: USER_ACTOR,
+            kind,
+            into: None,
+        }
+    }
+
+    /// A step on messages named by id.
+    fn step(ids: &[&str], action: MailAction) -> nail_mcp::MailStep {
+        nail_mcp::MailStep::new(
+            ids.iter().map(|id| MessageTarget::message(*id)).collect(),
+            action,
+        )
+    }
+
+    /// The stored message `id`.
+    fn summary(t: &TempService, id: &str) -> nail_api::MessageSummary {
+        t.service.store().get_message(&id.into()).unwrap().summary
+    }
+
+    #[tokio::test]
+    async fn an_agents_write_is_one_batch_the_user_undoes() {
+        let t = TempService::seeded();
+        let store = t.service.store();
+        let (inbox, archive) = (inbox(&t), role_folder(&t, FolderRole::Archive));
+        stored(
+            &t,
+            crate::demo::DEMO_ACCOUNT_ID,
+            inbox.as_str(),
+            &["a-1", "a-2"],
+        );
+        let agent = agent_actor(&ActionActor::mcp_client("c1"));
+        let steps = [
+            step(&["a-1", "a-2"], MailAction::MarkRead { read: true }),
+            step(&["a-1", "a-2"], MailAction::Flag { flagged: true }),
+            step(&["a-1", "a-2"], MailAction::Archive),
+        ];
+        let result = t.service.apply_mail_steps(&steps, &agent).await.unwrap();
+        assert_eq!(result.kind, MailActionKind::Archive, "named after the move");
+        assert_eq!(result.message_ids.len(), 2);
+        assert!(result.undo_until.is_some());
+        let batch = result.batch_id.clone().unwrap();
+        let record = store
+            .mail_batch(parse_mail_batch_id(batch.as_str()).unwrap())
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            (record.actor.as_str(), record.kind.as_str()),
+            (agent.as_str(), "archive")
+        );
+        for id in ["a-1", "a-2"] {
+            let m = summary(&t, id);
+            assert!(m.flags.seen && m.flags.flagged, "{id}");
+            assert_eq!(m.folder_id, archive);
+        }
+        // Another agent, a plug-in and a remote session cannot undo it.
+        for other in [
+            agent_actor(&ActionActor::mcp_client("c2")),
+            agent_actor(&ActionActor::plugin("p.x")),
+            remote_actor(&"s1"),
+        ] {
+            let refused = t.service.undo_mail_action(&batch, &other).await;
+            let err = ApiError::from(refused.unwrap_err());
+            assert_eq!(err.code, ErrorCode::NotFound, "{other}");
+        }
+        // The user undoes the whole write at once.
+        let op_ids = t
+            .service
+            .undo_mail_action(&batch, USER_ACTOR)
+            .await
+            .unwrap();
+        assert_ne!(op_ids.len(), 0);
+        for id in ["a-1", "a-2"] {
+            let m = summary(&t, id);
+            assert!(!m.flags.seen && !m.flags.flagged, "{id}");
+            assert_eq!(m.folder_id, inbox);
+        }
+        let again = t.service.undo_mail_action(&batch, USER_ACTOR).await;
+        assert_eq!(ApiError::from(again.unwrap_err()).code, ErrorCode::Conflict);
+    }
+
+    #[tokio::test]
+    async fn steps_with_nothing_to_do_are_left_out_and_failures_counted() {
+        let t = TempService::seeded();
+        let archive = role_folder(&t, FolderRole::Archive);
+        stored(&t, crate::demo::DEMO_ACCOUNT_ID, archive.as_str(), &["b-1"]);
+        let agent = agent_actor(&ActionActor::plugin("p.x"));
+        // Archiving archived mail changes nothing: the flag alone runs.
+        let result = t
+            .service
+            .apply_mail_steps(
+                &[
+                    step(&["b-1"], MailAction::Flag { flagged: true }),
+                    step(&["b-1"], MailAction::Archive),
+                ],
+                &agent,
+            )
+            .await
+            .unwrap();
+        assert_eq!(result.kind, MailActionKind::Archive);
+        assert!(result.batch_id.is_some());
+        assert!(summary(&t, "b-1").flags.flagged);
+        // Nothing at all to do answers like the user's action.
+        let nothing = t
+            .service
+            .apply_mail_steps(&[step(&["b-1"], MailAction::Archive)], &agent)
+            .await;
+        let err = ApiError::from(nothing.unwrap_err());
+        assert_eq!(
+            err.localized.map(|l| l.id),
+            Some(MailActionIssue::NoMessages.message_id())
+        );
+        // A later step that fails (no Archive in the other account) leaves
+        // the steps done applied and undoable.
+        other_account_without_archive(&t);
+        stored(&t, "other", "other-In", &["c-1"]);
+        let result = t
+            .service
+            .apply_mail_steps(
+                &[
+                    step(&["c-1"], MailAction::MarkRead { read: true }),
+                    step(&["c-1"], MailAction::Archive),
+                ],
+                &agent,
+            )
+            .await
+            .unwrap();
+        assert_eq!(result.left_out, 1);
+        assert!(result.batch_id.is_some());
+        assert!(summary(&t, "c-1").flags.seen);
+        // An invalid step fails the write before anything changes.
+        let invalid = t
+            .service
+            .apply_mail_steps(
+                &[
+                    step(&["c-1"], MailAction::MarkRead { read: false }),
+                    step(&["gone"], MailAction::Archive),
+                ],
+                &agent,
+            )
+            .await;
+        assert!(invalid.is_err());
+        assert!(summary(&t, "c-1").flags.seen, "nothing changed");
+        assert!(t.service.apply_mail_steps(&[], &agent).await.is_err());
     }
 
     #[test]

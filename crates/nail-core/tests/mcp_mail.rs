@@ -1,26 +1,35 @@
 //! The mail side of the MCP server against the real core (`demo-multi`
 //! mock servers), through a real MCP client: every resource and read tool,
 //! and every mail write, checked against what the core, the UI's requests
-//! and the mock servers then hold.
+//! and the mock servers then hold — and the user's undo of an agent's mail
+//! changes from the activity log (R9, ADR 0259).
 
 #![cfg(test)]
 
 #[expect(dead_code, reason = "each test crate uses part of the shared helpers")]
 mod common;
 use common::mcp::{
-    McpFixture, WORK_INBOX_MESSAGES, allow, assert_nothing_pending, call_tool as call,
-    confirmed_call, get_prompt, grant, grant_all, read_blob, read_json, read_refused, read_text,
+    McpFixture, McpTestClient, WORK_INBOX_MESSAGES, allow, assert_nothing_pending,
+    call_tool as call, confirmed_call, get_prompt, grant, grant_all, read_blob, read_json,
+    read_refused, read_text,
 };
 use common::{Multi, eventually, find, folder, messages_in, request, subjects, until_some};
 
-use nail_api::agents::ActionKind;
+use nail_api::agents::{ActionActor, ActionAttribution, ActionKind};
 use nail_api::context::UiContext;
+use nail_api::mail_actions::{MAIL_UNDO_SECS, MailActionIssue, MailActionKind};
 use nail_api::mcp::{McpGrant, McpScope};
-use nail_api::{Folder, FolderRole, MessageSummary, Request, Response};
+use nail_api::undo::{AgentMailChange, ChangeUndo, NotUndoableReason, UndoHandle};
+use nail_api::{
+    ErrorCode, Event, Folder, FolderRole, MailBatchId, MessageSummary, Request, Response,
+};
+use nail_core::McpCore;
 use nail_core::demo::{
     MULTI_HEADERS_ONLY_FOLDER, MULTI_HOME_EMAIL, MULTI_HOME_ID, MULTI_WORK_EMAIL, MULTI_WORK_ID,
 };
+use nail_mcp::CoreAccess as _;
 use serde_json::{Value, json};
+use tokio::sync::broadcast;
 
 /// The phishing test message in the work inbox.
 const HOSTILE: &str = "verify your mailbox";
@@ -389,6 +398,70 @@ async fn lists(f: &Multi, role: FolderRole, subject: &str) -> bool {
         .any(|s| s.contains(subject))
 }
 
+/// An agent that may read and organize the work account's mail.
+async fn organizer(m: &McpFixture) -> McpTestClient {
+    m.client(
+        "Organizer",
+        grant(&[McpScope::Read, McpScope::Organize], &[MULTI_WORK_ID]),
+    )
+    .await
+}
+
+/// An agent that may also delete the work account's mail for good.
+async fn cleaner(m: &McpFixture) -> McpTestClient {
+    m.client(
+        "Cleaner",
+        grant(
+            &[
+                McpScope::Read,
+                McpScope::Organize,
+                McpScope::PermanentDelete,
+            ],
+            &[MULTI_WORK_ID],
+        ),
+    )
+    .await
+}
+
+/// `agent` archives the welcome message by id; answers it once the core
+/// and the server have it in Archive.
+async fn archive_welcome(f: &Multi, agent: &McpTestClient) -> MessageSummary {
+    let welcome = find(
+        &f.service,
+        MULTI_WORK_ID,
+        FolderRole::Inbox,
+        "Welcome to Nail",
+    )
+    .await;
+    let done = call(
+        agent,
+        "update_messages",
+        json!({"message_ids": [welcome.id], "archive": true}),
+    )
+    .await;
+    assert_eq!(done["status"], "done", "{done}");
+    let archived = arrived(f, FolderRole::Archive, "Welcome to Nail").await;
+    eventually("the server archived it", || async {
+        f.server_subjects(MULTI_WORK_ID, "Archive")
+            .iter()
+            .any(|s| s == "Welcome to Nail")
+    })
+    .await;
+    archived
+}
+
+/// The phishing message once the core and the server have it in Trash.
+async fn trashed_hostile(f: &Multi) -> MessageSummary {
+    let trashed = arrived(f, FolderRole::Trash, HOSTILE).await;
+    eventually("the server trashed it", || async {
+        f.server_subjects(MULTI_WORK_ID, "Trash")
+            .iter()
+            .any(|s| s.contains(HOSTILE))
+    })
+    .await;
+    trashed
+}
+
 #[tokio::test]
 async fn update_messages_changes_flags_and_tags_in_the_core_and_on_the_server() {
     let m = McpFixture::start().await;
@@ -542,12 +615,7 @@ async fn update_messages_moves_archives_and_snoozes_with_ids_that_work_afterward
     let m = McpFixture::start().await;
     let f = &m.f;
     let newsletters = newsletters(f).await;
-    let agent = m
-        .client(
-            "Organizer",
-            grant(&[McpScope::Read, McpScope::Organize], &[MULTI_WORK_ID]),
-        )
-        .await;
+    let agent = organizer(&m).await;
 
     // Move to another folder of the account.
     let invoice = find(&f.service, MULTI_WORK_ID, FolderRole::Inbox, INVOICE).await;
@@ -598,29 +666,9 @@ async fn update_messages_moves_archives_and_snoozes_with_ids_that_work_afterward
     .await;
 
     // Archive.
-    let welcome = find(
-        &f.service,
-        MULTI_WORK_ID,
-        FolderRole::Inbox,
-        "Welcome to Nail",
-    )
-    .await;
-    let done = call(
-        &agent,
-        "update_messages",
-        json!({"message_ids": [welcome.id], "archive": true}),
-    )
-    .await;
-    assert_eq!(done["status"], "done", "{done}");
-    let archived = arrived(f, FolderRole::Archive, "Welcome to Nail").await;
+    let archived = archive_welcome(f, &agent).await;
     let read = call(&agent, "get_message", json!({"message_id": archived.id})).await;
     assert_eq!(read["id"], archived.id.as_str(), "{read}");
-    eventually("the server archived it", || async {
-        f.server_subjects(MULTI_WORK_ID, "Archive")
-            .iter()
-            .any(|s| s == "Welcome to Nail")
-    })
-    .await;
 
     // Snooze: out of the inbox until the time.
     let photo = find(
@@ -682,19 +730,7 @@ async fn update_messages_moves_archives_and_snoozes_with_ids_that_work_afterward
 async fn delete_messages_waits_for_the_user_and_reaches_the_server() {
     let m = McpFixture::start().await;
     let f = &m.f;
-    let agent = m
-        .client(
-            "Cleaner",
-            grant(
-                &[
-                    McpScope::Read,
-                    McpScope::Organize,
-                    McpScope::PermanentDelete,
-                ],
-                &[MULTI_WORK_ID],
-            ),
-        )
-        .await;
+    let agent = cleaner(&m).await;
     let delete = |args: Value, approve: bool| {
         confirmed_call(&f.service, &agent, "delete_messages", args, approve)
     };
@@ -713,13 +749,7 @@ async fn delete_messages_waits_for_the_user_and_reaches_the_server() {
     assert_eq!(done["status"], "done", "{done}");
     assert_eq!(done["confirmation_id"], asked.id.as_str());
     assert!(!lists(f, FolderRole::Inbox, HOSTILE).await);
-    let trashed = arrived(f, FolderRole::Trash, HOSTILE).await;
-    eventually("the server trashed it", || async {
-        f.server_subjects(MULTI_WORK_ID, "Trash")
-            .iter()
-            .any(|s| s.contains(HOSTILE))
-    })
-    .await;
+    let trashed = trashed_hostile(f).await;
     // The same key answers the first result without asking again.
     let again = call(&agent, "delete_messages", args).await;
     assert_eq!(again, done);
@@ -787,6 +817,352 @@ async fn delete_messages_waits_for_the_user_and_reaches_the_server() {
     .await;
     let gone = call(&agent, "get_message", json!({"message_id": trashed.id})).await;
     assert_eq!(gone["error"], "not_found", "{gone}");
+
+    m.stop([agent]).await;
+}
+
+/// The undo of client `name`'s newest write in the MCP activity log, as
+/// the user sees it there.
+async fn last_undo(f: &Multi, name: &str) -> ChangeUndo {
+    let id = common::mcp::client_id(&f.service, name).await;
+    let response = request(
+        &f.service,
+        Request::ListMcpAudit {
+            client_id: Some(id),
+            plugin_id: None,
+            before: None,
+            limit: 50,
+        },
+    )
+    .await;
+    let Response::McpAudit { entries } = response else {
+        panic!("no activity log: {response:?}")
+    };
+    entries
+        .into_iter()
+        .find_map(|e| e.undo)
+        .unwrap_or_else(|| panic!("no write of {name} with an undo"))
+}
+
+/// The mail batch an undoable activity entry names.
+fn undoable_batch(undo: &ChangeUndo) -> MailBatchId {
+    match undo {
+        ChangeUndo::Undoable {
+            handle: UndoHandle::Mail { batch_id },
+            ..
+        } => batch_id.clone(),
+        other => panic!("not an undoable mail batch: {other:?}"),
+    }
+}
+
+/// The user undoes client `name`'s newest write from the activity log
+/// (the UI's `UndoMailAction`); answers the batch.
+async fn user_undoes(f: &Multi, name: &str) -> MailBatchId {
+    let batch = undoable_batch(&last_undo(f, name).await);
+    common::ok(
+        &f.service,
+        Request::UndoMailAction {
+            batch_id: batch.clone(),
+        },
+    )
+    .await;
+    assert_eq!(
+        last_undo(f, name).await,
+        ChangeUndo::Done {
+            handle: UndoHandle::Mail {
+                batch_id: batch.clone()
+            }
+        }
+    );
+    batch
+}
+
+/// The next mail window notice of an agent's mail change.
+async fn agent_notice(events: &mut broadcast::Receiver<Event>) -> AgentMailChange {
+    let wait = async {
+        loop {
+            match events.recv().await {
+                Ok(Event::AgentChangedMail { change }) => return *change,
+                Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {}
+                Err(broadcast::error::RecvError::Closed) => panic!("the service stopped"),
+            }
+        }
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(30), wait)
+        .await
+        .expect("an agent mail notice")
+}
+
+/// The sorted ids of the work messages whose subject contains
+/// `subject`, in `role`'s folder.
+async fn ids_in(f: &Multi, role: FolderRole, subject: &str) -> Vec<String> {
+    let mut ids: Vec<String> = messages_in(&f.service, MULTI_WORK_ID, role)
+        .await
+        .into_iter()
+        .filter(|m| m.subject.contains(subject))
+        .map(|m| m.id.as_str().to_owned())
+        .collect();
+    ids.sort();
+    ids
+}
+
+#[tokio::test]
+async fn the_user_undoes_an_agents_flags_archive_and_moves() {
+    let m = McpFixture::start().await;
+    let f = &m.f;
+    let newsletters = newsletters(f).await;
+    let agent = organizer(&m).await;
+    let mut events = f.service.subscribe();
+
+    // Read and flagged by id: one batch, named after its last change; the
+    // result keeps its shape (no undo for the agent).
+    let invoice = find(&f.service, MULTI_WORK_ID, FolderRole::Inbox, INVOICE).await;
+    let done = call(
+        &agent,
+        "update_messages",
+        json!({"message_ids": [invoice.id], "read": true, "flagged": true}),
+    )
+    .await;
+    assert_eq!(done["status"], "done", "{done}");
+    assert!(
+        done.get("undo").is_none() && done.get("batch_id").is_none(),
+        "{done}"
+    );
+    let notice = agent_notice(&mut events).await;
+    assert_eq!(notice.actor_name, "Organizer");
+    assert_eq!(notice.kind, MailActionKind::Flag);
+    assert_eq!((notice.messages, notice.conversations), (1, 0));
+    assert_eq!(
+        notice.summary,
+        nail_api::undo::agent_mail_summary("Organizer", MailActionKind::Flag, 1)
+    );
+    assert_eq!(
+        undoable_batch(&last_undo(f, "Organizer").await),
+        notice.batch_id,
+        "the activity log and the notice name the same batch"
+    );
+    eventually("the server has the flags", || async {
+        let flags = server_flags(f, "INBOX", INVOICE);
+        flags.iter().any(|f| f == "\\Flagged") && flags.iter().any(|f| f == "\\Seen")
+    })
+    .await;
+    user_undoes(f, "Organizer").await;
+    let restored = find(&f.service, MULTI_WORK_ID, FolderRole::Inbox, INVOICE).await;
+    assert!(!restored.flags.seen && !restored.flags.flagged);
+    eventually("the server lost the flags again", || async {
+        let flags = server_flags(f, "INBOX", INVOICE);
+        !flags.iter().any(|f| f == "\\Flagged" || f == "\\Seen")
+    })
+    .await;
+
+    // Archive by id: another agent cannot undo it, the user can.
+    archive_welcome(f, &agent).await;
+    assert_eq!(
+        agent_notice(&mut events).await.kind,
+        MailActionKind::Archive
+    );
+    let batch = undoable_batch(&last_undo(f, "Organizer").await);
+    let other = ActionAttribution::new(ActionActor::mcp_client("someone-else"), "Other");
+    let refused = McpCore(f.service.clone())
+        .handle_write(
+            &other,
+            Request::UndoMailAction {
+                batch_id: batch.clone(),
+            },
+        )
+        .await;
+    assert!(
+        matches!(
+            &refused,
+            Response::Error {
+                code: ErrorCode::NotFound,
+                ..
+            }
+        ),
+        "{refused:?}"
+    );
+    assert!(lists(f, FolderRole::Archive, "Welcome to Nail").await);
+    assert_eq!(user_undoes(f, "Organizer").await, batch);
+    assert!(lists(f, FolderRole::Inbox, "Welcome to Nail").await);
+    eventually("the server has it in the inbox again", || async {
+        f.server_subjects(MULTI_WORK_ID, "INBOX")
+            .iter()
+            .any(|s| s == "Welcome to Nail")
+            && !f
+                .server_subjects(MULTI_WORK_ID, "Archive")
+                .iter()
+                .any(|s| s == "Welcome to Nail")
+    })
+    .await;
+
+    // A conversation moved and tagged: one batch for both.
+    let (nightingale, inbox) = nightingale_in_inbox(f).await;
+    let before = ids_in(f, FolderRole::Inbox, common::NIGHTINGALE).await;
+    let done = call(
+        &agent,
+        "update_messages",
+        json!({
+            "conversations": [{"thread_id": nightingale.thread_id, "folder_id": inbox.id}],
+            "add_tags": ["project"],
+            "move_to_folder_id": newsletters.id,
+        }),
+    )
+    .await;
+    assert_eq!(done["status"], "done", "{done}");
+    let notice = agent_notice(&mut events).await;
+    assert_eq!(
+        (notice.kind, notice.conversations),
+        (MailActionKind::Move, 1)
+    );
+    assert!(!lists(f, FolderRole::Inbox, common::NIGHTINGALE).await);
+    eventually("the server moved the conversation", || async {
+        !f.server_subjects(MULTI_WORK_ID, "INBOX")
+            .iter()
+            .any(|s| s.contains(common::NIGHTINGALE))
+    })
+    .await;
+    user_undoes(f, "Organizer").await;
+    assert_eq!(
+        ids_in(f, FolderRole::Inbox, common::NIGHTINGALE).await,
+        before
+    );
+    for m in messages_in(&f.service, MULTI_WORK_ID, FolderRole::Inbox).await {
+        assert!(!m.tags.iter().any(|t| t == "project"), "{m:?}");
+    }
+    eventually(
+        "the server has the conversation in the inbox again",
+        || async {
+            f.server_subjects(MULTI_WORK_ID, "INBOX")
+                .iter()
+                .filter(|s| s.contains(common::NIGHTINGALE))
+                .count()
+                == before.len()
+        },
+    )
+    .await;
+
+    // Once the hour has passed, the undo is refused and nothing changes.
+    let photo = find(
+        &f.service,
+        MULTI_WORK_ID,
+        FolderRole::Inbox,
+        "Photo of the new lab bench",
+    )
+    .await;
+    let done = call(
+        &agent,
+        "update_messages",
+        json!({"message_ids": [photo.id], "flagged": true}),
+    )
+    .await;
+    assert_eq!(done["status"], "done", "{done}");
+    let batch = undoable_batch(&last_undo(f, "Organizer").await);
+    let late = MAIL_UNDO_SECS + 1;
+    f.control("clock-advance", &json!({ "seconds": late }));
+    f.service.clock_moved();
+    let expired = request(&f.service, Request::UndoMailAction { batch_id: batch }).await;
+    let Response::Error {
+        code, localized, ..
+    } = &expired
+    else {
+        panic!("{expired:?}")
+    };
+    assert_eq!(*code, ErrorCode::NotFound);
+    assert_eq!(
+        localized.as_ref().map(|l| l.id.clone()),
+        Some(MailActionIssue::UndoExpired.message_id())
+    );
+    assert!(
+        find(
+            &f.service,
+            MULTI_WORK_ID,
+            FolderRole::Inbox,
+            "Photo of the new lab bench"
+        )
+        .await
+        .flags
+        .flagged
+    );
+
+    m.stop([agent]).await;
+}
+
+#[tokio::test]
+async fn the_user_undoes_an_agents_trash_but_not_a_permanent_delete() {
+    let m = McpFixture::start().await;
+    let f = &m.f;
+    let agent = cleaner(&m).await;
+    // Trash always asks; the user approves each.
+    let trash = |args: Value| confirmed_call(&f.service, &agent, "delete_messages", args, true);
+
+    // By id: in Trash, then back in the inbox, in the core and on the server.
+    let hostile = find(&f.service, MULTI_WORK_ID, FolderRole::Inbox, HOSTILE).await;
+    let (done, _) = trash(json!({"message_ids": [hostile.id]})).await;
+    assert_eq!(done["status"], "done", "{done}");
+    trashed_hostile(f).await;
+    user_undoes(f, "Cleaner").await;
+    let back = find(&f.service, MULTI_WORK_ID, FolderRole::Inbox, HOSTILE).await;
+    assert_eq!(back.id, hostile.id, "the message keeps its id");
+    eventually("the server has it in the inbox again", || async {
+        f.server_subjects(MULTI_WORK_ID, "INBOX")
+            .iter()
+            .any(|s| s.contains(HOSTILE))
+            && !f
+                .server_subjects(MULTI_WORK_ID, "Trash")
+                .iter()
+                .any(|s| s.contains(HOSTILE))
+    })
+    .await;
+
+    // A conversation: the whole thread, the user's replies from Sent too,
+    // comes back where it was.
+    let (nightingale, inbox) = nightingale_in_inbox(f).await;
+    let (in_inbox, in_sent) = (
+        ids_in(f, FolderRole::Inbox, common::NIGHTINGALE).await,
+        ids_in(f, FolderRole::Sent, common::NIGHTINGALE).await,
+    );
+    assert_ne!(in_sent.len(), 0);
+    let (done, _) = trash(
+        json!({"conversations": [{"thread_id": nightingale.thread_id, "folder_id": inbox.id}]}),
+    )
+    .await;
+    assert_eq!(done["status"], "done", "{done}");
+    assert!(!lists(f, FolderRole::Sent, common::NIGHTINGALE).await);
+    user_undoes(f, "Cleaner").await;
+    assert_eq!(
+        ids_in(f, FolderRole::Inbox, common::NIGHTINGALE).await,
+        in_inbox
+    );
+    assert_eq!(
+        ids_in(f, FolderRole::Sent, common::NIGHTINGALE).await,
+        in_sent
+    );
+    eventually("the server has the thread back", || async {
+        !f.server_subjects(MULTI_WORK_ID, "Trash")
+            .iter()
+            .any(|s| s.contains(common::NIGHTINGALE))
+    })
+    .await;
+
+    // A permanent delete has no undo: the activity log says why.
+    let (done, _) = trash(json!({"message_ids": [hostile.id]})).await;
+    assert_eq!(done["status"], "done", "{done}");
+    let trashed = arrived(f, FolderRole::Trash, HOSTILE).await;
+    let (done, _) = confirmed_call(
+        &f.service,
+        &agent,
+        "delete_messages",
+        json!({"message_ids": [trashed.id], "permanent": true}),
+        true,
+    )
+    .await;
+    assert_eq!(done["status"], "done", "{done}");
+    assert_eq!(
+        last_undo(f, "Cleaner").await,
+        ChangeUndo::NotUndoable {
+            reason: NotUndoableReason::DeletePermanently
+        }
+    );
 
     m.stop([agent]).await;
 }
@@ -1288,9 +1664,7 @@ async fn edit_open_draft_reaches_the_composer_showing_the_draft() {
     .await;
     assert_eq!(done["status"], "done", "{done}");
     let (edited, text) = common::next_matching(&mut events, "the composer edit", |e| match e {
-        nail_api::Event::ComposerEditRequested { draft_id, edit, .. } => {
-            Some((draft_id, edit.text))
-        }
+        Event::ComposerEditRequested { draft_id, edit, .. } => Some((draft_id, edit.text)),
         _ => None,
     })
     .await;

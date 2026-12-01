@@ -421,35 +421,30 @@ async fn snooze_and_junk_undo_their_side_effects() {
 }
 
 #[tokio::test]
-async fn an_agents_batch_is_its_own_to_undo() {
+async fn an_agents_batch_is_undone_by_the_agent_or_the_user() {
     let f = setup();
     let (inbox, row) = inbox_nightingale(&f).await;
 
     let mcp = McpCore(f.service.clone());
     let by = ActionAttribution::new(ActionActor::mcp_client("claude"), "Claude");
-    let result = match mcp
-        .handle_write(
-            &by,
-            Request::ApplyMailAction {
-                targets: whole(&row, &inbox),
-                action: MailAction::Archive,
-            },
-        )
-        .await
-    {
-        Response::MailActionQueued { result } => result,
-        other => panic!("{other:?}"),
+    let archive = || async {
+        match mcp
+            .handle_write(
+                &by,
+                Request::ApplyMailAction {
+                    targets: whole(&row, &inbox),
+                    action: MailAction::Archive,
+                },
+            )
+            .await
+        {
+            Response::MailActionQueued { result } => result,
+            other => panic!("{other:?}"),
+        }
     };
+    let result = archive().await;
     let batch = result.batch_id.unwrap();
-    // The user's undo does not reach an agent's batch …
-    let user = f
-        .service
-        .handle(Request::UndoMailAction {
-            batch_id: batch.clone(),
-        })
-        .await;
-    assert_eq!(error_of(&user).0, ErrorCode::NotFound);
-    // … nor another agent's; the agent's own does.
+    // Another agent's undo does not reach it …
     let other = ActionAttribution::new(ActionActor::plugin("some.plugin"), "Plug-in");
     let response = mcp
         .handle_write(
@@ -460,10 +455,20 @@ async fn an_agents_batch_is_its_own_to_undo() {
         )
         .await;
     assert_eq!(error_of(&response).0, ErrorCode::NotFound);
+    // … the agent's own does, and the user's undo reaches any batch (R9,
+    // ADR 0259).
     let response = mcp
         .handle_write(&by, Request::UndoMailAction { batch_id: batch })
         .await;
     assert!(matches!(response, Response::Queued { .. }), "{response:?}");
+    let again = archive().await;
+    let user = f
+        .service
+        .handle(Request::UndoMailAction {
+            batch_id: again.batch_id.unwrap(),
+        })
+        .await;
+    assert!(matches!(user, Response::Queued { .. }), "{user:?}");
 }
 
 /// The Sent folder and a remote session whose grant leaves it out.
@@ -519,19 +524,23 @@ async fn a_remote_session_acts_on_what_its_grant_shows_and_undoes_its_own() {
         .map(|(_, n)| n);
     assert_eq!(in_sent, Some(3), "the hidden replies stay");
     let batch = result.batch_id.unwrap();
-    // The desktop's user cannot undo the session's batch; the session can.
-    let user = f
-        .service
-        .handle(Request::UndoMailAction {
-            batch_id: batch.clone(),
-        })
-        .await;
-    assert_eq!(error_of(&user).0, ErrorCode::NotFound);
+    // The session undoes its own batch; the desktop's user may undo any
+    // batch (R9, ADR 0259), so it reaches this one too: undone already.
     let undone = f
         .service
-        .handle_remote(&ctx, Request::UndoMailAction { batch_id: batch })
+        .handle_remote(
+            &ctx,
+            Request::UndoMailAction {
+                batch_id: batch.clone(),
+            },
+        )
         .await;
     assert!(matches!(undone, Response::Queued { .. }), "{undone:?}");
+    let user = f
+        .service
+        .handle(Request::UndoMailAction { batch_id: batch })
+        .await;
+    assert_eq!(error_of(&user).0, ErrorCode::Conflict);
     // A move into a folder outside the grant is refused.
     let refused = f
         .service

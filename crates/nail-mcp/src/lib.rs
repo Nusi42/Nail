@@ -45,6 +45,7 @@ pub mod data;
 pub mod endpoint;
 pub mod http;
 pub mod limits;
+pub mod mail_steps;
 pub mod messages;
 pub mod pim;
 mod prompts;
@@ -59,6 +60,7 @@ pub use data::{
     AttachmentData, DataResult, McpData, MessagePage, PluginTool, SearchOutcome, ThreadData,
 };
 pub use http::{McpServer, ServerOptions, configured_port};
+pub use mail_steps::MailStep;
 pub use server::{AuthedClient, ClientSource, NailMcp};
 pub use writes::WriteSettings;
 pub use writes::actor::{ActorWrite, ActorWriteRequest, ActorWrites, PimDelete, actor_audit_name};
