@@ -323,6 +323,21 @@ mod tests {
         true
     }
 
+    /// The theme's doc comment (it feeds `theme.schema.json`) names every
+    /// token category, in this order.
+    #[test]
+    fn the_theme_schema_names_every_token_category() {
+        let source = include_str!("theme.rs").replace(
+            "
+    ///", "",
+        );
+        let listed = source
+            .split_once("Categories: ")
+            .and_then(|(_, rest)| rest.split_once('.'))
+            .map(|(list, _)| list.split(", ").map(str::trim).collect::<Vec<_>>());
+        assert_eq!(listed.as_deref(), Some(TOKEN_CATEGORIES));
+    }
+
     #[test]
     fn token_refs_become_css_vars() {
         let (out, refs) = resolve_token_refs("1px solid $color.border", all).unwrap();

@@ -1,7 +1,7 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import { defined } from "./defined";
 import { saveSettings } from "./settings";
-import { openSettingsTab } from "./views";
+import { openMail, openSettingsTab } from "./views";
 /**
  * A minimal MCP client over Streamable HTTP (JSON-RPC over POST; answers
  * come as JSON or as a server-sent event stream), enough for the e2e
@@ -146,4 +146,35 @@ export async function grantMcpAccess(access: Locator, scopes: readonly string[])
   await access.getByRole("checkbox", { name: /All accounts/ }).check();
   await saveSettings(access.page());
   await expect(access.getByRole("status")).toHaveText("Access saved.");
+}
+
+/** An agent connected to Nail: its MCP session and its settings (the activity log). */
+export interface ConnectedAgent {
+  mcp: McpSession;
+  settings: Locator;
+}
+
+/**
+ * Opens Nail at `url`, creates the MCP client `name` with the permissions
+ * `scopes` (their labels) for all accounts and opens its MCP session.
+ * Leaves the settings window open.
+ */
+export async function connectAgent(
+  page: Page,
+  url: string,
+  scopes: readonly string[],
+  name = "Claude",
+): Promise<ConnectedAgent> {
+  await openMail(page, url);
+  const client = await createMcpClient(page, name);
+  await grantMcpAccess(client.access, scopes);
+  const mcp = new McpSession(client.url, client.token);
+  await mcp.open();
+  return { mcp, settings: client.settings };
+}
+
+/** A tool call's structured result (the call must not fail). */
+export function toolResult(response: JsonRpcResponse): Record<string, unknown> {
+  expect(response.error, JSON.stringify(response.error)).toBeUndefined();
+  return (response.result?.structuredContent ?? {}) as Record<string, unknown>;
 }

@@ -1,8 +1,8 @@
 import { expect, type Locator, type Page } from "@playwright/test";
-import { McpSession, type JsonRpcResponse, createMcpClient, grantMcpAccess } from "../support/mcp";
+import { type ConnectedAgent, type McpSession, connectAgent, toolResult } from "../support/mcp";
 import { nailFixture, control, serverMessages, type NailServer } from "../support/nail";
 import { axeViolations } from "../support/axe";
-import { openSettings, rail, showView, closeWindow, openMail } from "../support/views";
+import { openSettings, rail, showView, closeWindow } from "../support/views";
 import { defined } from "../support/defined";
 import { saveSettings } from "../support/settings";
 
@@ -21,28 +21,9 @@ const test = nailFixture({ seed: "demo-multi" });
 const confirmationsBadge = (page: Page) =>
   page.locator('[data-part="nav-rail.badge"][data-badge="confirmations"]');
 
-/**
- * Opens Nail and creates the MCP client "Claude" in Settings → MCP clients with the given
- * permissions for all accounts and opens an MCP session for it. Leaves the
- * settings window open.
- */
-async function agent(
-  page: Page,
-  nail: NailServer,
-  scopes: string[],
-): Promise<{ mcp: McpSession; settings: Locator }> {
-  await openMail(page, nail.url);
-  const client = await createMcpClient(page, "Claude");
-  await grantMcpAccess(client.access, scopes);
-  const mcp = new McpSession(client.url, client.token);
-  await mcp.open();
-  return { mcp, settings: client.settings };
-}
-
-/** A tool call's structured result. */
-function result(response: JsonRpcResponse): Record<string, unknown> {
-  expect(response.error, JSON.stringify(response.error)).toBeUndefined();
-  return (response.result?.structuredContent ?? {}) as Record<string, unknown>;
+/** Opens Nail and connects the agent "Claude" holding `scopes` for all accounts. */
+function agent(page: Page, nail: NailServer, scopes: string[]): Promise<ConnectedAgent> {
+  return connectAgent(page, nail.url, scopes);
 }
 
 function call(mcp: McpSession, name: string, args: Record<string, unknown>) {
@@ -59,7 +40,7 @@ async function review(page: Page): Promise<Locator> {
 }
 
 async function draft(mcp: McpSession, subject: string): Promise<string> {
-  const created = result(
+  const created = toolResult(
     await call(mcp, "create_draft", {
       identity_id: "ada@work.example",
       to: ["Bob <bob@example.org>"],
@@ -102,7 +83,7 @@ test("an agent's draft needs no confirmation, sending waits for approval and alw
   expect(await axeViolations(page), "confirmation center with a pending send").toEqual([]);
   await card.getByRole("checkbox", { name: /without asking: Send mail/ }).check();
   await card.getByRole("button", { name: "Approve", exact: true }).click();
-  const sent = result(await sending);
+  const sent = toolResult(await sending);
   expect(sent.status).toBe("done");
   expect(sent.confirmation_id).toBeDefined();
   await expect.poll(() => smtpSubjects(nail), { timeout: 30_000 }).toContain("Subject: Agent plan");
@@ -110,7 +91,7 @@ test("an agent's draft needs no confirmation, sending waits for approval and alw
 
   // "Always allow" stored the client's policy: the next send runs at once.
   const second = await draft(mcp, "Agent follow-up");
-  const again = result(await call(mcp, "send_message", { draft_id: second }));
+  const again = toolResult(await call(mcp, "send_message", { draft_id: second }));
   expect(again.status).toBe("done");
   expect(again.confirmation_id).toBeUndefined();
   const settings = await openSettings(page, "Agents (MCP)");
@@ -143,7 +124,7 @@ test("a denied delete changes nothing and a permanent delete always asks", async
   await expect(card).toContainText("Deleting always asks first");
   await expect(card.getByRole("checkbox")).toHaveCount(0);
   await card.getByRole("button", { name: "Deny" }).click();
-  expect(result(await trashing).status).toBe("denied");
+  expect(toolResult(await trashing).status).toBe("denied");
   expect((await serverMessages(nail, "INBOX")).length).toBe(before);
   await closeWindow(page.getByRole("dialog", { name: "Confirmations" }));
 
@@ -154,7 +135,7 @@ test("a denied delete changes nothing and a permanent delete always asks", async
   await expect(card.getByRole("button", { name: "Approve and delete" })).toBeVisible();
   await expect(card.getByRole("checkbox")).toHaveCount(0);
   await card.getByRole("button", { name: "Deny" }).click();
-  expect(result(await deleting).status).toBe("denied");
+  expect(toolResult(await deleting).status).toBe("denied");
   expect((await serverMessages(nail, "INBOX")).length).toBe(before);
   // Both decisions are in the history.
   await center.getByRole("button", { name: "History" }).click();

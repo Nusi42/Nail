@@ -1470,6 +1470,12 @@
       "alias_of": null,
       "args": []
     },
+    "system.whats-new": {
+      "label": "@system.action.whats-new",
+      "icon": "file-text",
+      "alias_of": null,
+      "args": []
+    },
     "system.first-run": {
       "label": "@system.action.first-run",
       "icon": "sparkles",
@@ -3253,6 +3259,55 @@
         "args": [],
         "label": null,
         "icon": null
+      },
+      {
+        "type": "action",
+        "action": "system.about",
+        "args": [],
+        "label": null,
+        "icon": null
+      }
+    ],
+    "context:nav-rail.account": [
+      {
+        "type": "action",
+        "action": "settings.section",
+        "args": [
+          "accounts"
+        ],
+        "label": "@shell.account-menu.accounts",
+        "icon": "user-round"
+      },
+      {
+        "type": "action",
+        "action": "account.add",
+        "args": [],
+        "label": null,
+        "icon": null
+      },
+      {
+        "type": "separator"
+      },
+      {
+        "type": "action",
+        "action": "system.whats-new",
+        "args": [],
+        "label": null,
+        "icon": null
+      },
+      {
+        "type": "action",
+        "action": "system.check-updates",
+        "args": [],
+        "label": null,
+        "icon": null
+      },
+      {
+        "type": "action",
+        "action": "system.about",
+        "args": [],
+        "label": null,
+        "icon": null
       }
     ],
     "context:folder-tree": [
@@ -3664,6 +3719,21 @@
                 "source": null
               }
             ]
+          }
+        },
+        {
+          "id": "about",
+          "label": "@system.settings.about",
+          "icon": "info",
+          "keywords": null,
+          "root": {
+            "type": "widget",
+            "id": "page-about",
+            "label": null,
+            "kind": "about-nail",
+            "options": {},
+            "rows": [],
+            "source": null
           }
         }
       ]

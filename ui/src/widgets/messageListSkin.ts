@@ -65,7 +65,7 @@ ${ROW}:has(> ${EXPANDER}) { grid-template-columns: ${T.avatar} minmax(0, 1fr) au
 ${EXPANDER} {
   display: grid; place-items: center; align-self: center; box-sizing: border-box;
   width: calc(${T.lg} + ${T.xs}); height: calc(${T.lg} + ${T.xs}); margin-inline-start: ${T.xs};
-  border-radius: ${T.rSm}; color: ${T.muted}; cursor: pointer;
+  border-radius: ${T.rSm}; color: ${T.muted}; cursor: ${T.cursorAction};
 }
 ${EXPANDER}:hover { color: ${T.fg}; background-color: ${T.subtle}; }
 ${EXPANDER}[data-state~="single"] { visibility: hidden; cursor: default; }

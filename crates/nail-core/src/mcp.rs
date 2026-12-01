@@ -160,8 +160,8 @@ impl CoreAccess for McpCore {
         // the confirmation and the audit log.
         tracing::debug!(actor = %by.name, "agent write");
         let service = self.0.clone();
-        // A mail action's batch is the agent's (it can undo only its own;
-        // the user any, R9).
+        // A mail action's batch and a PIM change are the agent's (it can
+        // undo only its own; the user any, R9).
         let actor = crate::mail_actions::agent_actor(&by.actor);
         let by = by.clone();
         async move {
@@ -173,6 +173,14 @@ impl CoreAccess for McpCore {
                 Request::UndoMailAction { batch_id } => {
                     match service.undo_mail_action(&batch_id, &actor).await {
                         Ok(op_ids) => Response::Queued { op_ids },
+                        Err(err) => ApiError::from(err).into(),
+                    }
+                }
+                // Calendar, contact and task writes are recorded as the
+                // agent's changes, which the user can undo (R9).
+                request if crate::pim::acts_as_actor(&request) => {
+                    match Box::pin(crate::pim::handle_as(&service, request, &actor)).await {
+                        Ok(response) => response,
                         Err(err) => ApiError::from(err).into(),
                     }
                 }

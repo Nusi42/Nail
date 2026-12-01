@@ -3,8 +3,8 @@
 With the write permissions a plug-in can change mail, drafts, events,
 contacts and tasks. Every write goes through Nail's operation queue — the
 same sync and log as your own changes — and may first ask the user in
-**Confirmations**. The user can undo a plug-in's mail changes
-([undo](#undo)).
+**Confirmations**. The user can undo a plug-in's mail, calendar, contact
+and task changes ([undo](#undo)).
 
 | API | Permission | Kind of change |
 | --- | --- | --- |
@@ -31,9 +31,17 @@ read access to the messages they name, in the accounts the grant covers.
 
 A plug-in's mail change — flags, tags, read state, a move, archive,
 snooze or Trash — is one change per call that you can undo for **one
-hour**: with **Undo** on the write in the plug-in's **Activity**, or on
-the notice the mail window shows. A message changed again since is left
-as it is; a permanent delete and sent mail cannot be undone.
+hour**: with **Undo** on the write under **Changes** in the plug-in's
+**Activity**, or on the notice the mail window shows. A message changed
+again since is left as it is; a permanent delete and sent mail cannot be
+undone.
+
+An event, contact or task a plug-in creates, changes or deletes is one
+change per call too, undone from the same **Changes** list for an hour.
+An item changed again since is not overwritten. When invitations went out
+with the change, Nail asks the user whether to send the attendees an
+update (or a cancellation) first; an answer to an invitation
+(`nail.calendar.respond`) cannot be taken back.
 Only the user undoes: a plug-in has no undo call, and the result of a
 write looks the same whether or not it can be undone.
 

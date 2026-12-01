@@ -155,6 +155,14 @@ pub fn definitions() -> Vec<Tool> {
     tools
 }
 
+/// What the descriptions of calendar, contact and task writes say about
+/// undo (R9, ADR 0261): one sentence, appended with `concat!`.
+macro_rules! pim_undo_note {
+    () => {
+        " The user can undo the change in Nail for an hour; there is no undo tool for you."
+    };
+}
+
 fn write_definitions() -> Vec<Tool> {
     vec![
         write(
@@ -210,27 +218,37 @@ fn write_definitions() -> Vec<Tool> {
         ),
         write(
             "create_event",
-            "Create a calendar event (calendar grant). With attendees and send_invitations it mails \
-             invitations, which needs the send grant and the user's confirmation.",
+            concat!(
+                "Create a calendar event (calendar grant). With attendees and send_invitations it \
+                 mails invitations, which needs the send grant and the user's confirmation.",
+                pim_undo_note!()
+            ),
             schema_for_type::<CreateEventArgs>(),
             false,
             true,
         ),
         write(
             "create_event_from_text",
-            "Create a calendar event from a sentence such as \"Lunch with Bob tomorrow 12:30 at \
-             Corner café\", read like Nail's quick add (calendar grant; no invitations). A \
-             sentence without a date or time is refused. dry_run answers what would be created.",
+            concat!(
+                "Create a calendar event from a sentence such as \"Lunch with Bob tomorrow 12:30 \
+                 at Corner café\", read like Nail's quick add (calendar grant; no invitations). A \
+                 sentence without a date or time is refused. dry_run answers what would be \
+                 created.",
+                pim_undo_note!()
+            ),
             schema_for_type::<CreateEventFromTextArgs>(),
             false,
             false,
         ),
         write(
             "update_event",
-            "Change an event, one occurrence or an occurrence and the following ones (calendar \
-             grant); fields left out keep what that occurrence shows. Changing the following \
-             ones splits off a new series, whose id is in `created`. send_updates mails the \
-             attendees (send grant, confirmed by the user).",
+            concat!(
+                "Change an event, one occurrence or an occurrence and the following ones \
+                 (calendar grant); fields left out keep what that occurrence shows. Changing the \
+                 following ones splits off a new series, whose id is in `created`. send_updates \
+                 mails the attendees (send grant, confirmed by the user).",
+                pim_undo_note!()
+            ),
             schema_for_type::<UpdateEventArgs>(),
             false,
             true,
@@ -238,21 +256,28 @@ fn write_definitions() -> Vec<Tool> {
         write(
             "respond_to_invite",
             "Accept, tentatively accept or decline an invitation, from its message or its event \
-             (calendar grant; telling the organizer needs the send grant and the user's confirmation).",
+             (calendar grant; telling the organizer needs the send grant and the user's \
+             confirmation). An answer cannot be taken back.",
             schema_for_type::<RespondToInviteArgs>(),
             false,
             true,
         ),
         write(
             "upsert_contact",
-            "Create a contact or change one (pim grant).",
+            concat!(
+                "Create a contact or change one (pim grant).",
+                pim_undo_note!()
+            ),
             schema_for_type::<UpsertContactArgs>(),
             false,
             false,
         ),
         write(
             "upsert_task",
-            "Create a task or change one, optionally linked to a message (pim grant).",
+            concat!(
+                "Create a task or change one, optionally linked to a message (pim grant).",
+                pim_undo_note!()
+            ),
             schema_for_type::<UpsertTaskArgs>(),
             false,
             false,

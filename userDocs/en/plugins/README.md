@@ -12,7 +12,8 @@ A plug-in can **read** mail (if you allow it), **change** your data —
 flag, tag, move or delete mail, write drafts and send them, change events,
 contacts and tasks — only with the matching permission, and every change
 goes through Nail's operation queue and log like your own. You can undo
-its mail changes for an hour (see [writing data](writing-data.md#undo)).
+its mail, calendar, contact and task changes for an hour (see
+[writing data](writing-data.md#undo)).
 Deleting always asks you first, and sending asks unless you allowed it
 for that plug-in.
 Plug-ins never see the content of end-to-end encrypted messages.
@@ -80,8 +81,8 @@ version of Nail*. For each plug-in:
 - **Activity** shows its mail hooks (calls, failures, calls that were too
   slow, mail it stopped, time per call), its background jobs (schedule,
   last and next run, failures, **Run now**), the CPU time it used in
-  the last hour, and its writes, each mail change with **Undo** for an
-  hour;
+  the last hour, and under **Changes** its writes, each mail, calendar,
+  contact or task change with **Undo** for an hour;
 - **Settings** is the settings page its manifest describes;
 - **Log** shows its log: its own lines, Nail's lines about it (started,
   stopped, reloaded) and every refused call, filtered by level, and

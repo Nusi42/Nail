@@ -29,6 +29,46 @@ decisions behind each change are in [`docs/adr/`](docs/adr/).
 - Schema v27 (the undo of an audited write) and v28 (recorded calendar,
   contact and task changes).
 
+### Added — undo of agent, plug-in and calendar changes (ADRs 0260–0262)
+
+- An MCP client's or plug-in's mail write (`update_messages`,
+  `delete_messages` to Trash, the plug-in mail API) runs as one mail action
+  batch per call (`nail_mcp::MailStep`, `Service::apply_mail_steps`); the
+  audit entry records it, `AgentChangedMail` announces it, and the local
+  user undoes it for `MAIL_UNDO_SECS`. Agents and remote sessions still undo
+  only their own batches.
+- Event, contact and task writes record one undoable change per request
+  (schema v28: `pim_changes`, `pim_change_parts` sealed at rest,
+  `pim_quiet_ops`), with the actor who made it (the user, an agent, a
+  plug-in or a remote session); `UndoPimChange` writes the previous
+  versions back through the queue, refuses an item changed since, and asks
+  before mailing attendees.
+- The UI: an Undo column in the MCP activity log and in a plug-in's
+  Activity → Changes, the mail window's notice of an agent's mail change,
+  and Undo notices after the user's own calendar, contact and task edits
+  with the question before undoing a change whose invitations went out.
+- MCP tool descriptions and server instructions say what the user can
+  undo; there is still no undo tool for agents.
+
+### Added — About window, account menu and rail (ADR 0263)
+
+- About Nail (`about-nail` widget, Settings → General → About Nail): the
+  operating system and the core's components (protocol and schema
+  versions) in `AboutFacts`, Copy details, web mode.
+- The account button's menu `context:nav-rail.account` in `layout.kdl`; the
+  action `system.whats-new`.
+- Theme tokens `rail-hover`, `rail-pressed` and the category `cursor`
+  (`cursor "action"`), used by every clickable part.
+
+### Changed — the navigation rail (ADR 0263)
+
+- The rail has hover, pressed and selected states, one Tab stop and its own
+  tooltip; a split with `resizable=#false` draws no divider.
+
+### Fixed — toolbars at some widths
+
+- Toolbars count their items' margins when deciding what moves into More.
+
 ## [0.8.13] — 2026-12-01
 
 ## [0.8.12] — 2026-11-25

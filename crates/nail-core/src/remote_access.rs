@@ -240,6 +240,12 @@ impl Service {
             Request::SuggestValues { .. } if !full(&access) => {
                 Response::ValueSuggestions { values: Vec::new() }
             }
+            // R9 (ADR 0259): calendar, contact and task changes are the
+            // session's; it undoes only its own.
+            request if crate::pim::acts_as_actor(&request) => {
+                let actor = crate::mail_actions::remote_actor(&ctx.session.id);
+                Box::pin(crate::pim::handle_as(self, request, &actor)).await?
+            }
             // R9: About Nail without the machine's folders and the desktop
             // shell's facts (the remote UI is web mode).
             Request::GetAbout => {

@@ -11,7 +11,42 @@ A new About window, and clearer buttons in the rail.
 
 ### New in 0.8.14
 
+- **Undo an agent's or plug-in's mail changes** — every flag, tag, move,
+  archive, snooze or Trash an AI agent or plug-in makes in one call is one
+  change you can undo for an hour: with **Undo** in the activity log
+  (Settings → Agents (MCP), or a plug-in's **Activity → Changes**) or on
+  the notice the mail window shows ("Claude archived 2 messages").
+- **Undo calendar, contact and task changes** — your own edits and deletes
+  of events, contacts and tasks show a notice with **Undo**, and an
+  agent's or plug-in's changes can be undone from the activity log, for an
+  hour. An item changed again since is not overwritten. When invitations
+  went out with a change, Nail asks whether to send the attendees an
+  update (or a cancellation) or to change only your calendar — never
+  silently.
+- **About Nail** — a compact window with the version, build commit and date,
+  channel, system, data folder, components and licences, and **Copy
+  details**. It opens from the account button's menu, the rail's
+  right-click menu, F1, the command palette and **Settings → General →
+  About Nail**, also in the browser.
+- **Account menu** — the account button's menu now also has What's new,
+  Check for updates and About Nail.
+
 ### Fixed in 0.8.14
+
+- **Navigation rail** — its buttons show hover, pressed and selected states
+  in every theme (the selected view gets a small accent bar), the account
+  button looks like the others and is visible in High contrast, a tooltip
+  appears on keyboard focus too, and only the selected button is a Tab
+  stop.
+- **Pointer** — everything clickable shows the hand pointer; a theme can
+  set the arrow instead (`cursor "action"`).
+- **No divider beside the rail** — a pane that cannot be resized no longer
+  draws a divider that looks like it could be.
+- **Toolbars at some window widths** — the message toolbar no longer runs
+  past its edge by a few pixels: it now counts the space around its
+  separators.
+- **Activity log text** — the MCP settings say what can be undone and for
+  how long, instead of claiming that every change can be.
 
 ## Nail 0.8.13 (`0.8.13`)
 

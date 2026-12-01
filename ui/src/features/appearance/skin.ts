@@ -102,7 +102,7 @@ ${e("token.color")}:focus-visible { ${FOCUS_RING} }
 ${e("parts")} { display: grid; grid-template-columns: minmax(calc(12 * ${T.lg}), 1fr) minmax(0, 2fr); gap: ${T.lg}; align-items: start; }
 ${e("part-picker")} { display: flex; flex-direction: column; gap: ${T.sm}; min-width: 0; }
 ${e("part-list")} { max-height: calc(24 * ${T.lg}); overflow: auto; }
-${e("part-button")} { display: block; width: 100%; padding: ${T.xs} ${T.sm}; border: 0; background: none; color: ${T.fg}; font-family: ${T.fontMono}; font-size: ${T.small}; text-align: start; overflow-wrap: anywhere; cursor: pointer; border-radius: ${T.rSm}; transition: background-color ${T.fast} ${T.ease}; }
+${e("part-button")} { display: block; width: 100%; padding: ${T.xs} ${T.sm}; border: 0; background: none; color: ${T.fg}; font-family: ${T.fontMono}; font-size: ${T.small}; text-align: start; overflow-wrap: anywhere; cursor: ${T.cursorAction}; border-radius: ${T.rSm}; transition: background-color ${T.fast} ${T.ease}; }
 ${e("part-button")}:hover { background-color: ${T.raised}; }
 ${e("part-button")}:focus-visible { ${FOCUS_RING} }
 ${e("part-button")}[aria-pressed="true"] { background-color: ${T.selection}; color: ${T.selectionFg}; }

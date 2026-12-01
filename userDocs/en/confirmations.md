@@ -33,7 +33,7 @@ Each MCP client (Settings → Agents (MCP)) and each plug-in that may change dat
 | --- | --- |
 | Deleting (always), sending mail, invitations and answers, filter rules | Flags, tags, moving and archiving, drafts, calendar, contact and task changes |
 
-Every change still goes through Nail like your own, appears in the activity log and can be undone. Changes plug-ins make are in the MCP activity log too (named "plugin:" and the plug-in's id), where a plug-in cannot remove them.
+Every change still goes through Nail like your own and appears in the activity log. For an hour you can undo it there: mail changes (flags, tags, moves, Trash) also from the mail window's notice, calendar, contact and task changes from the log (see [Connecting AI agents](mcp.md#what-agents-can-change)). Sent mail, answers to invitations and a permanent delete cannot be undone. Changes plug-ins make are in the MCP activity log too (named "plugin:" and the plug-in's id), where a plug-in cannot remove them.
 
 ## MCP clients: what they may change and how often
 

@@ -3945,6 +3945,14 @@
             "label": "@palette.action.open",
             "shortcut": "ctrl+shift+p",
             "type": "action"
+          },
+          {
+            "action": "system.about",
+            "args": [],
+            "icon": "info",
+            "label": "@system.action.about",
+            "shortcut": "f1",
+            "type": "action"
           }
         ],
         "name": "context:nav-rail"
@@ -3996,6 +4004,14 @@
             "icon": "search",
             "label": "@palette.action.open",
             "shortcut": "ctrl+shift+p",
+            "type": "action"
+          },
+          {
+            "action": "system.about",
+            "args": [],
+            "icon": "info",
+            "label": "@system.action.about",
+            "shortcut": "f1",
             "type": "action"
           }
         ],
@@ -4049,6 +4065,14 @@
             "label": "@palette.action.open",
             "shortcut": "ctrl+shift+p",
             "type": "action"
+          },
+          {
+            "action": "system.about",
+            "args": [],
+            "icon": "info",
+            "label": "@system.action.about",
+            "shortcut": "f1",
+            "type": "action"
           }
         ],
         "name": "context:nav-rail"
@@ -4100,6 +4124,14 @@
             "icon": "search",
             "label": "@palette.action.open",
             "shortcut": "ctrl+shift+p",
+            "type": "action"
+          },
+          {
+            "action": "system.about",
+            "args": [],
+            "icon": "info",
+            "label": "@system.action.about",
+            "shortcut": "f1",
             "type": "action"
           }
         ],
@@ -4153,9 +4185,307 @@
             "label": "@palette.action.open",
             "shortcut": "ctrl+shift+p",
             "type": "action"
+          },
+          {
+            "action": "system.about",
+            "args": [],
+            "icon": "info",
+            "label": "@system.action.about",
+            "shortcut": "f1",
+            "type": "action"
           }
         ],
         "name": "context:nav-rail"
+      }
+    },
+    {
+      "args": [
+        "default-layout",
+        "context:nav-rail.account",
+        "global"
+      ],
+      "fn": "resolveMenu",
+      "out": {
+        "items": [
+          {
+            "action": "settings.section",
+            "args": [
+              "accounts"
+            ],
+            "icon": "user-round",
+            "label": "@shell.account-menu.accounts",
+            "shortcut": null,
+            "type": "action"
+          },
+          {
+            "action": "account.add",
+            "args": [],
+            "icon": "user-plus",
+            "label": "@account.action.add",
+            "shortcut": null,
+            "type": "action"
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "action": "system.whats-new",
+            "args": [],
+            "icon": "file-text",
+            "label": "@system.action.whats-new",
+            "shortcut": null,
+            "type": "action"
+          },
+          {
+            "action": "system.check-updates",
+            "args": [],
+            "icon": "refresh-cw",
+            "label": "@system.action.check-updates",
+            "shortcut": null,
+            "type": "action"
+          },
+          {
+            "action": "system.about",
+            "args": [],
+            "icon": "info",
+            "label": "@system.action.about",
+            "shortcut": "f1",
+            "type": "action"
+          }
+        ],
+        "name": "context:nav-rail.account"
+      }
+    },
+    {
+      "args": [
+        "default-layout",
+        "context:nav-rail.account",
+        "list"
+      ],
+      "fn": "resolveMenu",
+      "out": {
+        "items": [
+          {
+            "action": "settings.section",
+            "args": [
+              "accounts"
+            ],
+            "icon": "user-round",
+            "label": "@shell.account-menu.accounts",
+            "shortcut": null,
+            "type": "action"
+          },
+          {
+            "action": "account.add",
+            "args": [],
+            "icon": "user-plus",
+            "label": "@account.action.add",
+            "shortcut": null,
+            "type": "action"
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "action": "system.whats-new",
+            "args": [],
+            "icon": "file-text",
+            "label": "@system.action.whats-new",
+            "shortcut": null,
+            "type": "action"
+          },
+          {
+            "action": "system.check-updates",
+            "args": [],
+            "icon": "refresh-cw",
+            "label": "@system.action.check-updates",
+            "shortcut": null,
+            "type": "action"
+          },
+          {
+            "action": "system.about",
+            "args": [],
+            "icon": "info",
+            "label": "@system.action.about",
+            "shortcut": "f1",
+            "type": "action"
+          }
+        ],
+        "name": "context:nav-rail.account"
+      }
+    },
+    {
+      "args": [
+        "default-layout",
+        "context:nav-rail.account",
+        "reader"
+      ],
+      "fn": "resolveMenu",
+      "out": {
+        "items": [
+          {
+            "action": "settings.section",
+            "args": [
+              "accounts"
+            ],
+            "icon": "user-round",
+            "label": "@shell.account-menu.accounts",
+            "shortcut": null,
+            "type": "action"
+          },
+          {
+            "action": "account.add",
+            "args": [],
+            "icon": "user-plus",
+            "label": "@account.action.add",
+            "shortcut": null,
+            "type": "action"
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "action": "system.whats-new",
+            "args": [],
+            "icon": "file-text",
+            "label": "@system.action.whats-new",
+            "shortcut": null,
+            "type": "action"
+          },
+          {
+            "action": "system.check-updates",
+            "args": [],
+            "icon": "refresh-cw",
+            "label": "@system.action.check-updates",
+            "shortcut": null,
+            "type": "action"
+          },
+          {
+            "action": "system.about",
+            "args": [],
+            "icon": "info",
+            "label": "@system.action.about",
+            "shortcut": "f1",
+            "type": "action"
+          }
+        ],
+        "name": "context:nav-rail.account"
+      }
+    },
+    {
+      "args": [
+        "default-layout",
+        "context:nav-rail.account",
+        "composer"
+      ],
+      "fn": "resolveMenu",
+      "out": {
+        "items": [
+          {
+            "action": "settings.section",
+            "args": [
+              "accounts"
+            ],
+            "icon": "user-round",
+            "label": "@shell.account-menu.accounts",
+            "shortcut": null,
+            "type": "action"
+          },
+          {
+            "action": "account.add",
+            "args": [],
+            "icon": "user-plus",
+            "label": "@account.action.add",
+            "shortcut": null,
+            "type": "action"
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "action": "system.whats-new",
+            "args": [],
+            "icon": "file-text",
+            "label": "@system.action.whats-new",
+            "shortcut": null,
+            "type": "action"
+          },
+          {
+            "action": "system.check-updates",
+            "args": [],
+            "icon": "refresh-cw",
+            "label": "@system.action.check-updates",
+            "shortcut": null,
+            "type": "action"
+          },
+          {
+            "action": "system.about",
+            "args": [],
+            "icon": "info",
+            "label": "@system.action.about",
+            "shortcut": "f1",
+            "type": "action"
+          }
+        ],
+        "name": "context:nav-rail.account"
+      }
+    },
+    {
+      "args": [
+        "default-layout",
+        "context:nav-rail.account",
+        "calendar"
+      ],
+      "fn": "resolveMenu",
+      "out": {
+        "items": [
+          {
+            "action": "settings.section",
+            "args": [
+              "accounts"
+            ],
+            "icon": "user-round",
+            "label": "@shell.account-menu.accounts",
+            "shortcut": null,
+            "type": "action"
+          },
+          {
+            "action": "account.add",
+            "args": [],
+            "icon": "user-plus",
+            "label": "@account.action.add",
+            "shortcut": null,
+            "type": "action"
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "action": "system.whats-new",
+            "args": [],
+            "icon": "file-text",
+            "label": "@system.action.whats-new",
+            "shortcut": null,
+            "type": "action"
+          },
+          {
+            "action": "system.check-updates",
+            "args": [],
+            "icon": "refresh-cw",
+            "label": "@system.action.check-updates",
+            "shortcut": null,
+            "type": "action"
+          },
+          {
+            "action": "system.about",
+            "args": [],
+            "icon": "info",
+            "label": "@system.action.about",
+            "shortcut": "f1",
+            "type": "action"
+          }
+        ],
+        "name": "context:nav-rail.account"
       }
     },
     {

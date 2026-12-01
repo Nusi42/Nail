@@ -17,7 +17,7 @@ The Client API's `ApplyMailAction` carries one `MailAction`, so one call with se
 
 1. **Steps of one batch.** A mail write is a list of `nail_mcp::MailStep`s (`crates/nail-mcp/src/mail_steps.rs`):
    one `MailAction` per change of the call, on the messages it reaches, always named one by one
-   (`MessageTarget::message`; conversations are resolved within the grant before, as in P3) and with the number of
+   (`MessageTarget::message`; conversations are resolved within the grant before, as ADR 0257 does) and with the number of
    conversations they came from. The plan's action is `Action::MailSteps` (a new variant of the sealed
    confirmation payload; older payloads still parse). The flag changes come first and the move, archive, snooze or
    Trash last.
@@ -48,4 +48,4 @@ The Client API's `ApplyMailAction` carries one `MailAction`, so one call with se
 - An agent's result keeps its shape; the audit entry names the batch (`McpWriteResult::Done.undo`).
 - A by-id move from Trash to the Inbox now restores the user's own messages to Sent, like the user's own action
   (`MailAction::Move`).
-- Calendar, contact and task writes of agents are not part of this; they record PIM changes (ADR 0259, P2).
+- Calendar, contact and task writes of agents are not part of this; they record PIM changes (ADR 0261).

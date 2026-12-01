@@ -1922,6 +1922,35 @@ Settings → General → About; the rail's buttons show hover, pressed and selec
 (the contrast guard passes) with the hand cursor; the account button matches them and is visible in High
 contrast; only the selected rail button is a Tab stop; the fixed divider is gone; every suite green.
 
+*Status (contract):* done (ADR 0259).
+
+*Status (P1):* done (ADR 0260). An agent's or plug-in's mail write is one batch per call (`MailStep`s,
+`Service::apply_mail_steps`), the user undoes any actor's batch; real-core tests in `mcp_mail.rs` and `m4a_wired.rs`.
+
+*Status (P2):* done (ADR 0261). Calendar, contact and task writes record one change per request (schema v28),
+`UndoPimChange` with the question when mail went out; `pim_undo.rs`, `mcp_pim.rs`.
+
+*Status (P3):* done (ADR 0262). Undo in the MCP activity log and the plug-in activity view, the mail window's agent
+notice, PIM Undo notices and the question window; e2e `r9-p3-*.spec.ts`.
+
+*Status (P4):* done (ADR 0263). About Nail (dialog and Settings → General), the account menu
+`context:nav-rail.account`, rail states / pill / one Tab stop / tooltip, the `cursor` token category, no fixed
+divider; e2e `r9-p4-rail-about.spec.ts`, 36 new visual baselines.
+
+*Status (integration):* done. The four packages rebased (ADRs renumbered 0260–0263); agent, plug-in and remote PIM
+writes run through `pim::handle_as` with their actor (`pim::acts_as_actor`); `pim_change_parts.before` sealed at
+rest; PIM tool descriptions say what the user can undo; toolbars count their items' margins (the reader toolbar
+overflowed once the divider was gone); rail and cursor tokens in `ui/src/theme/tokens.ts`; the shared e2e helper
+`connectAgent`; fixtures, ts-vectors and the theme schema regenerated; release notes 0.8.14 and `CHANGELOG.md`.
+Follow-ups: `UndoMailAction` does not count messages skipped because they changed since (the log says only
+"Undone."); a multi-change agent call whose later step fails reports only `left_out`; About has no Open button for
+folders (no request opens a folder) and links third-party licences to the release page instead of listing them;
+Check for updates is hidden by `AboutFacts.host` rather than a `PlatformFeature`; the account menu has no Help yet
+(F1 opens About); contact groups, merges, imports and invitation answers record no undo; a quiet undo cannot stop
+a CalDAV server that schedules on its own from mailing a cancellation; the confirmation center shows no Undo for
+approved writes (the activity log has it); the Linux and macOS readers in `desktop/about.rs` are checked only by
+unit tests on Windows.
+
 ## 11. Later milestones (outline; each gets a detailed section before it starts)
 
 - **M2:** detailed in section 7.

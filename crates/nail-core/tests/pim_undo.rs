@@ -718,3 +718,52 @@ async fn undoing_a_change_whose_invitations_went_out_asks_and_tells_the_attendee
 
     pim.stop().await;
 }
+
+/// A remote session records its changes as its own (ADR 0259): it undoes
+/// them, but not the local user's, which the user still can.
+#[tokio::test]
+async fn a_remote_session_undoes_only_its_own_changes() {
+    let pim = Pim::start().await;
+    let service = &pim.f.service;
+    let ctx = common::remote_session(
+        service,
+        "tablet",
+        nail_api::remote::RemoteAccessPreset::NoSend.grant(),
+    )
+    .await;
+    let create = |name: &str| Request::CreateContact {
+        address_book_id: pim.book.as_str().into(),
+        fields: Box::new(ContactFields::named(name)),
+    };
+    let undo = |change: &PimChangeId| Request::UndoPimChange {
+        change_id: change.clone(),
+        send_update: None,
+    };
+
+    // The user's change: the session is told it does not exist.
+    let users = change_of(&ok(service, create("Ada User")).await);
+    let refused_for_session = service.handle_remote(&ctx, undo(&users)).await;
+    assert_eq!(
+        refusal(&refused_for_session),
+        refused(PimUndoIssue::Expired)
+    );
+
+    // The session's own change: it undoes it.
+    let saved = service.handle_remote(&ctx, create("Ada Session")).await;
+    let Response::ContactSaved { contact, .. } = &saved else {
+        panic!("{saved:?}")
+    };
+    let theirs = change_of(&saved);
+    assert!(matches!(
+        service.handle_remote(&ctx, undo(&theirs)).await,
+        Response::PimChangeUndone {
+            result: PimUndoResult::Undone { .. }
+        }
+    ));
+    assert!(pim.contact(contact.id.as_str()).await.is_none());
+
+    // The user undoes their own change.
+    pim.undone(&users, None).await;
+
+    pim.stop().await;
+}

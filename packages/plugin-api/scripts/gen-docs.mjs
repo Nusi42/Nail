@@ -77,7 +77,7 @@ const API_SECTIONS = [
   ],
   [
     "Writing data",
-    "Writes go through Nail's operation queue (undoable, in the audit log) and follow the plug-in's action policies: some ask the user first. Every write resolves with a `PluginWriteResult`.",
+    "Writes go through Nail's operation queue (in the audit log; the user can undo mail, calendar, contact and task changes for an hour, see [writing data](writing-data.md#undo)) and follow the plug-in's action policies: some ask the user first. Every write resolves with a `PluginWriteResult`.",
     [
       ["api.ts", "PluginWriteResult"],
       ["api.ts", "PluginActionKind"],

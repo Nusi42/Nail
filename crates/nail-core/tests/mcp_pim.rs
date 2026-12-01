@@ -1205,6 +1205,11 @@ async fn agent_calendar_contact_and_task_writes_are_undone_by_the_user() {
     let id = created(&result);
     assert!(result.get("undo").is_none(), "{result}");
     let change = audited_change(&pim, "create_event").await;
+    // Recorded as the agent's change, not the local user's.
+    let record = nail_store::pim::changes::parse_pim_change_id(change.as_str())
+        .and_then(|n| pim.f.service.store().pim_change(n).unwrap())
+        .expect("the recorded change");
+    assert!(record.actor.starts_with("mcp:"), "{}", record.actor);
     pim.undone(&change, None).await;
     assert!(pim.event(&id).await.is_none());
     assert_eq!(

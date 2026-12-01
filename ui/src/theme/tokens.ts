@@ -13,6 +13,12 @@ export const T = {
   canvas: "var(--nail-color-canvas, var(--nail-color-bg))",
   /** The navigation rail (optional: the subtle background). */
   rail: "var(--nail-color-rail, var(--nail-color-bg-subtle))",
+  /** A rail button under the pointer (optional: the raised background). */
+  railHover: "var(--nail-color-rail-hover, var(--nail-color-bg-raised))",
+  /** A rail button being pressed (optional: the subtle background). */
+  railPressed: "var(--nail-color-rail-pressed, var(--nail-color-bg-subtle))",
+  /** The pointer over anything clickable (`cursor "action"`; optional: the hand). */
+  cursorAction: "var(--nail-cursor-action, pointer)",
   fg: "var(--nail-color-fg)",
   muted: "var(--nail-color-fg-muted)",
   border: "var(--nail-color-border)",

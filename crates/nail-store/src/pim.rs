@@ -285,7 +285,8 @@ mod tests {
                 "pim_objects.conflict_raw",
                 "pim_events.data",
                 "pim_contacts.data",
-                "pim_tasks.data"
+                "pim_tasks.data",
+                "pim_change_parts.before"
             ]
         );
     }

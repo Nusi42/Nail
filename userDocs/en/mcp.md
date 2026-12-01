@@ -18,7 +18,8 @@ you allowed it.
   always asks you in Nail; sending, invitations and filter rules ask
   unless you allow them for that client ([confirmations](#confirmations)).
 - Every call an agent makes appears in the **activity log**, including
-  refused ones.
+  refused ones. Its changes you can undo there for an hour
+  ([what agents can change](#what-agents-can-change)).
 - Each client has **limits**: how many calls, changes and sent messages
   it may make ([limits](#limits)).
 - You can **revoke** a client at any time. Its token stops working
@@ -427,6 +428,8 @@ the AI agent “Claude Desktop”"). See
 - **Check the activity log** in Settings → Agents (MCP). It shows the time,
   client, call (for example *Read nail://messages/…* or *Tool
   search_messages*) and whether it was allowed or denied; for changes also
-  what changed, and whether you approved or denied them or they expired. Tick *Show
+  what changed, and whether you approved or denied them or they expired;
+  the **Undo** column undoes a change for an hour and says why when it
+  cannot (undone, expired, not undoable). Tick *Show
   activity of all clients* to also see connection attempts with unknown
   tokens.

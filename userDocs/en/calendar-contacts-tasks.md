@@ -313,7 +313,7 @@ contacts deleted at once); **Undo** puts all of them back as they were.
   Nail never mails them without asking. Answers to invitations are not
   undone here.
 - Changes an AI agent or a plug-in made are undone the same way, from
-  **Settings → MCP clients** (the activity log) or the plug-in's activity
+  **Settings → Agents (MCP)** (the activity log) or the plug-in's activity
   (see [Connecting AI agents](mcp.md#what-agents-can-change)).
 - The undo still works after you restart Nail, until the hour is over.
 

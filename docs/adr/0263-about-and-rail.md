@@ -1,4 +1,4 @@
-# 0260 — R9 P4: About Nail, the account menu and the rail
+# 0263 — About Nail, the account menu and the rail
 
 Status: accepted (2026-12-01)
 
@@ -8,7 +8,7 @@ The R9 plan (`docs/plan.md` section 10, "Scope decisions for R9") and the contra
 About window, an account menu that holds the accounts and Nail's own items, and visible states for the navigation
 rail, after a UX review of the rail found invisible hover and pressed states, an account button unlike the other
 rail items, a fixed divider drawn as a splitter, a native `title` as the only tooltip and eight Tab stops. This
-ADR records how P4 built it and where it deviates from the plan.
+ADR records how it was built and where it deviates from the plan.
 
 ## Decision
 

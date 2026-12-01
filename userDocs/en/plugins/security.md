@@ -30,8 +30,9 @@ your mail. Nail limits what it can do, and makes what it does visible.
 
 - **Writes are yours to see and undo.** Every change a plug-in makes goes
   through Nail's operation queue, appears in the log like your own
-  changes, and syncs the same way. Its mail changes you can undo for an
-  hour from its **Activity** or the mail window's notice
+  changes, and syncs the same way. Its mail, calendar, contact and task
+  changes you can undo for an hour from its **Activity** (mail also from
+  the mail window's notice)
   ([undo](writing-data.md#undo)); a permanent delete always asks you
   first, because it cannot be undone.
 - **Confirmations.** Deleting always asks you in Nail — a plug-in, an AI

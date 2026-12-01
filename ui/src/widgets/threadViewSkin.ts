@@ -38,7 +38,7 @@ const toggle = (
 ) => `display: flex; flex: 1 1 auto; align-items: center; gap: ${T.md}; min-width: 0;
   padding: ${ROW_PAD} ${inline}; border: none; border-radius: ${radius};
   font: inherit; text-align: start; white-space: nowrap; overflow: hidden;
-  color: inherit; background-color: transparent; cursor: pointer;`;
+  color: inherit; background-color: transparent; cursor: ${T.cursorAction};`;
 
 /** Phone width: the card feed keeps only the first action of a card. */
 const PHONE_WIDTH = "480px";
@@ -60,7 +60,7 @@ ${p("thread-view.count")} { flex: 0 0 auto; font-size: ${T.small}; color: ${T.mu
 ${p("thread-view.fold")} {
   display: block; box-sizing: border-box; width: 100%; padding: ${ROW_PAD} ${T.sm}; border: none; border-radius: ${T.rMd};
   font: inherit; font-size: ${T.small}; font-weight: ${T.medium}; text-align: start; color: ${T.accent};
-  background-color: transparent; cursor: pointer;
+  background-color: transparent; cursor: ${T.cursorAction};
 }
 ${p("thread-view.fold")}:hover { background-color: ${T.subtle}; }
 ${p("thread-view.fold")}:focus-visible, ${p("thread-view.item.toggle")}:focus-visible, ${p("thread-view.item.open")}:focus-visible {
@@ -82,14 +82,14 @@ ${p("thread-view.item.date")} { flex: 0 0 auto; font-size: ${T.small}; font-vari
 ${p("thread-view.item.preview")} { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: ${T.muted}; }
 ${p("thread-view.item.open")} {
   flex: 0 0 auto; padding: ${T.xxs} ${T.sm}; border: 1px solid ${T.border}; border-radius: ${T.rSm};
-  font: inherit; font-size: ${T.small}; color: ${T.fg}; background-color: ${T.bg}; cursor: pointer;
+  font: inherit; font-size: ${T.small}; color: ${T.fg}; background-color: ${T.bg}; cursor: ${T.cursorAction};
 }
 ${p("thread-view.item.open")}:hover { background-color: ${T.subtle}; }
 ${p("thread-view.item.open")}:disabled { opacity: ${T.disabled}; cursor: default; }
 ${p("thread-view.text")} { padding: 0 ${T.sm} ${T.sm} calc(${T.sm} + ${T.avatarSm} + ${T.md}); }
 ${p("thread-view.body")} { font-family: ${T.fontReader}; font-size: ${T.body}; }
 ${p("thread-view.quote")} { padding-inline-start: ${T.sm}; border-inline-start: ${ACCENT_BAR} solid ${T.quote}; color: ${T.muted}; }
-${p("thread-view.quote-toggle")} { font-size: ${T.small}; color: ${T.accent}; cursor: pointer; }`;
+${p("thread-view.quote-toggle")} { font-size: ${T.small}; color: ${T.accent}; cursor: ${T.cursorAction}; }`;
 
 /** The reader's per-message widgets an open card holds besides `message-view` (`ThreadViewFeed.tsx`). */
 const CARD_SLOTS = READER_SLOTS.map(p).join(", ");
@@ -133,7 +133,7 @@ ${p("thread-view.participant")}[data-state~="unread"] { font-weight: ${T.semibol
 ${p("thread-view")}[data-mode="cards"] ${p("thread-view.count")} { flex: 0 0 auto; }
 ${p("thread-view.expand-all")} {
   flex: 0 0 auto; padding: ${T.xxs} ${T.sm}; border: none; border-radius: ${T.rSm};
-  font: inherit; font-size: ${T.small}; font-weight: ${T.medium}; color: ${T.accent}; background-color: transparent; cursor: pointer;
+  font: inherit; font-size: ${T.small}; font-weight: ${T.medium}; color: ${T.accent}; background-color: transparent; cursor: ${T.cursorAction};
 }
 ${p("thread-view.expand-all")}:hover { background-color: ${T.subtle}; }
 ${p("thread-view.feed")} { display: flex; flex: 1 0 auto; flex-direction: column; gap: ${T.sm}; }
@@ -165,7 +165,7 @@ ${p("thread-view.card.date")} {
 ${p("thread-view.card.actions")} { display: flex; flex: 0 0 auto; gap: ${T.xxs}; }
 ${p("thread-view.card.action")} {
   display: inline-grid; place-items: center; width: ${T.control}; height: ${T.control}; padding: 0;
-  border: none; border-radius: ${T.rSm}; color: ${T.muted}; background-color: transparent; cursor: pointer;
+  border: none; border-radius: ${T.rSm}; color: ${T.muted}; background-color: transparent; cursor: ${T.cursorAction};
 }
 ${p("thread-view.card.action")}:hover { color: ${T.fg}; background-color: ${T.subtle}; }
 ${p("thread-view.card.action.icon")} { width: ${T.icon}; height: ${T.icon}; }
@@ -187,7 +187,7 @@ ${inCard("message-view.text-block")}, ${inCard("message-view.quote")} {
   margin: 0; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere;
 }
 ${inCard("message-view.quote")} { padding-inline-start: ${T.sm}; border-inline-start: ${ACCENT_BAR} solid ${T.quote}; color: ${T.muted}; }
-${inCard("message-view.quote-toggle")} { width: fit-content; font-size: ${T.small}; color: ${T.accent}; cursor: pointer; }
+${inCard("message-view.quote-toggle")} { width: fit-content; font-size: ${T.small}; color: ${T.accent}; cursor: ${T.cursorAction}; }
 ${inCard("message-view.quote-toggle")}:focus-visible { ${FOCUS_RING} }
 ${inCard("message-view.body")} { background-color: transparent; }
 @container nail-reader (max-width: ${READER_NARROW}) {

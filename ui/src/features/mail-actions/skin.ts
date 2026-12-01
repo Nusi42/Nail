@@ -29,13 +29,13 @@ ${p("mail-actions.toast.text")} { flex: 1 1 auto; min-width: 0; overflow-wrap: a
 ${p("mail-actions.toast.undo")}, ${p("mail-actions.toast.dismiss")} {
   display: inline-flex; align-items: center; justify-content: center; min-height: ${T.control};
   padding: 0 ${T.sm}; border: 0; border-radius: ${T.rMd}; color: inherit; background: transparent;
-  font: inherit; cursor: pointer;
+  font: inherit; cursor: ${T.cursorAction};
 }
 ${p("mail-actions.toast.undo")} { font-weight: ${T.semibold}; ${CAPS_TIGHT} }
 ${p("mail-actions.toast.dismiss")} { min-width: ${T.control}; padding: 0; }
 ${p("mail-actions.toast.undo")}:hover, ${p("mail-actions.toast.dismiss")}:hover { background-color: color-mix(in srgb, currentColor 16%, transparent); }
 ${p("mail-actions.toast.undo")}:focus-visible, ${p("mail-actions.toast.dismiss")}:focus-visible { outline: 2px solid ${T.focus}; outline-offset: 1px; }
-${p("folder-picker.item")} { cursor: pointer; }
+${p("folder-picker.item")} { cursor: ${T.cursorAction}; }
 ${p("folder-picker.item")}[aria-disabled="true"] { cursor: default; }
 ${p("folder-picker.item")}[aria-selected="true"] ${p("folder-picker.button")} { color: ${T.selectionFg}; background-color: ${T.selection}; }
 `;

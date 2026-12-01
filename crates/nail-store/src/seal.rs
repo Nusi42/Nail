@@ -275,6 +275,13 @@ pub const SEALED_COLUMNS: &[SealedColumn] = &[
         column: "data",
         key: "id",
     },
+    // An undoable change's previous versions of the items it touched (v28,
+    // R9).
+    SealedColumn {
+        table: "pim_change_parts",
+        column: "before",
+        key: "id",
+    },
     // Exchange automatic replies and the Exchange operation queue (M3c,
     // ADR 0072): out-of-office texts.
     SealedColumn {

@@ -181,19 +181,25 @@ function px(value: string | undefined): number {
 const FLIP_MS = 250;
 
 /** Measures the rendered items and fits them into the bar. */
+/** The room an item takes in the bar: its box, its margins (a separator
+ * has some) and the gap after it; 0 when it is not rendered. */
+function itemRoom(el: HTMLElement | null, gap: number): number {
+  if (!el) return 0;
+  const own = getComputedStyle(el);
+  return el.getBoundingClientRect().width + px(own.marginLeft) + px(own.marginRight) + gap;
+}
+
 function measure(root: HTMLElement, items: readonly ToolbarItem[]): Fit {
   const style = getComputedStyle(root);
   const gap = px(style.columnGap);
   const available = root.clientWidth - px(style.paddingLeft) - px(style.paddingRight) + gap;
-  const widths = items.map((_item, i) => {
-    const el = root.querySelector<HTMLElement>(`:scope > [data-item="${String(i)}"]`);
-    return el ? el.getBoundingClientRect().width + gap : 0;
-  });
+  const widths = items.map((_item, i) =>
+    itemRoom(root.querySelector<HTMLElement>(`:scope > [data-item="${String(i)}"]`), gap),
+  );
   const auto = root.querySelector<HTMLElement>(
     ':scope > [data-part="toolbar.more"]:not([data-item])',
   );
-  const moreWidth = auto ? auto.getBoundingClientRect().width + gap : 0;
-  return fitToolbar(items, widths, available, moreWidth);
+  return fitToolbar(items, widths, available, itemRoom(auto, gap));
 }
 
 /** A toolbar from the layout's `toolbars` section (`toolbar` option). */

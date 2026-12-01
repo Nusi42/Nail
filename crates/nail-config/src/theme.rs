@@ -138,8 +138,8 @@ pub struct ThemeFile {
     /// `tokens { <category> "<name>" <value> dark=… high-contrast=… print=… }`:
     /// category → name → definition. Categories: color, font, font-size,
     /// font-weight, line-height, space, size, radius, border, shadow, motion,
-    /// opacity, z-index. Unitless numbers get `px` for font-size, space,
-    /// size and radius.
+    /// opacity, z-index, cursor. Unitless numbers get `px` for font-size,
+    /// space, size and radius.
     #[serde(default)]
     pub tokens: IndexMap<String, IndexMap<String, TokenDef>>,
     /// `part "<selector>" { <css-property> <value>… }` rules, in order.

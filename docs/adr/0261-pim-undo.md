@@ -1,4 +1,4 @@
-# 0260 — Undo of calendar, contact and task changes
+# 0261 — Undo of calendar, contact and task changes
 
 Status: accepted (2026-12-01)
 
@@ -6,7 +6,7 @@ Status: accepted (2026-12-01)
 
 The R9 contract (ADR 0259) gave every calendar, contact and task save an optional undo (`PimUndo` on `EventSaved`,
 `TaskSaved`, `ContactSaved` and `PimDeleted`), the request `UndoPimChange` with its question when mail went out, and
-the table `pim_changes` (schema v28), which this package owns and may change before the release. What remained open:
+the table `pim_changes` (schema v28), which may still change before the release. What remained open:
 how a write knows which items it touched, how one write that runs as several requests (an agent's task changed and then
 completed, an event and its invitations) becomes one change, how an undo brings back an item whose server delete
 already ran, and how an undo keeps the attendees out of it when the user says so although the server (Exchange,

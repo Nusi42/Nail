@@ -19,7 +19,7 @@ not called.
 
 These are marked *Can change your data* in the install dialog. Every
 change goes through Nail's operation queue — the same log as your own
-changes; you can undo its mail changes for an hour
+changes; you can undo its mail, calendar, contact and task changes for an hour
 ([undo](writing-data.md#undo)) — and follows the plug-in's
 [confirmations](writing-data.md#confirmations): deleting always asks you
 first; sending, invitations and filter rules ask unless you allow them;

@@ -1,4 +1,4 @@
-# 0260 — Undo in the UI: the activity log, the notices and the question before undoing sent mail
+# 0262 — Undo in the UI: the activity log, the notices and the question before undoing sent mail
 
 Status: accepted (2026-12-01)
 
@@ -37,6 +37,6 @@ back.
 
 - The mock core records PIM changes and derives the log's undo state like the core
   (`ui/src/features/pim/mockChanges.ts`, `simulateAgentWrite` in `ui/src/features/mcp/mock.ts`), so the UI is tested
-  without P1 and P2.
+  without the core (ADRs 0260, 0261).
 - `UndoMailAction` answers `Queued` without the number of messages skipped because they changed since, so the log
   says "Undone." without it.

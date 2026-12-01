@@ -34,14 +34,6 @@ const ITEM = `calc(${T.control} + ${T.sm} + ${T.xxs})`;
 /** The badge's height (16 px). */
 const BADGE = `calc(${T.md} + ${T.xs})`;
 
-/**
- * R9 tokens (`defaults/theme.kdl`): the rail button under the pointer and
- * pressed, and the pointer over clickable controls. A theme that does not
- * extend the default falls back to the raised surface and the hand.
- */
-const RAIL_HOVER = "var(--nail-color-rail-hover, var(--nail-color-bg-raised))";
-const RAIL_PRESSED = "var(--nail-color-rail-pressed, var(--nail-color-bg-subtle))";
-export const CURSOR_ACTION = "var(--nail-cursor-action, pointer)";
 /** The selected view's pill on the rail's left edge: 3 × 16 px. */
 const PILL_WIDTH = "3px";
 const PILL_HEIGHT = `calc(${T.md} + ${T.xs})`;
@@ -70,12 +62,12 @@ ${items()} {
   position: relative; display: grid; place-items: center; flex: 0 0 auto;
   width: ${ITEM}; height: ${ITEM}; padding: 0;
   border: none; border-radius: ${T.rLg};
-  font: inherit; color: ${T.muted}; background-color: transparent; cursor: ${CURSOR_ACTION};
+  font: inherit; color: ${T.muted}; background-color: transparent; cursor: ${T.cursorAction};
   transition: background-color ${T.fast} ${T.ease}, color ${T.fast} ${T.ease};
 }
 ${p("nav-rail.account")} { margin-top: ${T.sm}; }
-${items(":hover")}, ${p("nav-rail.account")}[data-state="expanded"] { color: ${T.fg}; background-color: ${RAIL_HOVER}; }
-${items(":active")} { color: ${T.muted}; background-color: ${RAIL_PRESSED}; }
+${items(":hover")}, ${p("nav-rail.account")}[data-state="expanded"] { color: ${T.fg}; background-color: ${T.railHover}; }
+${items(":active")} { color: ${T.muted}; background-color: ${T.railPressed}; }
 ${items(":focus-visible")} { ${FOCUS_RING} }
 ${p("nav-rail.item")}:disabled { opacity: ${T.disabled}; background-color: transparent; }
 ${p("nav-rail.item")}[aria-current="page"], ${p("nav-rail.item")}[data-state~="active"] {

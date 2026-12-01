@@ -4,7 +4,7 @@
  * shortcuts, disabled actions hidden, and overflow into "More" instead of
  * wrapping (or, with `overflow="wrap"`, no separator starting a line).
  */
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { ResolvedLayout } from "../api/generated";
 import { normalizeLayout } from "../api/normalize";
 import { ContextMenuHost } from "../features/menus/ContextMenuHost";
@@ -306,6 +306,45 @@ describe("reader action bar (M5b)", () => {
         "More",
       ]);
     } finally {
+      restore();
+    }
+  });
+
+  it("counts the separators' margins, so a bar that only fits without them overflows into More (R9)", () => {
+    // 3 × 90 + 9 + 5 × 32 + 70 = 509: everything fits a 509 px bar …
+    const width = { width: 509 };
+    const restore = stubWidths(width);
+    const real = window.getComputedStyle.bind(window);
+    let margin = "0px";
+    const styles = vi.spyOn(window, "getComputedStyle").mockImplementation((el, pseudo) => {
+      const style = real(el, pseudo);
+      if ((el as HTMLElement).dataset.part !== "toolbar.separator") return style;
+      return new Proxy(style, {
+        get: (target, key) =>
+          key === "marginLeft" || key === "marginRight"
+            ? margin
+            : (Reflect.get(target, key) as unknown),
+      });
+    });
+    try {
+      renderReaderBar(readerEnv());
+      expect(names()).toHaveLength(9);
+      cleanup();
+      // … but not once the separator has 4 px on each side: Snooze moves.
+      margin = "4px";
+      renderReaderBar(readerEnv());
+      expect(names()).toEqual([
+        "Reply",
+        "Reply all",
+        "Forward",
+        "Archive",
+        "Delete",
+        "Move to…",
+        "Flag",
+        "More",
+      ]);
+    } finally {
+      styles.mockRestore();
       restore();
     }
   });

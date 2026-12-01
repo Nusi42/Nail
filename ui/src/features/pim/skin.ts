@@ -251,7 +251,7 @@ ${p("contact-card.section")} { display: grid; gap: ${T.xs}; }
 ${p("contact-card.mail")} {
   display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: ${T.xs};
   width: 100%; box-sizing: border-box; padding: ${T.xxs} ${T.xs}; border: none; border-radius: ${T.rSm};
-  font: inherit; text-align: start; color: ${T.fg}; background: none; cursor: pointer;
+  font: inherit; text-align: start; color: ${T.fg}; background: none; cursor: ${T.cursorAction};
 }
 ${p("contact-card.mail")}:hover { background-color: ${T.subtle}; }
 ${p("contact-card.mail")}:focus-visible { ${FOCUS_RING} }

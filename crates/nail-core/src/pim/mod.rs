@@ -95,6 +95,13 @@ pub(crate) async fn handle(service: &Service, request: Request) -> Result<Respon
     handle_as(service, request, crate::mail_actions::USER_ACTOR).await
 }
 
+/// Whether a request's outcome depends on who asks (R9): the writes that
+/// record an undoable change, and `UndoPimChange`. Agents, plug-ins and
+/// remote sessions send these through [`handle_as`] with their own actor.
+pub(crate) fn acts_as_actor(request: &Request) -> bool {
+    matches!(request, Request::UndoPimChange { .. }) || undo::records(request)
+}
+
 /// Answers one PIM request as `actor` (as `mail_batches.actor`: the user,
 /// a remote session, an MCP client or a plug-in): its writes are recorded
 /// as that actor's changes, and `UndoPimChange` undoes only that actor's

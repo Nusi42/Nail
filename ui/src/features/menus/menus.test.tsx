@@ -156,6 +156,8 @@ describe("context targets", () => {
       "theme.reset",
       "separator",
       "palette.open",
+      // R9 (ADR 0263): About Nail from the rail.
+      "system.about",
     ]);
     document.body.innerHTML = "";
   });

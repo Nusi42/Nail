@@ -408,7 +408,9 @@ crates/nail-mcp        MCP server (rmcp): Streamable HTTP on loopback, grants, a
                        McpData::{write, query, confirmations, render}, CoreAccess::{handle_write, confirmations,
                        render}; McpServer::start_with(WriteSettings); WP105 (ADR 0084): writes/actor.rs
                        ActorWrites (plug-in writes through the same plans, PimDelete), McpData /
-                       CoreAccess::{plugin_tools, call_plugin_tool} (plug-in tools in tools/list by scope)
+                       CoreAccess::{plugin_tools, call_plugin_tool} (plug-in tools in tools/list by scope);
+                       R9 (ADR 0260): mail_steps.rs (MailStep, merge_mail_results, run_one_by_one): one agent or
+                       plug-in mail write = one batch via CoreAccess::handle_mail_write / McpData::write_mail
 crates/nail-pgp        OpenPGP (rPGP): keyring (S2K secrets: passphrase or keychain:nail/openpgp/<FPR>),
                        PGP/MIME sign/encrypt/decrypt/verify, inline read, header protection, Autocrypt
                        L1, WKD + keys.openpgp.org via injected HttpClient (ADR 0030); Error::localized()
@@ -531,7 +533,12 @@ crates/nail-core       Service: routes requests; owns store, search index, accou
                        tests/mail_actions.rs; R4 (ADR 0230): ops_summary.rs (GetOpsSummary, coalesced OpsChanged,
                        RetryFailedOps / DismissFailedOps); R5 (ADR 0235): mail_lists.rs (the rows of a list target;
                        ADR 0236: ROWS_PER_STORE_CALL, the `mark-<n>` as_of mark, actions in parts with one undo; ADR 0245:
-                       replay_retry.rs, quick retries of deferred replay passes)
+                       replay_retry.rs, quick retries of deferred replay passes); R9 (ADR 0260):
+                       Service::apply_mail_steps (an agent's or plug-in's call as one batch, named after its main
+                       action; Event::AgentChangedMail), the local user's UndoMailAction undoes any actor's batch
+                       (Store::undo_mail_batch* only_of: None); R9 (ADR 0261): pim/undo.rs (the request's recording,
+                       UndoPimChange, the question when mail went out), pim::handle_as / acts_as_actor (agents,
+                       plug-ins and remote sessions record and undo as themselves; mcp.rs, remote_access.rs)
 crates/nail-mapi       Simple MAPI provider (M4b WP111): cdylib nail_mapi.dll (shipped as mapi\<arch>\NailMapi.dll)
                        + rlib + bin nail-mapi-harness (send / documents / exports / registry; without arguments a
                        fake Nail.exe on NAIL_MAPI_PIPE); windows/exports.rs (13 Simple MAPI exports, signatures
@@ -1872,3 +1879,19 @@ The contract, integration and review notes of each wave, in short; the ADRs name
   (remote sessions without folders, `remote_access.rs`), `crates/nail-build-info`. UI: slot `features/undo/`,
   texts `undo.ftl` / `core-undo.ftl`; mocks `system/mock.ts` `aboutFactsOf`, `pim/mock.ts` `UndoPimChange`,
   `mcp/mock.ts` (`plugin_id`).
+- Integration: agent and plug-in mail writes are `nail_mcp::MailStep`s joined into one batch by
+  `Service::apply_mail_steps` (`mail_actions.rs`; a step with nothing to do is left out, a later failing step leaves the
+  earlier ones applied and counts the rest in `left_out`); permanent delete stays `DeleteMessages` without undo.
+  Calendar, contact and task writes are recorded per request in `nail-core` `pim/undo.rs` (`pim_changes`,
+  `pim_change_parts.before` sealed at rest, `pim_quiet_ops` for quiet undos; the same actor's next write on the same
+  item within 2 s extends the change); `McpCore::handle_write` and `dispatch_remote` send them through
+  `pim::handle_as` with the agent's, plug-in's or session's actor. The tool descriptions append `pim_undo_note!()`
+  (`crates/nail-mcp/src/tools.rs`). UI (ADR 0262): every undo goes through `features/undo/run.ts` `undoChange`
+  (refusals are results); `mcp/AuditUndo.tsx` (the log's Undo column, also the plug-in view's Changes);
+  `undo/Notice.tsx` (the mail window's agent notice, the shared `Toast`), `undo/Question.tsx` (`undo-pim-question`);
+  `pim/undoNotice.ts` (`pimWrite` offers Undo when a save names a change); mocks `pim/mockChanges.ts`,
+  `mcp/mock.ts` `simulateAgentWrite`. About and rail (ADR 0263): `nail-core` `desktop/about.rs` (OS and component
+  facts), `features/system/AboutNail.tsx` + `about.ts`, the menu `context:nav-rail.account`, tokens `rail-hover` /
+  `rail-pressed` / `cursor.action` (`T.railHover`, `T.railPressed`, `T.cursorAction` in `ui/src/theme/tokens.ts`;
+  every clickable skin uses `T.cursorAction`), no divider for `resizable=#false` (`LayoutRenderer`); toolbars count
+  their items' margins (`widgets/Toolbar.tsx` `itemRoom`).

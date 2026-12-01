@@ -1,9 +1,9 @@
 import { expect, type Locator, type Page } from "@playwright/test";
-import { McpSession, type JsonRpcResponse, createMcpClient, grantMcpAccess } from "../support/mcp";
+import { type JsonRpcResponse, connectAgent, toolResult } from "../support/mcp";
 import { nailFixture, serverMessages, type NailServer } from "../support/nail";
 import { defined } from "../support/defined";
 import { smtp } from "../support/invitations";
-import { openMail, showView } from "../support/views";
+import { showView } from "../support/views";
 
 /**
  * Wave R9 P3 (ADR 0259) against `nail serve --seed demo-multi`: what an AI
@@ -26,22 +26,10 @@ interface Agent {
 
 /** Opens Nail and connects the agent "Claude" holding `scopes` for all accounts. */
 async function connect(page: Page, nail: NailServer, scopes: string[]): Promise<Agent> {
-  await openMail(page, nail.url);
-  const client = await createMcpClient(page, "Claude");
-  await grantMcpAccess(client.access, scopes);
-  const session = new McpSession(client.url, client.token);
-  await session.open();
+  const { mcp, settings } = await connectAgent(page, nail.url, scopes);
   const start = (name: string, args: Record<string, unknown>) =>
-    session.request("tools/call", { name, arguments: args });
-  return {
-    settings: client.settings,
-    start,
-    tool: async (name, args) => {
-      const answer = await start(name, args);
-      expect(answer.error, JSON.stringify(answer.error)).toBeUndefined();
-      return (answer.result?.structuredContent ?? {}) as Record<string, unknown>;
-    },
-  };
+    mcp.request("tools/call", { name, arguments: args });
+  return { settings, start, tool: async (name, args) => toolResult(await start(name, args)) };
 }
 
 /** The id of the Welcome message (the agent's search). */
