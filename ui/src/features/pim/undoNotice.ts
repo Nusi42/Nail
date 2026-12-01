@@ -10,24 +10,8 @@ import type { LocalizedMessage, PimUndo, Request, Response } from "../../api/gen
 import type { UiStore } from "../../state/uiStore";
 import { offerUndo } from "../undo/store";
 
-/** What a change did (`data-action` of the notice; text `pim-undo-<what>`). */
-export type PimChangeWhat =
-  | "event-created"
-  | "event-changed"
-  | "event-deleted"
-  | "contact-created"
-  | "contact-changed"
-  | "contacts-deleted"
-  | "task-created"
-  | "task-changed"
-  | "task-completed"
-  | "task-reopened"
-  | "task-deleted"
-  | "saved"
-  | "deleted";
-
 /** Every value of {@link PimChangeWhat} (the catalog coverage test). */
-export const PIM_CHANGE_WHATS: readonly PimChangeWhat[] = [
+export const PIM_CHANGE_WHATS = [
   "event-created",
   "event-changed",
   "event-deleted",
@@ -41,8 +25,15 @@ export const PIM_CHANGE_WHATS: readonly PimChangeWhat[] = [
   "task-deleted",
   "saved",
   "deleted",
-];
+] as const;
 
+/** What a change did (`data-action` of the notice; text `pim-undo-<what>`). */
+export type PimChangeWhat = (typeof PIM_CHANGE_WHATS)[number];
+
+/**
+ * The words of the requests the core records for undo (`records` in
+ * `crates/nail-core/src/pim/undo.rs`; `CompleteTask` by its `completed`).
+ */
 const BY_REQUEST: Readonly<Partial<Record<Request["type"], PimChangeWhat>>> = {
   CreateEvent: "event-created",
   UpdateEvent: "event-changed",
@@ -51,11 +42,8 @@ const BY_REQUEST: Readonly<Partial<Record<Request["type"], PimChangeWhat>>> = {
   CreateContact: "contact-created",
   UpdateContact: "contact-changed",
   MoveContact: "contact-changed",
-  UnlinkContact: "contact-changed",
-  MergeContacts: "contact-changed",
   DeleteContacts: "contacts-deleted",
   CreateTask: "task-created",
-  TaskFromMessage: "task-created",
   UpdateTask: "task-changed",
   MoveTask: "task-changed",
   DeleteTask: "task-deleted",

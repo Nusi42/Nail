@@ -12,6 +12,7 @@ import { refreshAfterAction, type WriteContext } from "../../state/mailOps";
 import { mcpKeys } from "../mcp/queries";
 import { invalidatePim } from "../pim/queries";
 import { askPimUndo } from "./Question";
+import { type OfferedUndo, undoNoticeStoreFor } from "./store";
 
 /** What an undo did. */
 export type UndoOutcome =
@@ -57,6 +58,21 @@ export async function undoChange(ctx: WriteContext, handle: UndoHandle): Promise
     else invalidatePim(ctx.queryClient);
     void ctx.queryClient.invalidateQueries({ queryKey: mcpKeys.allAudit });
   }
+}
+
+/**
+ * Undoes what the undo notice offers (its Undo, `mail.undo` while it is
+ * shown) and says how it went in the notice.
+ */
+export async function undoOffered(ctx: WriteContext, notice: OfferedUndo): Promise<void> {
+  const notices = undoNoticeStoreFor(ctx.store);
+  notices.getState().dismiss();
+  const outcome = await undoChange(ctx, notice.handle);
+  const text = outcomeText(outcome);
+  if (text === null) return;
+  notices
+    .getState()
+    .show({ kind: outcome.kind === "undone" ? "undone" : "error", source: notice.source, text });
 }
 
 /** The text of an undo's outcome (`null` when the change was kept). */

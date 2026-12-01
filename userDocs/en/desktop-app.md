@@ -35,7 +35,8 @@ organization, as a portable copy or as a development build), for whom
 the WebView2 version, the install and data folders, and the licence.
 Below that is the update status, then links to what's new in this version,
 the source code, the licence and the third-party licences (the software
-bill of materials published with each release). **Copy details** puts all
+bill of materials published with each release; a development build has no
+release, so it shows no such link). **Copy details** puts all
 of it on the clipboard as plain text, for a bug report.
 
 Open it with **F1**, from the account button at the bottom of the rail

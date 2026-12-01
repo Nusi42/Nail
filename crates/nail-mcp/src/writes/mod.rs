@@ -48,7 +48,7 @@ use nail_api::mcp::tools::{
     is_idempotency_key,
 };
 use nail_api::mcp::{McpCallKind, McpClient, McpOutcome};
-use nail_api::undo::NotUndoableReason;
+use nail_api::undo::{NotUndoableReason, records_undo};
 use nail_api::{ApiError, ConfirmationId, ErrorCode, LocalizedMessage, McpClientId};
 use nail_store::{AuditUndo, McpAuditRecord};
 use rmcp::ErrorData;
@@ -236,6 +236,9 @@ pub(crate) fn audit_detail(plan: &Plan, outcome: &WriteOutcome) -> String {
                     value[k] = v;
                 }
             }
+            if changed_nothing(plan, outcome) {
+                value["status"] = json!(DETAIL_UNCHANGED);
+            }
         }
         WriteOutcome::Failed(err) => {
             value["status"] = json!("failed");
@@ -245,10 +248,34 @@ pub(crate) fn audit_detail(plan: &Plan, outcome: &WriteOutcome) -> String {
     format!("{}{value}", crate::messages::WRITE_DETAIL_PREFIX)
 }
 
+/// The audit detail's `status` of a write that changed nothing.
+pub(crate) const DETAIL_UNCHANGED: &str = "unchanged";
+
+/// Whether a finished write changed nothing: its kind records an undo
+/// whenever it changes something ([`records_undo`]), and it recorded none,
+/// queued nothing and created nothing (an agent flagged flagged mail).
+fn changed_nothing(plan: &Plan, outcome: &WriteOutcome) -> bool {
+    records_undo(plan.kind)
+        && matches!(
+            outcome,
+            WriteOutcome::Result(McpWriteResult::Done {
+                op_ids,
+                created,
+                draft_id: None,
+                undo: None,
+                ..
+            }) if op_ids.is_empty() && created.is_empty()
+        )
+}
+
 /// What a write's audit entry records about its undo (R9, ADR 0259): the
 /// batch or change it recorded, or why a finished write has none; `None`
-/// for writes that did not run.
+/// for writes that did not run or changed nothing (nothing to undo, and
+/// nothing that "cannot be undone").
 pub(crate) fn audit_undo(plan: &Plan, outcome: &WriteOutcome) -> Option<AuditUndo> {
+    if changed_nothing(plan, outcome) {
+        return None;
+    }
     match outcome {
         WriteOutcome::Result(McpWriteResult::Done { undo, .. }) => Some(match undo {
             Some(handle) => AuditUndo::Handle(handle.clone()),
@@ -1086,6 +1113,26 @@ mod tests {
         assert_eq!(
             audit_undo(&plan, &done(Some(handle.clone()))),
             Some(AuditUndo::Handle(handle))
+        );
+        // Flagging flagged mail changed nothing: no undo, and the log says so.
+        assert_eq!(audit_undo(&plan, &done(None)), None);
+        let detail = audit_detail(&plan, &done(None));
+        assert_eq!(
+            crate::messages::audit_detail(&detail)
+                .map(|m| m.id)
+                .as_deref(),
+            Some("mcp-tool-audit-unchanged")
+        );
+        let queued = WriteOutcome::Result(McpWriteResult::Done {
+            op_ids: vec!["op-1".into()],
+            created: vec![],
+            draft_id: None,
+            confirmation_id: None,
+            undo: None,
+        });
+        assert_eq!(
+            audit_undo(&plan, &queued),
+            Some(AuditUndo::NotUndoable(NotUndoableReason::Unsupported))
         );
         plan.kind = ActionKind::Send;
         assert_eq!(

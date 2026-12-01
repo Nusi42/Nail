@@ -23,8 +23,10 @@ RFC 6638 CalDAV) mails them on every write.
 2. **Schema v28 as three tables.** `pim_changes` keeps one row per change and names its main item (the request's, the
    first written for a create) and what was done to it; `pim_change_parts` holds every touched item in write order with
    its sealed previous version (`before`, `NULL` = created) and `after_digest` (`NULL` = deleted); `pim_quiet_ops` lists
-   queued writes of an undo that must not mail attendees. Changes older than `PIM_UNDO_SECS` are purged with the next
-   record; they survive a restart until then.
+   queued writes of an undo that must not mail attendees. Changes past `PIM_UNDO_SECS` are purged with the next
+   record, at start and daily (`Store::purge_pim_changes`), and with their collection when a source, account or
+   calendar is removed, so the sealed previous versions never outlive their data. The window has one rule for mail
+   batches and PIM changes (`nail_store::undo_open` / `undo_until`: undoable while `created_at + window > now`).
 3. **One write, one change.** A change extends the change before it when the same actor changed the same main item
    within `PIM_CHANGE_MERGE_SECS` (2 s), that change is still the item's newest and not undone, and nobody changed the
    items in between (the digests match). This joins requests that one MCP or plug-in write runs one after another; the
@@ -33,7 +35,11 @@ RFC 6638 CalDAV) mails them on every write.
    created and deleted (or edited) within the window would vanish on Undo (found at integration).
 4. **Changed since = another digest.** The digest is a SHA-256 of the parsed item without what the store recomputes or
    the sync changes without a change (`sync`, `updated_at`, `read_only`, subtask, group and link lists). An undo whose
-   items no longer match is refused with `pim-undo-issue-changed-since`; it never overwrites a newer version.
+   items no longer match is refused with `pim-undo-issue-changed-since`; it never overwrites a newer version. The undo
+   checks before it asks or writes, and every store write of the undo (restore, delete, move back) checks again in its
+   own transaction against the digest it expects (`UndoWrite`): a sync, an agent or another session that wrote in
+   between makes it stop with the same answer. An undo that stops after some of its writes stays undone as far as it
+   got (a retry would find those items changed); one that wrote nothing can be tried again.
 5. **Undo runs backwards through the queue.** Created items are deleted, earlier versions written back like an edit (an
    event's `SEQUENCE` above both versions, so attendees take an update as news); a moved item is moved back first. A
    deleted item comes back with `Store::restore_pim_item`: a server delete not started is dropped (the server still has
@@ -54,4 +60,5 @@ RFC 6638 CalDAV) mails them on every write.
   deletes a created meeting; Nail cannot take a DELETE back.
 - After an Exchange or another server rewrote an item on its round trip, an undo may be refused as changed since —
   refused rather than overwritten.
-- Two edits of the same item by the user within two seconds are undone together.
+- Each save of the user or a remote session is its own change and its own Undo; only an agent's or plug-in's
+  requests of one write are undone together.

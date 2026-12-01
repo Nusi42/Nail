@@ -105,6 +105,22 @@ labeled_enum! {
     }
 }
 
+/// Whether the writes of `kind` record their undo (a mail batch, a PIM
+/// change) whenever they change something: a finished one that recorded
+/// none and queued nothing changed nothing (the items were already as
+/// asked).
+pub fn records_undo(kind: ActionKind) -> bool {
+    matches!(
+        kind,
+        ActionKind::Organize
+            | ActionKind::Trash
+            | ActionKind::Calendar
+            | ActionKind::Contact
+            | ActionKind::Task
+            | ActionKind::PimDelete
+    )
+}
+
 impl NotUndoableReason {
     /// Why a finished write of `kind` that recorded no undo handle has
     /// none: mail sent, a permanent delete, a draft, an invitation answer;

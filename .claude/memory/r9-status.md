@@ -20,7 +20,14 @@ release notes "Nail 0.8.14":**
   that runs PIM writes for someone other than the local user must do the same.
 - Tool descriptions of PIM writes append `pim_undo_note!()` (`crates/nail-mcp/src/tools.rs`); the server
   instructions name what can and cannot be undone. No undo tool for agents.
-- UI: every undo goes through `ui/src/features/undo/run.ts` `undoChange`; the activity log's Undo column
+- A PIM undo's store writes (`restore_pim_item`, `undo_delete_pim_item`, `undo_move_pim_item`) take an `UndoWrite`
+  with the digest they expect and fail with `Error::PimItemChanged` (answered as changed since) when another write
+  landed in between. Undo windows: `nail_store::undo_open` / `undo_until` / `undo_closed_since` only.
+- MCP texts name the undo window as `{undo_window}` (`tools.rs` `with_undo_window`); Fluent texts reference
+  `{ undo-window }` with `UNDO_WINDOW_ARGS` (`ui/src/features/undo/window.ts`).
+- UI: every undo goes through `ui/src/features/undo/run.ts` `undoChange` (the mail toast's `undoLast` too; `z`
+  undoes the visible undo notice's offer first, `offeredUndo`); both toasts use `createNoticeStore`
+  (`ui/src/state/notice.ts`) and `UndoToast` (`widgets/Toast.tsx`); the activity log's Undo column
   (`mcp/AuditUndo.tsx`, reused by the plug-in view's Changes), the agent mail notice (`undo/Notice.tsx`, the shared
   `Toast`), the question `undo-pim-question` (`undo/Question.tsx`), PIM notices from `pimWrite`
   (`pim/undoNotice.ts`). Mocks: `pim/mockChanges.ts`, `mcp/mock.ts` `simulateAgentWrite`.

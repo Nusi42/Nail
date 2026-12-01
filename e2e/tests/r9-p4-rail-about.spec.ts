@@ -146,7 +146,11 @@ test("the account menu holds the accounts and Nail; About shows the server's fac
     "data-state",
     "desktop-only",
   );
-  await expect(about.getByRole("link", { name: "Third-party licences" })).toBeVisible();
+  // A development build has no release, so no bill of materials to link.
+  const development = (await about.textContent())?.includes("Development build") ?? false;
+  await expect(about.getByRole("link", { name: "Third-party licences" })).toHaveCount(
+    development ? 0 : 1,
+  );
   const footer = about.locator('[data-part="dialog.footer"]');
   await footer.getByRole("button", { name: "Copy details" }).click();
   await expect(about.locator('[data-part="about-nail.copy-status"]')).toHaveText("Copied");

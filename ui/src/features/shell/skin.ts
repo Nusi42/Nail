@@ -43,6 +43,13 @@ const ACCOUNT_AVATAR = `calc(${T.control} - ${T.xs})`;
 const ITEMS = ["nav-rail.item", "nav-rail.account"] as const;
 const items = (state = "") => ITEMS.map((part) => `${p(part)}${state}`).join(", ");
 
+/**
+ * The virtual "All accounts" avatar: a disk ringed in muted text colour, so
+ * it shows on every rail (its raised fill alone is too close to a light
+ * rail; R9 review).
+ */
+export const VIRTUAL_AVATAR = `${p("nav-rail.account")} > ${p("avatar")}[data-kind="virtual"]`;
+
 const RAIL = `${p("nav-rail")} {
   display: flex; flex-direction: column; align-items: center; gap: ${T.xs};
   box-sizing: border-box; width: calc(${ITEM} + 2 * ${T.sm}); min-width: calc(${ITEM} + 2 * ${T.sm});
@@ -105,8 +112,8 @@ ${p("nav-rail.separator")} {
   background-color: ${T.border};
 }
 ${p("nav-rail.account")} > ${p("avatar")} { ${initialsAvatar(ACCOUNT_AVATAR, T.small)} }
-${p("nav-rail.account")} > ${p("avatar")}[data-kind="virtual"] {
-  color: ${T.fg}; background-color: ${T.raised}; box-shadow: inset 0 0 0 1px ${T.border};
+${VIRTUAL_AVATAR} {
+  color: ${T.fg}; background-color: ${T.raised}; box-shadow: inset 0 0 0 1px ${T.muted};
 }
 ${p("nav-rail.account.icon")} { width: ${T.icon}; height: ${T.icon}; }
 ${p("nav-rail.tooltip")} {
@@ -119,7 +126,7 @@ ${p("nav-rail.tooltip")} {
 ${p("nav-rail.tooltip")}[hidden] { display: none; }
 ${p("nav-rail.tooltip.shortcut")} { font: inherit; color: ${T.muted}; }
 ${HC} ${items(":hover")}, ${HC} ${p("nav-rail.account")}[data-state="expanded"] { box-shadow: inset 0 0 0 1px ${T.fg}; }
-${HC} ${p("nav-rail.account")} > ${p("avatar")}[data-kind="virtual"] { box-shadow: 0 0 0 1px ${T.fg}; }
+${HC} ${VIRTUAL_AVATAR} { box-shadow: 0 0 0 1px ${T.fg}; }
 @media (forced-colors: active) {
   ${items(":hover")} { outline: 1px solid CanvasText; outline-offset: -1px; }
   ${p("nav-rail.item")}[aria-current="page"]::before { forced-color-adjust: none; background-color: Highlight; }

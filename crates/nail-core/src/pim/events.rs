@@ -8,6 +8,7 @@ use nail_api::pim::{
 use nail_api::{ApiError, CalendarId, EventId, Request, Response, TaskId};
 use nail_ical::edit::{self, EditError};
 use nail_ical::write::WriteOptions;
+use nail_store::pim::changes::UndoWrite;
 use nail_store::pim::{PimItem, PimWrite};
 
 use super::{
@@ -346,7 +347,7 @@ impl Service {
         let raw = match &item {
             PimItem::Event(event) if !event.fields.attendees.is_empty() => {
                 match self.collection_source(&collection).await {
-                    Ok(_) if how == (ItemWrite::Restore { quiet: true }) => {
+                    Ok(_) if matches!(&how, ItemWrite::Restore(undo) if undo.quiet) => {
                         super::engine::client_scheduled(&raw, event)
                     }
                     Ok(source) if super::engine::scheduling_unknown(self, &source).await => {
@@ -360,9 +361,9 @@ impl Service {
         let write = self
             .inner
             .store
-            .call(move |s| match how {
+            .call(move |s| match &how {
                 ItemWrite::Save => s.save_pim_item(&item, &raw, now),
-                ItemWrite::Restore { quiet } => s.restore_pim_item(&item, &raw, now, quiet),
+                ItemWrite::Restore(undo) => s.restore_pim_item(&item, &raw, now, undo),
             })
             .await?;
         let source = self.collection_source(&collection).await?;
@@ -375,28 +376,25 @@ impl Service {
     /// for undo like [`Self::save_item`]).
     pub(crate) async fn delete_item(&self, item: PimItemRef, collection: &str) -> Result<PimWrite> {
         self.touch_item(&item, collection).await;
-        self.remove_item(item, collection, false).await
+        self.remove_item(item, collection, None).await
     }
 
-    /// Deletes an item; `quiet` (an undo): its server delete must not mail
-    /// the attendees.
+    /// Deletes an item; `undo`: an undo's delete, checked and quiet as it
+    /// says ([`UndoWrite`]).
     pub(crate) async fn remove_item(
         &self,
         item: PimItemRef,
         collection: &str,
-        quiet: bool,
+        undo: Option<UndoWrite>,
     ) -> Result<PimWrite> {
         let now = self.pim_now();
         let key = item.clone();
         let write = self
             .inner
             .store
-            .call(move |s| {
-                if quiet {
-                    s.delete_pim_item_quietly(&key, now)
-                } else {
-                    s.delete_pim_item(&key, now)
-                }
+            .call(move |s| match &undo {
+                Some(undo) => s.undo_delete_pim_item(&key, now, undo),
+                None => s.delete_pim_item(&key, now),
             })
             .await?;
         let source = self.collection_source(collection).await?;
@@ -758,6 +756,38 @@ impl Service {
             .store
             .call(move |s| s.move_pim_item(&key, &target, now))
             .await?;
+        self.after_move(&item, from, to, &write).await
+    }
+
+    /// Moves an item back for an undo, checked like
+    /// [`nail_store::Store::undo_move_pim_item`]. Returns the queued
+    /// operations and the digest of what the move left.
+    pub(crate) async fn undo_move(
+        &self,
+        item: PimItemRef,
+        from: &str,
+        to: &str,
+        expected: Option<String>,
+    ) -> Result<(Vec<nail_api::OpId>, Option<String>)> {
+        let now = self.pim_now();
+        let key = item.clone();
+        let target = to.to_owned();
+        let (write, left) = self
+            .inner
+            .store
+            .call(move |s| s.undo_move_pim_item(&key, &target, now, expected.as_deref()))
+            .await?;
+        Ok((self.after_move(&item, from, to, &write).await?, left))
+    }
+
+    /// Reports a move's queued operations and refreshes both collections.
+    async fn after_move(
+        &self,
+        item: &PimItemRef,
+        from: &str,
+        to: &str,
+        write: &PimWrite,
+    ) -> Result<Vec<nail_api::OpId>> {
         let (from_source, to_source) = (
             self.collection_source(from).await?,
             self.collection_source(to).await?,
@@ -766,8 +796,8 @@ impl Service {
         if to_source != from_source {
             self.wake_pim_source(&to_source);
         }
-        self.after_item_change(&item, from).await;
-        self.after_item_change(&item, to).await;
+        self.after_item_change(item, from).await;
+        self.after_item_change(item, to).await;
         Ok(op_ids(&write.op_ids))
     }
 
@@ -994,16 +1024,13 @@ impl Service {
 }
 
 /// How [`Service::write_item`] writes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum ItemWrite {
     /// A user's save.
     Save,
-    /// An undo writes an earlier version back; `quiet`: without telling
-    /// the attendees.
-    Restore {
-        /// Keep the attendees out of it.
-        quiet: bool,
-    },
+    /// An undo writes an earlier version back, checked and quiet as
+    /// [`UndoWrite`] says.
+    Restore(UndoWrite),
 }
 
 /// Scope `all`: the fields and recurrence are replaced; a new start moves

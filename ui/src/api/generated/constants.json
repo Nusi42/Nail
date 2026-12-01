@@ -179,6 +179,7 @@
   "PLUGIN_AUDIT_NAME_PREFIX": "plugin:",
   "NAIL_LICENCE": "AGPL-3.0-or-later",
   "NAIL_SOURCE_URL": "https://github.com/Nusi42/Nail",
+  "SHORT_COMMIT_LEN": 12,
   "DEFAULT_JUNK_SETTINGS": {"enabled":false,"threshold":90,"min_training":10,"honor_server_flags":true,"move_to_junk":true},
   "JUNK_DEFAULT_HAM_CUTOFF": 20,
   "DEFAULT_NOTIFICATION_SETTINGS": {"enabled":true,"show_preview":true,"sound":true,"folders":"inbox","overrides":[],"quiet_hours":null},

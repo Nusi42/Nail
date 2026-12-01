@@ -100,7 +100,7 @@ mcp-rate-limit-issue-too-high = A limit can be at most 10,000.
 ## Writing scopes, rate limits, confirmations (M4a WP104, ADR 0079)
 
 mcp-grant-write-scopes = What it may change
-mcp-grant-write-intro = Changes go through Nail like your own. For an hour you can undo them in the activity log below, and mail changes also from the notice in the mail window; sent mail, answers to invitations and permanent deletes cannot be undone. What the client has to ask you about first is set under “Confirmations” below; deleting always asks.
+mcp-grant-write-intro = Changes go through Nail like your own. You can undo them { undo-window } in the activity log below, and mail changes also from the notice in the mail window; sent mail, answers to invitations and permanent deletes cannot be undone. What the client has to ask you about first is set under “Confirmations” below; deleting always asks.
 mcp-scope-organize = Organize mail
 mcp-scope-organize-hint = Flag, tag, mark as read, move, archive and snooze messages, and move them to Trash (Trash always asks first).
 mcp-scope-permanent-delete = { action-kind-permanent-delete }

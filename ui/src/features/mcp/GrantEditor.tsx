@@ -13,6 +13,7 @@ import { CheckField, Section } from "../../widgets/forms";
 import { PickerListField } from "../../widgets/pickers";
 import { useSettingsForm } from "../settings/draft";
 import { ALL_SCOPES, READ_SCOPES, WRITE_SCOPES, grantIsEmpty, mcpKeys, toggled } from "./queries";
+import { UNDO_WINDOW_ARGS } from "../undo/window";
 
 /**
  * The grant of `client`, editable unless the client is revoked. R6 (ADR
@@ -72,7 +73,7 @@ export function GrantEditor({ client }: { client: McpClient }) {
           <ScopeChecks scopes={READ_SCOPES} write={false} grant={grant} change={change} />
         </Section>
         <Section titleId="mcp-grant-write-scopes">
-          <p data-part="mcp-grants.write-intro">{t("mcp-grant-write-intro")}</p>
+          <p data-part="mcp-grants.write-intro">{t("mcp-grant-write-intro", UNDO_WINDOW_ARGS)}</p>
           <ScopeChecks scopes={WRITE_SCOPES} write={true} grant={grant} change={change} />
         </Section>
         <Section titleId="mcp-grant-accounts">

@@ -34,8 +34,8 @@ use nail_api::{
 use nail_itip::address::same;
 use nail_store::pim::PimItem;
 use nail_store::pim::changes::{
-    NewPimChange, PimChangeKind, PimChangePart, PimChangeRecord, PimVersion, parse_pim_change_id,
-    pim_change_id, version_digest,
+    NewPimChange, PimChangeKind, PimChangePart, PimChangeRecord, PimVersion, UndoWrite,
+    parse_pim_change_id, pim_change_id, version_digest,
 };
 
 use super::events::ItemWrite;
@@ -183,11 +183,7 @@ pub(super) async fn undo_change(
         .call(move |s| s.pim_change(n))
         .await?
         .filter(|r| actor == USER_ACTOR || r.actor == actor)
-        .filter(|r| {
-            r.created_at
-                .saturating_add(i64::try_from(PIM_UNDO_SECS).unwrap_or(i64::MAX))
-                > service.pim_now()
-        })
+        .filter(|r| nail_store::undo_open(r.created_at, PIM_UNDO_SECS, service.pim_now()))
         .ok_or_else(|| issue(PimUndoIssue::Expired, change_id))?;
     if record.undone {
         return Err(issue(PimUndoIssue::UndoneAlready, change_id));
@@ -216,20 +212,40 @@ pub(super) async fn undo_change(
     {
         return Err(issue(PimUndoIssue::UndoneAlready, change_id));
     }
-    match service.apply_undo(&record, tell).await {
+    let mut written = false;
+    match service.apply_undo(&record, tell, &mut written).await {
         Ok((op_ids, mail_sent)) => Ok(PimUndoResult::Undone { op_ids, mail_sent }),
         Err(err) => {
-            tracing::warn!(%err, change = %change_id, "undo failed");
-            if let Err(release) = service
-                .inner
-                .store
-                .call(move |s| s.release_pim_change_undo(n))
-                .await
-            {
-                tracing::warn!(%release, "cannot release a failed undo");
+            // Nothing written: the change can be undone again later. Some
+            // parts written: it stays undone as far as it got (a retry
+            // would find the written parts changed).
+            if written {
+                tracing::warn!(%err, change = %change_id, "undo stopped after some of its writes");
+            } else {
+                tracing::warn!(%err, change = %change_id, "undo failed");
+                if let Err(release) = service
+                    .inner
+                    .store
+                    .call(move |s| s.release_pim_change_undo(n))
+                    .await
+                {
+                    tracing::warn!(%release, "cannot release a failed undo");
+                }
             }
-            Err(err)
+            Err(changed_since(err, change_id))
         }
+    }
+}
+
+/// An item changed between the check and the undo's write
+/// ([`nail_store::Error::PimItemChanged`]) answers like one changed before
+/// the check.
+fn changed_since(err: CoreError, change: &PimChangeId) -> CoreError {
+    match err {
+        CoreError::Store(nail_store::Error::PimItemChanged(_)) => {
+            issue(PimUndoIssue::ChangedSince, change)
+        }
+        other => other,
     }
 }
 
@@ -348,9 +364,7 @@ impl Service {
             .await?;
         Ok(recorded.map(|(id, at)| PimUndo {
             change_id: PimChangeId::new(pim_change_id(id)),
-            until: nail_store::pim::time::utc_string(
-                at.saturating_add(i64::try_from(PIM_UNDO_SECS).unwrap_or(i64::MAX)),
-            ),
+            until: nail_store::undo_until(at, PIM_UNDO_SECS),
         }))
     }
 
@@ -369,13 +383,22 @@ impl Service {
     }
 
     /// Undoes a claimed change: its parts backwards. Returns the queued
-    /// operations and whether mail went to attendees.
-    async fn apply_undo(&self, record: &PimChangeRecord, tell: Tell) -> Result<(Vec<OpId>, bool)> {
+    /// operations and whether mail went to attendees; `written` says whether
+    /// anything was written (also when it fails part-way). Every store
+    /// write checks in its own transaction that the item still holds what
+    /// the change, or the undo's own write before it, left ([`UndoWrite`]).
+    async fn apply_undo(
+        &self,
+        record: &PimChangeRecord,
+        tell: Tell,
+        written: &mut bool,
+    ) -> Result<(Vec<OpId>, bool)> {
         let quiet = tell == Tell::Nobody;
         let mut ops = Vec::new();
         let mut mailed = false;
         let mut update = Vec::new();
         for part in record.parts.iter().rev() {
+            let mut expected = part.after_digest.clone();
             let current = self.item_version(&part.item).await?;
             // Who tells the attendees: Nail (iMIP) or the server, which does
             // when the undo's writes replay (Exchange).
@@ -395,7 +418,9 @@ impl Service {
             match (&part.before, current) {
                 (None, None) => {}
                 (None, Some(current)) => {
-                    let (o, m) = self.undo_create(&part.item, &current, imip, quiet).await?;
+                    let how = UndoWrite { quiet, expected };
+                    let (o, m) = self.undo_create(&part.item, &current, imip, how).await?;
+                    *written = true;
                     ops.extend(o);
                     mailed |= m;
                 }
@@ -415,12 +440,17 @@ impl Service {
                                     None,
                                 )
                                 .await?;
+                            *written = true;
                             mailed |= !sent.sent.is_empty();
                             ops.extend(sent.op_ids);
+                            // The cancellation wrote the meeting without
+                            // them: the restore expects that version.
+                            expected = sent.event.map(|e| version_digest(&PimItem::Event(*e)));
                         }
                     }
                     let current = self.item_version(&part.item).await?;
-                    ops.extend(self.restore(before, current.as_ref(), quiet).await?);
+                    let how = UndoWrite { quiet, expected };
+                    ops.extend(self.restore(before, current.as_ref(), how, written).await?);
                     if imip && let Some(event) = event_of(Some(before)) {
                         update.push(event.id.clone());
                     }
@@ -439,14 +469,14 @@ impl Service {
     }
 
     /// Deletes what a change created; with `imip` a meeting is cancelled
-    /// for its attendees (Nail mails them), with `quiet` its server delete
-    /// does not mail them.
+    /// for its attendees (Nail mails them), else it is deleted as `how`
+    /// says.
     async fn undo_create(
         &self,
         item: &PimItemRef,
         current: &PimVersion,
         imip: bool,
-        quiet: bool,
+        how: UndoWrite,
     ) -> Result<(Vec<OpId>, bool)> {
         if imip
             && let PimItem::Event(event) = &current.item
@@ -458,31 +488,36 @@ impl Service {
             return Ok((result.op_ids, !result.sent.is_empty()));
         }
         let write = self
-            .remove_item(item.clone(), current.item.collection_id(), quiet)
+            .remove_item(item.clone(), current.item.collection_id(), Some(how))
             .await?;
         Ok((super::op_ids(&write.op_ids), false))
     }
 
-    /// Writes `before` back (moved back first when the item moved since).
+    /// Writes `before` back as `how` says (moved back first when the change
+    /// moved it).
     async fn restore(
         &self,
         before: &PimVersion,
         current: Option<&PimVersion>,
-        quiet: bool,
+        mut how: UndoWrite,
+        written: &mut bool,
     ) -> Result<Vec<OpId>> {
         let mut ops = Vec::new();
         let item = before.item.item_ref();
         if let Some(current) = current
             && current.item.collection_id() != before.item.collection_id()
         {
-            ops.extend(
-                self.move_item(
+            let (moved, left) = self
+                .undo_move(
                     item,
                     current.item.collection_id(),
                     before.item.collection_id(),
+                    how.expected,
                 )
-                .await?,
-            );
+                .await?;
+            *written = true;
+            ops.extend(moved);
+            how.expected = left;
         }
         let (item, raw) = match &before.item {
             // A meeting's attendees take only a higher SEQUENCE as news.
@@ -496,9 +531,8 @@ impl Service {
             }
             other => (other.clone(), before.raw.clone()),
         };
-        let write = self
-            .write_item(item, raw, ItemWrite::Restore { quiet })
-            .await?;
+        let write = self.write_item(item, raw, ItemWrite::Restore(how)).await?;
+        *written = true;
         ops.extend(super::op_ids(&write.op_ids));
         Ok(ops)
     }
@@ -638,5 +672,19 @@ mod tests {
             changed.localized.unwrap().id,
             PimUndoIssue::ChangedSince.message_id()
         );
+        // A change that landed between the check and the write answers the
+        // same; other errors stay as they are.
+        let raced: ApiError = changed_since(
+            nail_store::Error::PimItemChanged("ev1".into()).into(),
+            &change,
+        )
+        .into();
+        assert_eq!(
+            raced.localized.unwrap().id,
+            PimUndoIssue::ChangedSince.message_id()
+        );
+        let other: ApiError =
+            changed_since(nail_store::Error::Conflict("busy".into()).into(), &change).into();
+        assert_eq!(other.localized, None);
     }
 }

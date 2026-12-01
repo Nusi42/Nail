@@ -707,6 +707,9 @@ export const NAIL_LICENCE = "AGPL-3.0-or-later" as const;
 /** Where Nail's source code is published (the workspace's `repository`). */
 export const NAIL_SOURCE_URL = "https://github.com/Nusi42/Nail" as const;
 
+/** How many of the commit's first characters About shows (`BuildInfo::short_commit`). */
+export const SHORT_COMMIT_LEN = 12 as const;
+
 /** The junk settings until the user changes them (`JunkSettings::default()`). */
 export const DEFAULT_JUNK_SETTINGS = {"enabled":false,"threshold":90,"min_training":10,"honor_server_flags":true,"move_to_junk":true} as const satisfies Readonly<JunkSettings>;
 

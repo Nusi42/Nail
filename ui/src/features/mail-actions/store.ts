@@ -1,9 +1,10 @@
 /**
  * The undo toast and the last undoable batch, one store per UI store (tests
- * create many apps).
+ * create many apps). The toast's state is the shared notice store's
+ * (`../../state/notice.ts`).
  */
 import { useStore } from "zustand";
-import { createStore, type StoreApi } from "zustand/vanilla";
+import type { StoreApi } from "zustand/vanilla";
 import type {
   LocalizedMessage,
   MailActionKind,
@@ -11,6 +12,7 @@ import type {
   MessageId,
   ThreadId,
 } from "../../api/generated";
+import { createNoticeStore, type NoticeState } from "../../state/notice";
 import { useUiStoreApi, type UiStore, UiStoreMap } from "../../state/uiStore";
 
 /** What a tag change did, for the toast. */
@@ -57,16 +59,11 @@ export interface LastBatch {
   selection: SelectionBefore | null;
 }
 
-export interface MailActionsState {
-  toast: MailToast | null;
+/** The toast (`notice`) and the last batch. */
+export interface MailActionsState extends NoticeState<MailToast> {
   last: LastBatch | null;
-  seq: number;
-  show: (toast: DistributiveOmit<MailToast, "seq">) => void;
-  dismiss: () => void;
   setLast: (last: LastBatch | null) => void;
 }
-
-type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 
 export type MailActionsStore = StoreApi<MailActionsState>;
 
@@ -74,24 +71,14 @@ const stores = new UiStoreMap<MailActionsStore>();
 
 /** The mail-actions store of a UI store (created on first use). */
 export function mailActionsStoreFor(ui: UiStore): MailActionsStore {
-  return stores.obtain(ui, () => {
-    const store = createStore<MailActionsState>()((set, get) => ({
-      toast: null,
+  return stores.obtain(ui, () =>
+    createNoticeStore<MailToast, Pick<MailActionsState, "last" | "setLast">>((set) => ({
       last: null,
-      seq: 0,
-      show: (toast) => {
-        const seq = get().seq + 1;
-        set({ seq, toast: { ...toast, seq } });
-      },
-      dismiss: () => {
-        set({ toast: null });
-      },
       setLast: (last) => {
         set({ last });
       },
-    }));
-    return store;
-  });
+    })),
+  );
 }
 
 export function useMailActions<T>(selector: (state: MailActionsState) => T): T {

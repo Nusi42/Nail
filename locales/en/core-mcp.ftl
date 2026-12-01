@@ -68,6 +68,7 @@ mcp-tool-audit-done = Changed { $count ->
     [one] one item
    *[other] { $count } items
 }.
+mcp-tool-audit-unchanged = Nothing to change: everything was already as asked.
 mcp-tool-audit-denied = Denied by you; nothing changed.
 mcp-tool-audit-expired = Not confirmed in time; nothing changed.
 mcp-tool-audit-vetoed = Stopped by a plug-in's check before sending; nothing was sent.

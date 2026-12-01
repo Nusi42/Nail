@@ -13,10 +13,12 @@
 import {
   ABOUT_HOST_MESSAGE_IDS,
   BUILD_CHANNEL_MESSAGE_IDS,
+  SHORT_COMMIT_LEN,
   type AboutFacts,
   type InstallationInfo,
 } from "../../api/generated";
 import { installKindMessageId, installScopeMessageId } from "./model";
+import { releasePage, releaseTag } from "../../../../scripts/lib/release-links.mjs";
 
 /** Translates a message id with arguments. */
 type Translate = (id: string, args?: Record<string, string | number>) => string;
@@ -42,15 +44,11 @@ export interface AboutRowContext {
   mapi: boolean;
 }
 
-/** The commit's first characters, as `BuildInfo::short_commit` shows it. */
-export const SHORT_COMMIT_LENGTH = 12;
-
 /** The commit and date of the build, or "unknown". */
 function buildValue(facts: AboutFacts, ctx: AboutRowContext): string {
   const { commit, date } = facts.build;
   if (commit === null && date === null) return ctx.t("system-about-unknown");
-  const short =
-    commit === null ? ctx.t("system-about-unknown") : commit.slice(0, SHORT_COMMIT_LENGTH);
+  const short = commit === null ? ctx.t("system-about-unknown") : commit.slice(0, SHORT_COMMIT_LEN);
   if (date === null) return short;
   return ctx.t("system-about-build-value", { commit: short, date: ctx.formatDate(date) });
 }
@@ -165,13 +163,11 @@ export interface AboutLinks {
   licence: string;
   /**
    * The third-party licences: the release's software bill of materials
-   * (the CycloneDX files generated when the release is built).
+   * (the CycloneDX files generated when the release is built); `null` for
+   * a development build, which has no release and no bill of materials.
    */
-  thirdParty: string;
+  thirdParty: string | null;
 }
-
-/** The release tag of `version` (`v0.8.14`, as the releases are tagged). */
-export const releaseTag = (version: string) => `v${version}`;
 
 /**
  * The links of `facts`: the release of the running version and the
@@ -180,12 +176,12 @@ export const releaseTag = (version: string) => `v${version}`;
 export function aboutLinks(facts: AboutFacts): AboutLinks {
   const source = facts.source_url.replace(/\/+$/, "");
   const tag = releaseTag(facts.build.version);
-  const release = `${source}/releases/tag/${tag}`;
+  const release = releasePage(source, facts.build.version);
   const tree = facts.build.commit ?? tag;
   return {
     source,
     releaseNotes: release,
     licence: `${source}/blob/${tree}/LICENSE`,
-    thirdParty: release,
+    thirdParty: facts.build.channel === "development" ? null : release,
   };
 }

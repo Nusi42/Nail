@@ -9,7 +9,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useT } from "../../i18n/I18nProvider";
 import { useClient } from "../../state/queries";
 import { useUiStoreApi } from "../../state/uiStore";
-import { Toast } from "../../widgets/Toast";
+import { UndoToast } from "../../widgets/Toast";
 import { undoLast } from "./run";
 import { useMailActions, type MailToast } from "./store";
 
@@ -50,7 +50,7 @@ export function toastMessage(toast: MailToast): {
 
 export function MailActionToast() {
   const t = useT();
-  const toast = useMailActions((s) => s.toast);
+  const toast = useMailActions((s) => s.notice);
   const dismiss = useMailActions((s) => s.dismiss);
   const client = useClient();
   const store = useUiStoreApi();
@@ -62,22 +62,14 @@ export function MailActionToast() {
     toast.kind === "error" ? t(toast.message.id, toast.message.args) : t(message.id, message.args);
   const batchId = toast.kind === "done" ? toast.batchId : null;
   return (
-    <Toast
+    <UndoToast
       kind={toast.kind}
       seq={toast.seq}
       text={text}
       action={toast.kind === "done" ? toast.action : undefined}
       onDismiss={dismiss}
-      undo={
-        batchId === null
-          ? undefined
-          : {
-              label: t("common-undo"),
-              run: () => {
-                dismiss();
-                void undoLast({ client, store, queryClient }, batchId);
-              },
-            }
+      onUndo={
+        batchId === null ? undefined : () => void undoLast({ client, store, queryClient }, batchId)
       }
     />
   );

@@ -45,6 +45,8 @@ import {
 } from "../../state/mailOps";
 import { queryKeys } from "../../state/queries";
 import type { UiStore } from "../../state/uiStore";
+import { undoChange, undoOffered } from "../undo/run";
+import { offeredUndo } from "../undo/store";
 import { confirmBulk } from "./bulk";
 import { mailActionsStoreFor, type SelectionBefore, type TagToast } from "./store";
 
@@ -390,17 +392,24 @@ export function tagToast(
   return { change, noun, count: add.length + remove.length };
 }
 
-/** Whether `mail.undo` has a batch to undo. */
+/** Whether `mail.undo` has something to undo: the undo notice's offer or the last batch. */
 export function canUndo(ui: UiStore, now = Date.now()): boolean {
   const last = mailActionsStoreFor(ui).getState().last;
-  return last !== null && last.until > now;
+  return offeredUndo(ui, now) !== null || (last !== null && last.until > now);
 }
 
 /**
  * Undoes the last batch (`mail.undo`, the toast's Undo): every message
- * back where it was; the selection goes back to what it was before.
+ * back where it was; the selection goes back to what it was before. While
+ * the undo notice offers an agent's or a calendar change (R9), `mail.undo`
+ * undoes that one: what the toast shows is what `z` undoes.
  */
 export async function undoLast(ctx: WriteContext, batchId?: MailBatchId): Promise<void> {
+  const offered = batchId === undefined ? offeredUndo(ctx.store) : null;
+  if (offered !== null) {
+    await undoOffered(ctx, offered);
+    return;
+  }
   const store = mailActionsStoreFor(ctx.store);
   const remembered = store.getState().last;
   // The toast's Undo names its batch; `mail.undo` takes the last one.
@@ -410,17 +419,10 @@ export async function undoLast(ctx: WriteContext, batchId?: MailBatchId): Promis
       : { batchId, until: Number.POSITIVE_INFINITY, selection: null };
   if (last === null) return;
   if (last === remembered) store.getState().setLast(null);
-  try {
-    const { op_ids } = await ctx.client.request(
-      { type: "UndoMailAction", batch_id: last.batchId },
-      "Queued",
-    );
-    ctx.store.getState().opQueued(op_ids);
-  } catch (error) {
-    showError(ctx, error);
+  const outcome = await undoChange(ctx, { kind: "mail", batch_id: last.batchId });
+  if (outcome.kind === "refused") {
+    store.getState().show({ kind: "error", message: outcome.message });
     return;
-  } finally {
-    refreshAfterAction(ctx.queryClient);
   }
   store.getState().show({ kind: "undone" });
   if (last.selection !== null && last.selection.messageId !== null) {

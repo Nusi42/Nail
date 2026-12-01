@@ -1312,6 +1312,11 @@ fn agents(c: Constants) -> Result<Constants, serde_json::Error> {
             "NAIL_SOURCE_URL",
             "Where Nail's source code is published (the workspace's `repository`).",
             &crate::about::NAIL_SOURCE_URL,
+        )?
+        .add(
+            "SHORT_COMMIT_LEN",
+            "How many of the commit's first characters About shows (`BuildInfo::short_commit`).",
+            &crate::about::SHORT_COMMIT_LEN,
         )
 }
 

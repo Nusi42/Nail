@@ -812,14 +812,13 @@ impl Service {
             }
             _ => {}
         }
-        let undo_secs = i64::try_from(MAIL_UNDO_SECS).unwrap_or(i64::MAX);
         Ok(Some(MailActionResult {
             batch_id: batch.map(|n| MailBatchId(mail_batch_id(n))),
             op_ids,
             kind,
             message_ids,
             conversations: resolved.conversations,
-            undo_until: batch.map(|_| nail_util::time::rfc3339_utc(now.saturating_add(undo_secs))),
+            undo_until: batch.map(|_| nail_store::undo_until(now, MAIL_UNDO_SECS)),
             left_out: u32::try_from(left_out).unwrap_or(u32::MAX),
         }))
     }

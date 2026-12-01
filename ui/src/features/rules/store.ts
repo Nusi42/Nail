@@ -24,6 +24,7 @@ import { createStore, type StoreApi } from "zustand/vanilla";
 import type { NailClient } from "../../api/client";
 import type { FolderId, MessageId, Rule, RuleId, RuleRun } from "../../api/generated";
 import { useClient } from "../../state/queries";
+import type { DistributiveOmit } from "../../state/notice";
 import type { RunTargetKind } from "./runTargets";
 import type { ListSelection } from "../../widgets/listSelection";
 
@@ -53,8 +54,6 @@ export interface RulesOrigin {
   messageId: MessageId;
   folderId: FolderId;
 }
-
-type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 
 /** The list's selected rules and the anchor of a range (the focus is `editing`). */
 export type RuleSelection = Pick<ListSelection, "selected" | "anchor">;

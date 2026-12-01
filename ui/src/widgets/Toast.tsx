@@ -12,6 +12,10 @@
  *   toast (of any feature) replaces the one shown: the older one is
  *   dismissed (`onDismiss`), never drawn underneath.
  *
+ * `UndoToast` is the toast of an undoable change (the mail-action toast,
+ * the undo notice): its Undo is `common-undo`, dismisses the toast and then
+ * undoes.
+ *
  * Parts: `mail-actions.toast` (`data-kind` `done` / `undone` / `error`,
  * `data-source`, `data-action`), `.text`, `.undo`, `.dismiss` (an icon
  * button), `.dismiss.icon`; the look is `MAIL_ACTIONS_SKIN_CSS`.
@@ -130,5 +134,29 @@ export function Toast({ kind, seq, text, undo, onDismiss, source, action }: Toas
         <Icon name="x" part="mail-actions.toast.dismiss.icon" />
       </button>
     </div>
+  );
+}
+
+export interface UndoToastProps extends Omit<ToastProps, "undo"> {
+  /** What Undo does (after the toast is dismissed); no button when omitted. */
+  onUndo?: (() => void) | undefined;
+}
+
+/** A toast whose Undo (`common-undo`) dismisses it, then runs `onUndo`. */
+export function UndoToast({ onUndo, ...props }: UndoToastProps) {
+  const t = useT();
+  return (
+    <Toast
+      {...props}
+      undo={
+        onUndo && {
+          label: t("common-undo"),
+          run: () => {
+            props.onDismiss();
+            onUndo();
+          },
+        }
+      }
+    />
   );
 }

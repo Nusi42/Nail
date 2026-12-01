@@ -9,14 +9,17 @@
 //! what the change left ([`version_digest`]). Undo writes the previous
 //! versions back through the operation queue ([`Store::restore_pim_item`])
 //! or deletes the created items, unless an item was changed again since
-//! (its digest no longer matches). Changes are kept for
+//! (its digest no longer matches, checked in the write's own transaction,
+//! [`UndoWrite`]). Changes are kept for
 //! [`nail_api::undo::PIM_UNDO_SECS`]. The API names a change `change-<n>`
 //! ([`pim_change_id`]).
 //!
-//! * **One write, one change.** A write that runs as several requests on
-//!   the same item (an agent's task changed and then completed) extends the
-//!   change before it when the same actor changed the same item within
-//!   [`PIM_CHANGE_MERGE_SECS`] and nobody changed it in between.
+//! * **One write, one change.** An agent's or plug-in's write that runs as
+//!   several requests on the same item (a task changed and then completed)
+//!   extends the change before it when the same actor changed the same item
+//!   within [`PIM_CHANGE_MERGE_SECS`] and nobody changed it in between
+//!   ([`NewPimChange::extends`]). Each save of the local user or a remote
+//!   session is its own change.
 //! * **Mail.** `mail_sent` says whether invitations, updates or
 //!   cancellations went out with the change ([`Store::note_pim_change_mail`]);
 //!   undo then asks first (`nail_api::undo::PimUndoQuestion`). Writes an
@@ -32,11 +35,11 @@ use sha2::{Digest, Sha256};
 
 use super::PimItem;
 use super::items::{
-    PimWrite, delete_item_tx, kind_str, load_item, object_by_id, object_of_item, parse_kind,
-    save_item_tx,
+    PimWrite, delete_item_tx, kind_str, load_item, move_item_tx, object_by_id, object_of_item,
+    parse_kind, save_item_tx,
 };
 use super::ops::PimOpId;
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::store::Store;
 
 /// Schema v28: the recorded changes (`pim_changes`, one row per change,
@@ -474,10 +477,9 @@ fn extend(
 }
 
 fn record_in(tx: &Transaction<'_>, new: &NewPimChange, now: i64) -> Result<Option<(i64, i64)>> {
-    let window = i64::try_from(PIM_UNDO_SECS).unwrap_or(i64::MAX);
     tx.execute(
         "DELETE FROM pim_changes WHERE created_at <= ?1",
-        [now.saturating_sub(window)],
+        [crate::undo::undo_closed_since(now, PIM_UNDO_SECS)],
     )?;
     let parts: Vec<&PimChangePart> = new.parts.iter().filter(|p| !p.is_no_op()).collect();
     let Some(main) = new
@@ -516,6 +518,41 @@ fn record_in(tx: &Transaction<'_>, new: &NewPimChange, now: i64) -> Result<Optio
     Ok(Some((id, now)))
 }
 
+/// How an undo writes an item.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UndoWrite {
+    /// The queued server write must not mail the attendees.
+    pub quiet: bool,
+    /// [`version_digest`] of what the item must still hold when written
+    /// (`None` = it must not exist): the version the undo checked. Compared
+    /// in the write's transaction, so a change that landed since (a sync, an
+    /// agent, another session) is never overwritten.
+    pub expected: Option<String>,
+}
+
+/// Fails with [`Error::PimItemChanged`] unless `item` holds what `expected`
+/// says ([`UndoWrite::expected`]).
+fn check_unchanged(tx: &Transaction<'_>, item: &PimItemRef, expected: Option<&str>) -> Result<()> {
+    let current = version_in(tx, item)?.map(|v| version_digest(&v.item));
+    if current.as_deref() == expected {
+        Ok(())
+    } else {
+        Err(Error::PimItemChanged(item.id().to_owned()))
+    }
+}
+
+/// Deletes the changes of collections that no longer exist (a removed
+/// source, account or collection): the previous versions they keep must
+/// not outlive their data.
+pub(crate) fn purge_orphan_changes(conn: &Connection) -> rusqlite::Result<usize> {
+    conn.execute(
+        "DELETE FROM pim_changes WHERE id IN (
+             SELECT change_id FROM pim_change_parts
+             WHERE collection_id NOT IN (SELECT id FROM pim_collections))",
+        [],
+    )
+}
+
 /// Marks the queued operations of an undo that must not mail attendees.
 fn mark_quiet(tx: &Transaction<'_>, ops: &[PimOpId]) -> Result<()> {
     for op in ops {
@@ -540,6 +577,21 @@ impl Store {
     /// changed nothing.
     pub fn record_pim_change(&self, change: &NewPimChange, now: i64) -> Result<Option<(i64, i64)>> {
         self.with_tx(|tx| record_in(tx, change, now))
+    }
+
+    /// Deletes the changes past their window at `now` and those of
+    /// collections that no longer exist (also done by every recorded
+    /// change; this runs at start and daily, so the previous versions a
+    /// change keeps never stay much longer than the window). Returns how
+    /// many went.
+    pub fn purge_pim_changes(&self, now: i64) -> Result<usize> {
+        self.with_conn(|conn| {
+            let expired = conn.execute(
+                "DELETE FROM pim_changes WHERE created_at <= ?1",
+                [crate::undo::undo_closed_since(now, PIM_UNDO_SECS)],
+            )?;
+            Ok(expired + purge_orphan_changes(conn)?)
+        })
     }
 
     /// A recorded change (`None` when unknown or purged).
@@ -585,7 +637,8 @@ impl Store {
         })
     }
 
-    /// Gives a claimed undo back (it failed before writing anything).
+    /// Gives a claimed undo back: it failed before writing anything (an
+    /// undo that wrote some of its parts stays claimed).
     pub fn release_pim_change_undo(&self, id: i64) -> Result<()> {
         self.with_conn(|conn| {
             conn.execute(
@@ -614,15 +667,18 @@ impl Store {
     /// [`Store::save_pim_item`], also when the item was deleted since: a
     /// server delete not started yet is dropped (the server still has the
     /// item); after one that started, the upload makes a new resource.
-    /// With `quiet` the queued upload must not mail the attendees.
+    /// Fails with [`Error::PimItemChanged`] when the item no longer holds
+    /// [`UndoWrite::expected`]; with [`UndoWrite::quiet`] the queued upload
+    /// must not mail the attendees.
     pub fn restore_pim_item(
         &self,
         item: &PimItem,
         raw: &str,
         now: i64,
-        quiet: bool,
+        how: &UndoWrite,
     ) -> Result<PimWrite> {
         self.with_tx(|tx| {
+            check_unchanged(tx, &item.item_ref(), how.expected.as_deref())?;
             let deleted: Option<i64> = tx
                 .query_row(
                     "SELECT id FROM pim_objects
@@ -645,20 +701,46 @@ impl Store {
                 }
             }
             let write = save_item_tx(tx, item, raw, now)?;
-            if quiet {
+            if how.quiet {
                 mark_quiet(tx, &write.op_ids)?;
             }
             Ok(write)
         })
     }
 
-    /// Deletes an item for an undo like [`Store::delete_pim_item`]; the
-    /// queued server delete must not mail the attendees.
-    pub fn delete_pim_item_quietly(&self, item: &PimItemRef, now: i64) -> Result<PimWrite> {
+    /// Deletes an item for an undo like [`Store::delete_pim_item`], checked
+    /// and marked like [`Store::restore_pim_item`].
+    pub fn undo_delete_pim_item(
+        &self,
+        item: &PimItemRef,
+        now: i64,
+        how: &UndoWrite,
+    ) -> Result<PimWrite> {
         self.with_tx(|tx| {
+            check_unchanged(tx, item, how.expected.as_deref())?;
             let write = delete_item_tx(tx, item, now)?;
-            mark_quiet(tx, &write.op_ids)?;
+            if how.quiet {
+                mark_quiet(tx, &write.op_ids)?;
+            }
             Ok(write)
+        })
+    }
+
+    /// Moves an item back for an undo like [`Store::move_pim_item`], checked
+    /// like [`Store::restore_pim_item`]. Returns the write and the
+    /// [`version_digest`] of what it left (what the next write expects).
+    pub fn undo_move_pim_item(
+        &self,
+        item: &PimItemRef,
+        to: &str,
+        now: i64,
+        expected: Option<&str>,
+    ) -> Result<(PimWrite, Option<String>)> {
+        self.with_tx(|tx| {
+            check_unchanged(tx, item, expected)?;
+            let write = move_item_tx(tx, item, to, now)?;
+            let left = version_in(tx, item)?.map(|v| version_digest(&v.item));
+            Ok((write, left))
         })
     }
 
@@ -756,6 +838,65 @@ mod tests {
             .unwrap()
     }
 
+    /// An undo's write expecting what `item` holds now.
+    fn as_now(store: &Store, item: &PimItemRef, quiet: bool) -> UndoWrite {
+        UndoWrite {
+            quiet,
+            expected: store
+                .pim_version(item)
+                .unwrap()
+                .map(|v| version_digest(&v.item)),
+        }
+    }
+
+    #[test]
+    fn an_undo_never_writes_over_a_change_made_since_it_checked() {
+        let store = testing::store();
+        let item = event_ref("ev1");
+        let before = save_ev1(&store, "One", "v1");
+        save_ev1(&store, "Two", "v2");
+        // The undo checked "Two"; a sync stores "Three" before it writes.
+        let checked = as_now(&store, &item, false);
+        save_ev1(&store, "Three", "v3");
+        let changed = |err: Error| matches!(err, Error::PimItemChanged(id) if id == "ev1");
+        assert!(changed(
+            store
+                .restore_pim_item(&before.item, &before.raw, NOW + 1, &checked)
+                .unwrap_err()
+        ));
+        assert!(changed(
+            store
+                .undo_delete_pim_item(&item, NOW + 1, &checked)
+                .unwrap_err()
+        ));
+        assert!(changed(
+            store
+                .undo_move_pim_item(&item, CAL, NOW + 1, checked.expected.as_deref())
+                .unwrap_err()
+        ));
+        // Nothing was written: "Three" stays.
+        assert_eq!(
+            store.pim_version(&item).unwrap().unwrap().raw,
+            testing::raw("v3")
+        );
+        // An item expected gone that came back is not written over either.
+        let gone = UndoWrite {
+            quiet: false,
+            expected: None,
+        };
+        assert!(changed(
+            store
+                .restore_pim_item(&before.item, &before.raw, NOW + 1, &gone)
+                .unwrap_err()
+        ));
+        // A move within the same collection leaves the item as it was.
+        let now = as_now(&store, &item, false);
+        let (_, left) = store
+            .undo_move_pim_item(&item, CAL, NOW + 2, now.expected.as_deref())
+            .unwrap();
+        assert_eq!(left, now.expected);
+    }
+
     fn change(actor: &str, parts: Vec<PimChangePart>) -> NewPimChange {
         NewPimChange {
             actor: actor.into(),
@@ -764,6 +905,33 @@ mod tests {
             mail_sent: false,
             extends: actor.starts_with("mcp:"),
         }
+    }
+
+    #[test]
+    fn old_changes_and_those_of_removed_collections_are_purged() {
+        let store = testing::store();
+        let item = event_ref("ev1");
+        save_ev1(&store, "One", "v1");
+        let (old, _) = record(&store, "user", &item, None, NOW).unwrap();
+        let mut event = testing::event("ev2", "u2", "Two");
+        event.calendar_id = DAV_CAL.into();
+        saved(&store, &PimItem::Event(event), "v2");
+        let dav = PimChangePart {
+            collection_id: DAV_CAL.into(),
+            ..part(&store, &event_ref("ev2"), None)
+        };
+        let (fresh, _) = store
+            .record_pim_change(&change("user", vec![dav]), NOW + 10)
+            .unwrap()
+            .unwrap();
+        // Nothing recorded since: the timer purges the expired one.
+        let late = crate::undo::undo_deadline(NOW, PIM_UNDO_SECS);
+        assert_eq!(store.purge_pim_changes(late).unwrap(), 1);
+        assert_eq!(store.pim_change(old).unwrap(), None);
+        assert!(store.pim_change(fresh).unwrap().is_some());
+        // Its calendar removed, the other goes too (still in its window).
+        assert!(store.delete_collection(DAV_CAL).unwrap());
+        assert_eq!(store.pim_change(fresh).unwrap(), None);
     }
 
     #[test]
@@ -818,7 +986,12 @@ mod tests {
 
         // The previous version goes back.
         store
-            .restore_pim_item(&before.item, &before.raw, NOW + 5, false)
+            .restore_pim_item(
+                &before.item,
+                &before.raw,
+                NOW + 5,
+                &as_now(&store, &event_ref("ev1"), false),
+            )
             .unwrap();
         assert_eq!(
             store.pim_version(&event_ref("ev1")).unwrap().unwrap().raw,
@@ -913,7 +1086,7 @@ mod tests {
             &PimItem::Event(testing::event("ev2", "u2", "Two")),
             "v2",
         );
-        let later = NOW + i64::try_from(PIM_UNDO_SECS).unwrap();
+        let later = crate::undo::undo_deadline(NOW, PIM_UNDO_SECS);
         record(&store, "user", &event_ref("ev2"), None, later).unwrap();
         assert_eq!(store.pim_change(id).unwrap(), None);
     }
@@ -951,7 +1124,12 @@ mod tests {
         let store = testing::store();
         let (before, object) = uploaded_then_deleted(&store);
         let write = store
-            .restore_pim_item(&before.item, &before.raw, NOW + 1, false)
+            .restore_pim_item(
+                &before.item,
+                &before.raw,
+                NOW + 1,
+                &as_now(&store, &before.item.item_ref(), false),
+            )
             .unwrap();
         assert_eq!(write.object_id, object);
         assert!(
@@ -986,7 +1164,12 @@ mod tests {
             })
             .unwrap();
         let write = store
-            .restore_pim_item(&before.item, &before.raw, NOW + 1, true)
+            .restore_pim_item(
+                &before.item,
+                &before.raw,
+                NOW + 1,
+                &as_now(&store, &before.item.item_ref(), true),
+            )
             .unwrap();
         assert_eq!(write.object_id, object);
         assert_eq!(object_href(&store, object), None);
@@ -994,7 +1177,11 @@ mod tests {
 
         // A quiet delete of what an undo removes.
         let gone = store
-            .delete_pim_item_quietly(&before.item.item_ref(), NOW + 2)
+            .undo_delete_pim_item(
+                &before.item.item_ref(),
+                NOW + 2,
+                &as_now(&store, &before.item.item_ref(), true),
+            )
             .unwrap();
         for op in &gone.op_ids {
             assert!(store.is_quiet_pim_op(*op).unwrap());
@@ -1009,7 +1196,12 @@ mod tests {
         let before = saved(&store, &task, "v1");
         store.delete_pim_item(&task.item_ref(), NOW).unwrap();
         let write = store
-            .restore_pim_item(&before.item, &before.raw, NOW + 1, false)
+            .restore_pim_item(
+                &before.item,
+                &before.raw,
+                NOW + 1,
+                &as_now(&store, &task.item_ref(), false),
+            )
             .unwrap();
         assert!(write.op_ids.is_empty(), "local: nothing to upload");
         assert_eq!(store.pim_version(&task.item_ref()).unwrap(), Some(before));

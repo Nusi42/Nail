@@ -12,6 +12,7 @@
 
 use std::sync::Arc;
 
+use nail_api::mail_actions::MAIL_UNDO_SECS;
 use nail_api::mcp::tools::{
     CreateDraftArgs, CreateEventArgs, CreateEventFromTextArgs, CreateRuleArgs, DeleteMessagesArgs,
     EditOpenDraftArgs, RespondToInviteArgs, RunRulesArgs, SendMessageArgs, TestRuleArgs,
@@ -137,7 +138,7 @@ fn write(
     destructive: bool,
     sends: bool,
 ) -> Tool {
-    let mut tool = Tool::new(name, description, schema);
+    let mut tool = Tool::new(name, with_undo_window(description), schema);
     tool.annotations = Some(
         ToolAnnotations::new()
             .read_only(false)
@@ -155,11 +156,40 @@ pub fn definitions() -> Vec<Tool> {
     tools
 }
 
+/// Where the undo window goes in a tool description or the server
+/// instructions ("for an hour"): filled from [`MAIL_UNDO_SECS`] by
+/// [`with_undo_window`], so no text names the window by hand.
+macro_rules! undo_window {
+    () => {
+        "{undo_window}"
+    };
+}
+
+/// The undo window in words (the PIM window is the same,
+/// `nail_api::undo::PIM_UNDO_SECS`).
+fn window_words(secs: u64) -> String {
+    match secs / 60 {
+        1 => "for a minute".to_owned(),
+        60 => "for an hour".to_owned(),
+        minutes if minutes % 60 == 0 => format!("for {} hours", minutes / 60),
+        minutes => format!("for {minutes} minutes"),
+    }
+}
+
+/// `text` with its `undo_window!()` filled in from [`MAIL_UNDO_SECS`].
+pub(crate) fn with_undo_window(text: &str) -> String {
+    text.replace(undo_window!(), &window_words(MAIL_UNDO_SECS))
+}
+
 /// What the descriptions of calendar, contact and task writes say about
 /// undo (R9, ADR 0261): one sentence, appended with `concat!`.
 macro_rules! pim_undo_note {
     () => {
-        " The user can undo the change in Nail for an hour; there is no undo tool for you."
+        concat!(
+            " The user can undo the change in Nail ",
+            undo_window!(),
+            "; there is no undo tool for you."
+        )
     };
 }
 
@@ -169,8 +199,8 @@ fn write_definitions() -> Vec<Tool> {
             "update_messages",
             "Flag, tag, mark read, move, archive or snooze up to 500 messages (organize grant; the \
              messages' accounts and folders must be granted). Runs through Nail's operation queue \
-             like the user's own changes. Each call is one change the user can undo in Nail for an \
-             hour (activity log, mail window); there is no undo tool for you, so reverse a change \
+             like the user's own changes. Each call is one change the user can undo in Nail \
+             {undo_window} (activity log, mail window); there is no undo tool for you, so reverse a change \
              yourself with the opposite one. A moved message keeps its id. Asks the user first only \
              if they set this client to ask.",
             schema_for_type::<UpdateMessagesArgs>(),
@@ -181,8 +211,8 @@ fn write_definitions() -> Vec<Tool> {
             "delete_messages",
             "Move messages to Trash (organize grant) or, with permanent: true, delete them for good \
              (also needs the permanent-delete grant). Always waits until the user confirms in Nail; \
-             a denial or timeout changes nothing. The user can undo a move to Trash in Nail for an \
-             hour; a permanent delete cannot be undone.",
+             a denial or timeout changes nothing. The user can undo a move to Trash in Nail \
+             {undo_window}; a permanent delete cannot be undone.",
             schema_for_type::<DeleteMessagesArgs>(),
             true,
             false,
@@ -735,6 +765,32 @@ async fn restricted_search<D: McpData>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_undo_window_is_said_from_its_constant() {
+        assert_eq!(window_words(3600), "for an hour");
+        assert_eq!(window_words(7200), "for 2 hours");
+        assert_eq!(window_words(1800), "for 30 minutes");
+        assert_eq!(window_words(60), "for a minute");
+        let words = window_words(MAIL_UNDO_SECS);
+        let mut said = 0;
+        for tool in definitions() {
+            let text = tool.description.as_deref().unwrap_or_default();
+            assert!(!text.contains(undo_window!()), "{}", tool.name);
+            assert!(
+                !text.contains("an hour") || text.contains(&words),
+                "{}",
+                tool.name
+            );
+            said += usize::from(text.contains(&words));
+        }
+        // update_messages, delete_messages and the calendar, contact and
+        // task writes.
+        assert!(said >= 7, "{said}");
+        let instructions = with_undo_window(crate::server::INSTRUCTIONS);
+        assert!(instructions.contains(&words));
+        assert!(!instructions.contains(undo_window!()));
+    }
 
     #[test]
     fn tools_follow_the_contract_table_with_object_schemas() {

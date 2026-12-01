@@ -53,15 +53,41 @@ pub(crate) fn handle_state(conn: &Connection, handle: UndoHandle, now: i64) -> R
 /// The state of a record (`(undone, created_at)`, `None` = unknown or
 /// purged) kept for `secs`.
 fn window_state(handle: UndoHandle, row: Option<(bool, i64)>, secs: u64, now: i64) -> ChangeUndo {
-    let secs = i64::try_from(secs).unwrap_or(i64::MAX);
     match row {
         Some((true, _)) => ChangeUndo::Done { handle },
-        Some((false, at)) if at.saturating_add(secs) > now => ChangeUndo::Undoable {
+        Some((false, at)) if undo_open(at, secs, now) => ChangeUndo::Undoable {
             handle,
-            until: nail_util::time::rfc3339_utc(at.saturating_add(secs)),
+            until: undo_until(at, secs),
         },
         _ => ChangeUndo::Expired { handle },
     }
+}
+
+/// When a write made at `created_at` and undoable for `secs` stops being
+/// undoable (Unix seconds): the one rule of the mail and the PIM undo
+/// windows.
+#[must_use]
+pub fn undo_deadline(created_at: i64, secs: u64) -> i64 {
+    created_at.saturating_add(i64::try_from(secs).unwrap_or(i64::MAX))
+}
+
+/// Whether a write made at `created_at` is still undoable at `now`.
+#[must_use]
+pub fn undo_open(created_at: i64, secs: u64, now: i64) -> bool {
+    undo_deadline(created_at, secs) > now
+}
+
+/// [`undo_deadline`] as the API shows it (RFC 3339, UTC).
+#[must_use]
+pub fn undo_until(created_at: i64, secs: u64) -> String {
+    nail_util::time::rfc3339_utc(undo_deadline(created_at, secs))
+}
+
+/// Records made at or before this are past their window at `now`: purges
+/// delete `created_at <= undo_closed_since(..)` (the complement of
+/// [`undo_open`]).
+pub(crate) fn undo_closed_since(now: i64, secs: u64) -> i64 {
+    now.saturating_sub(i64::try_from(secs).unwrap_or(i64::MAX))
 }
 
 /// The audit entry's undo as the API shows it.
@@ -105,6 +131,20 @@ mod tests {
             window_state(mail(1), None, 3600, 200),
             ChangeUndo::Expired { handle: mail(1) }
         );
+    }
+
+    #[test]
+    fn the_window_closes_at_its_deadline_for_every_reader() {
+        let (at, secs) = (100, 3600);
+        let deadline = undo_deadline(at, secs);
+        assert_eq!(deadline, 3700);
+        assert!(undo_open(at, secs, deadline - 1));
+        assert!(!undo_open(at, secs, deadline));
+        // A purge at the deadline removes it, one second before keeps it.
+        assert!(at <= undo_closed_since(deadline, secs));
+        assert!(at > undo_closed_since(deadline - 1, secs));
+        assert_eq!(undo_until(at, secs), "1970-01-01T01:01:40Z");
+        assert_eq!(undo_deadline(i64::MAX - 1, secs), i64::MAX);
     }
 
     #[test]

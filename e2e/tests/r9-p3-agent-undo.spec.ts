@@ -3,7 +3,7 @@ import { type JsonRpcResponse, connectAgent, toolResult } from "../support/mcp";
 import { nailFixture, serverMessages, type NailServer } from "../support/nail";
 import { defined } from "../support/defined";
 import { smtp } from "../support/invitations";
-import { showView } from "../support/views";
+import { messageList, messageRow, showView } from "../support/views";
 
 /**
  * Wave R9 P3 (ADR 0259) against `nail serve --seed demo-multi`: what an AI
@@ -38,6 +38,20 @@ async function welcomeId(agent: Agent): Promise<string> {
   return defined(/"id":"([^"]+)"/.exec(JSON.stringify(found))?.[1], "the message id");
 }
 
+/** How many messages the server's Inbox holds. */
+const inboxCount = async (nail: NailServer) => (await serverMessages(nail, "INBOX")).length;
+
+/** How many of them are flagged. */
+const flaggedCount = async (nail: NailServer) =>
+  (await serverMessages(nail, "INBOX")).filter((m) => m.flags.includes("\\Flagged")).length;
+
+/** Whether the first message whose subject has `subject` is flagged (the agent's search). */
+async function isFlagged(agent: Agent, subject: string): Promise<boolean> {
+  const found = await agent.tool("search_messages", { query: `subject:"${subject}"` });
+  const flags = defined(/"flags":\{[^}]*\}/.exec(JSON.stringify(found))?.[0], "the flags");
+  return flags.includes('"flagged":true');
+}
+
 /** The agent's undo notice in the mail window. */
 const agentNotice = (page: Page) =>
   page.locator('[data-part="mail-actions.toast"][data-source="agent"]');
@@ -57,27 +71,62 @@ test("an agent's archive is undone from the mail window's notice", async ({ page
   const agent = await connect(page, nail, ["Read mail", "Organize mail"]);
   await showView(page, "Mail");
   const id = await welcomeId(agent);
-  const inbox = (await serverMessages(nail, "INBOX")).length;
+  const inbox = await inboxCount(nail);
 
   const archived = await agent.tool("update_messages", { message_ids: [id], archive: true });
   expect(archived.status).toBe("done");
   const notice = agentNotice(page);
   await expect(notice).toHaveText(/Claude archived a message\./);
   await expect(notice).toHaveAttribute("role", "status");
-  await expect.poll(async () => (await serverMessages(nail, "INBOX")).length).toBe(inbox - 1);
+  await expect.poll(() => inboxCount(nail)).toBe(inbox - 1);
 
   // Undo from the keyboard: the notice's button takes the focus.
   await notice.getByRole("button", { name: "Undo" }).focus();
   await page.keyboard.press("Enter");
   await expect(page.locator('[data-part="mail-actions.toast"]')).toHaveText(/Undone\./);
-  await expect.poll(async () => (await serverMessages(nail, "INBOX")).length).toBe(inbox);
+  await expect.poll(() => inboxCount(nail)).toBe(inbox);
+});
+
+test("z undoes the agent's change its notice shows, not the user's earlier action", async ({
+  page,
+  nail,
+}) => {
+  const agent = await connect(page, nail, ["Read mail", "Organize mail"]);
+  await showView(page, "Mail");
+  const inbox = () => inboxCount(nail);
+  const photos = "Photos from the lake";
+  const flagged = () => isFlagged(agent, photos);
+  const before = await inbox();
+  expect(await flagged()).toBe(false);
+
+  // The user flags a message (s); its toast shows.
+  await messageRow(page, photos).first().click();
+  await messageList(page).focus();
+  await page.keyboard.press("s");
+  await expect(page.locator('[data-part="mail-actions.toast"]')).toBeVisible();
+  await expect.poll(flagged).toBe(true);
+
+  // The agent archives Welcome: its notice takes the toast's place.
+  const archived = await agent.tool("update_messages", {
+    message_ids: [await welcomeId(agent)],
+    archive: true,
+  });
+  expect(archived.status).toBe("done");
+  await expect(agentNotice(page)).toHaveText(/Claude archived a message\./);
+  await expect.poll(inbox).toBe(before - 1);
+
+  // z undoes what the notice shows: the archive, and the flag stays.
+  await messageList(page).focus();
+  await page.keyboard.press("z");
+  await expect(agentNotice(page)).toHaveText(/Undone\./);
+  await expect.poll(inbox).toBe(before);
+  expect(await flagged()).toBe(true);
 });
 
 test("an agent's flag is undone from the activity log", async ({ page, nail }) => {
   const agent = await connect(page, nail, ["Read mail", "Organize mail"]);
   const id = await welcomeId(agent);
-  const flagged = async () =>
-    (await serverMessages(nail, "INBOX")).filter((m) => m.flags.includes("\\Flagged")).length;
+  const flagged = () => flaggedCount(nail);
   const before = await flagged();
 
   const flag = await agent.tool("update_messages", { message_ids: [id], flagged: true });

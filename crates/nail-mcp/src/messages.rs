@@ -101,6 +101,7 @@ fn write_detail(json: &str) -> Option<LocalizedMessage> {
     let changes = value["changes"].as_array().map_or(0, Vec::len);
     let id = match value["status"].as_str()? {
         "done" => "mcp-tool-audit-done",
+        crate::writes::DETAIL_UNCHANGED => "mcp-tool-audit-unchanged",
         "denied" => "mcp-tool-audit-denied",
         "expired" => "mcp-tool-audit-expired",
         "vetoed" => "mcp-tool-audit-vetoed",

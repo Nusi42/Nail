@@ -1944,9 +1944,19 @@ rest; only agents and plug-ins join a quick second write into one PIM change (th
 overflowed once the divider was gone); rail and cursor tokens in `ui/src/theme/tokens.ts`; the shared e2e helper
 `connectAgent`; fixtures, ts-vectors and the theme schema regenerated; 322 visual baselines updated (panes shifted by
 the removed divider, rail states, About in Settings); release notes 0.8.14 and `CHANGELOG.md`.
+*Status (review fixes):* done. A PIM undo checks each write in its own transaction (`UndoWrite`), so a sync or
+another writer in between is never overwritten; an undo that stops after some writes stays undone. One window rule
+for mail and PIM (`nail_store::undo_open` / `undo_until`); expired PIM changes are purged at start and daily and
+with their collection. `z` undoes what the visible notice offers (an agent's or PIM change) and an agent's notice
+clears the user's hidden last batch; mail and undo notices share one notice store (`ui/src/state/notice.ts`), one
+`UndoToast` and one undo path (`undoChange`). An agent write that changed nothing is logged as "Nothing to change"
+without an Undo. The undo window in MCP texts and Fluent comes from `MAIL_UNDO_SECS`; `SHORT_COMMIT_LEN` is
+generated; release tag and page come from `scripts/lib/release-links.mjs`; development builds show no third-party
+link; the activity log's Undo keeps the focus; the "All accounts" disk has a muted ring.
 Follow-ups: `UndoMailAction` does not count messages skipped because they changed since (the log says only
 "Undone."); a multi-change agent call whose later step fails reports only `left_out`; About has no Open button for
-folders (no request opens a folder) and links third-party licences to the release page instead of listing them;
+folders (no request opens a folder) and links third-party licences to the release page instead of listing them
+(hidden for development builds);
 Check for updates is hidden by `AboutFacts.host` rather than a `PlatformFeature`; the account menu has no Help yet
 (F1 opens About); contact groups, merges, imports and invitation answers record no undo; a quiet undo cannot stop
 a CalDAV server that schedules on its own from mailing a cancellation; the confirmation center shows no Undo for

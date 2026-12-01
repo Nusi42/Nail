@@ -63,8 +63,12 @@ export function AuditUndo({ entry, call }: { entry: McpAuditEntry; call: string 
   const state = shownUndoState(undo, now);
   const text = stateText(undo, state, locale);
   const result = outcome === null ? null : outcomeText(outcome);
+  const blocked = state !== "undoable" || busy;
+  // The button the user just pressed stays focusable (aria-disabled), so
+  // the focus stays in the log while it works and after it is done.
+  const pressed = busy || outcome !== null;
   const run = async () => {
-    if (undo.state !== "undoable") return;
+    if (undo.state !== "undoable" || blocked) return;
     setBusy(true);
     setOutcome(null);
     setOutcome(await undoChange({ client, store, queryClient }, undo.handle));
@@ -76,7 +80,8 @@ export function AuditUndo({ entry, call }: { entry: McpAuditEntry; call: string 
         type="button"
         data-part="form.button"
         data-action="undo"
-        disabled={state !== "undoable" || busy}
+        disabled={blocked && !pressed}
+        aria-disabled={blocked && pressed ? true : undefined}
         aria-label={t("mcp-audit-undo-label", {
           call,
           time: formatAuditTime(entry.at, locale),

@@ -24,6 +24,7 @@ import { contributionItems, hookMessageId, isRunning } from "./extensions";
 import { pluginKeys, usePluginActivity } from "./queries";
 import { ContributionList } from "./InstallDialog";
 import { AuditLog } from "../mcp/AuditLog";
+import { UNDO_WINDOW_ARGS } from "../undo/window";
 
 /** CPU use as a share of the quota, 0–100 (whole percent). */
 export function cpuPercent(usedMs: number, quotaMs: number): number {
@@ -195,7 +196,9 @@ function Changes({ plugin }: { plugin: PluginInfo }) {
   return (
     <div data-part="plugin-activity.changes">
       <h4 data-part="plugin-activity.heading">{t("plugin-activity-changes")}</h4>
-      <p data-part="plugin-activity.changes.hint">{t("plugin-activity-changes-hint")}</p>
+      <p data-part="plugin-activity.changes.hint">
+        {t("plugin-activity-changes-hint", UNDO_WINDOW_ARGS)}
+      </p>
       <AuditLog clientId={null} plugin={{ id: plugin.id, name: plugin.manifest.name }} />
     </div>
   );

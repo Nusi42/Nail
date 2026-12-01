@@ -455,7 +455,9 @@ impl Store {
             ));
         }
         self.with_conn(|conn| {
-            Ok(conn.execute("DELETE FROM pim_sources WHERE id = ?1", [id.as_str()])? > 0)
+            let removed = conn.execute("DELETE FROM pim_sources WHERE id = ?1", [id.as_str()])? > 0;
+            super::changes::purge_orphan_changes(conn)?;
+            Ok(removed)
         })
     }
 
@@ -695,7 +697,9 @@ impl Store {
     /// deletes on the server).
     pub fn delete_collection(&self, id: &str) -> Result<bool> {
         self.with_conn(|conn| {
-            Ok(conn.execute("DELETE FROM pim_collections WHERE id = ?1", [id])? > 0)
+            let removed = conn.execute("DELETE FROM pim_collections WHERE id = ?1", [id])? > 0;
+            super::changes::purge_orphan_changes(conn)?;
+            Ok(removed)
         })
     }
 

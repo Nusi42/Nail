@@ -67,7 +67,12 @@ describe("the Undo of the MCP activity log", () => {
     await waitFor(() => {
       expect(undoCell(archived)).toHaveAttribute("data-state", "done");
     });
-    expect(within(archived).getByRole("button", { name: /^Undo/ })).toBeDisabled();
+    // The pressed button keeps the focus (aria-disabled, not disabled).
+    const pressed = within(archived).getByRole("button", { name: /^Undo/ });
+    expect(pressed).toHaveAttribute("aria-disabled", "true");
+    expect(pressed).toHaveFocus();
+    await user.click(pressed);
+    expect(requestsOf(env, "UndoMailAction")).toHaveLength(1);
     expect(undoCell(archived)).toHaveTextContent(/^UndoUndone/);
     const inbox = new Set(inboxMessages(env, 100).map((m) => m.id));
     expect(ids.every((id) => inbox.has(id))).toBe(true);

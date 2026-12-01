@@ -302,6 +302,10 @@ Where shared things live (Q2, ADRs 0172–0177):
 - State a feature keeps per UI store (its zustand store, an open question, a guard) is a `UiStoreMap`
   (`ui/src/state/uiStore.ts`), never a bare `WeakMap<UiStore, …>`: a reader card's scoped store is a view of the
   app store and must share the app's entry (R8 notes in `docs/architecture.md`).
+- A toast's state (the notice now, its number, show / dismiss) comes from `createNoticeStore`
+  (`ui/src/state/notice.ts`, also `DistributiveOmit`); a toast with Undo is `UndoToast` (`ui/src/widgets/Toast.tsx`).
+  Release tags and release pages come from `scripts/lib/release-links.mjs` (no imports; the UI imports it too,
+  `allowJs` in `ui/tsconfig.app.json`).
 - UI state helpers shared by features: cached-data lookups in
   `ui/src/state/mailOps.ts` (`findSummary`, `cachedFolder`), query options in
   `ui/src/state/queries.ts` (`foldersQueryOptions`), the query language's

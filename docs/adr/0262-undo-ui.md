@@ -28,6 +28,9 @@ back.
    time; a newer toast replaces an older one), `data-source="agent"` / `"pim"`. `pimWrite` offers the undo of every
    write whose answer names a change, so every PIM editor gets it without its own code. A change whose window
    passed is not offered.
+   `mail.undo` (`z`) undoes what the toast shows: the undo notice's offer while one is shown, else the user's last
+   mail batch; a new undo notice forgets that batch, so `z` never undoes an action the user can no longer see (review
+   fix). Both toasts share one notice store (`state/notice.ts`), one `UndoToast` and one undo path (`undoChange`).
 5. **The question before undoing sent mail.** When `UndoPimChange` asks, a modal confirmation window
    (`undo-pim-question`, the shared `ConfirmDialog`) offers: **Undo and send update** (or **cancellation** for a
    created event; the default), **Undo without mail**, and **Keep the change** (Cancel, ×, Esc). Nothing changes

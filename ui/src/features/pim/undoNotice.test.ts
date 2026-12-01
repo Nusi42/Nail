@@ -30,6 +30,10 @@ describe("the notice text of a PIM change", () => {
     // Writes without their own words.
     expect(what({ type: "DeleteCalendar" }, deleted)).toBe("deleted");
     expect(what({ type: "UpdateCalendar" })).toBe("saved");
+    // Requests the core never records for undo have no words of their own.
+    for (const type of ["TaskFromMessage", "UnlinkContact", "MergeContacts"] as const) {
+      expect(what({ type })).toBe("saved");
+    }
     expect(changeText({ type: "DeleteContacts", contact_ids: ["a", "b"] }, deleted)).toEqual({
       id: "pim-undo-contacts-deleted",
       args: { count: 2 },

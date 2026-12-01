@@ -142,7 +142,7 @@ describe("Delete permanently? (M5c, P3)", () => {
     const env = createEnv();
     await act(() => askDeletePermanently(env, messages([`${INBOX}#5`])));
     expect(env.store.getState().windows).not.toContain(DELETE_PERMANENTLY_DIALOG);
-    expect(mailActionsStoreFor(env.store).getState().toast).toMatchObject({
+    expect(mailActionsStoreFor(env.store).getState().notice).toMatchObject({
       kind: "error",
       message: { id: "mail-action-issue-not-in-trash" },
     });

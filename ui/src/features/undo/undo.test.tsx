@@ -12,6 +12,8 @@ import { requestsOf, wireEvents } from "../../test/env";
 import { must } from "../../test/must";
 import { WindowLayer } from "../../layout/WindowLayer";
 import type { SimulatedWriter } from "../mcp/mock";
+import { canUndo, undoLast } from "../mail-actions/run";
+import { mailActionsStoreFor } from "../mail-actions/store";
 import { pimWrite } from "../pim/queries";
 import { handleUndoEvent } from "./index";
 import { runtimeIds } from "./messages";
@@ -122,6 +124,34 @@ describe("the notice of an agent's mail change", () => {
     expect(requestsOf(env, "UndoMailAction")[0]?.batch_id).toMatch(/^batch-/);
     const back = env.transport.data.messages.filter((m) => ids.includes(m.id));
     expect(back.some((m) => archiveFolders.has(m.folder_id))).toBe(false);
+    await settleQueries(env);
+  });
+
+  it("is what z (mail.undo) undoes, not the user's earlier action it replaced", async () => {
+    const { env } = renderNotice();
+    // The user's own action before: its toast is gone, its batch remembered.
+    mailActionsStoreFor(env.store).getState().setLast({
+      batchId: "batch-users-flag",
+      until: Number.POSITIVE_INFINITY,
+      selection: null,
+    });
+    await archive(env, 1);
+    await screen.findByRole("status");
+    const agents = offered(env);
+    if (agents.kind !== "mail") throw new Error("not a mail batch");
+    // The agent's notice took the toast's place: z no longer reaches the user's batch.
+    expect(mailActionsStoreFor(env.store).getState().last).toBeNull();
+    expect(canUndo(env.store)).toBe(true);
+
+    await act(async () => {
+      await undoLast({ client: env.client, store: env.store, queryClient: env.queryClient });
+    });
+    expect(requestsOf(env, "UndoMailAction").map((r) => r.batch_id)).toEqual([agents.batch_id]);
+    await waitFor(() => {
+      expect(notice()).toHaveTextContent("Undone.");
+    });
+    expect(notice()).toHaveAttribute("data-source", "agent");
+    expect(canUndo(env.store)).toBe(false);
     await settleQueries(env);
   });
 

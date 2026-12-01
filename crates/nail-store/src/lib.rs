@@ -184,7 +184,7 @@ pub use triage::{
     NOTIFICATION_SETTINGS_KEY, SieveLocation, SieveRecord, SieveUpload, SnoozeRecord, TokenCounts,
     TrainOutcome, check_stored_notification_settings, hash_junk_token, hash_sieve_script,
 };
-pub use undo::AuditUndo;
+pub use undo::{AuditUndo, undo_deadline, undo_open, undo_until};
 
 /// Opens the metadata database and blob store inside a data directory
 /// (`<dir>/nail.sqlite3` and `<dir>/blobs/`), creating them if needed.

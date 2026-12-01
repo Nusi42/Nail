@@ -251,8 +251,10 @@ fn plan_one(tx: &Transaction<'_>, op: &Operation) -> Result<Planned> {
 /// [`MAIL_UNDO_KEEP`] (the limit is per actor, so an agent's or another
 /// session's writes never evict the user's undo; `None`: the age only).
 fn purge(tx: &Transaction<'_>, actor: Option<&str>, now: i64) -> Result<()> {
-    let oldest = now.saturating_sub(i64::try_from(MAIL_UNDO_SECS).unwrap_or(i64::MAX));
-    tx.execute("DELETE FROM mail_batches WHERE created_at < ?1", [oldest])?;
+    tx.execute(
+        "DELETE FROM mail_batches WHERE created_at <= ?1",
+        [crate::undo::undo_closed_since(now, MAIL_UNDO_SECS)],
+    )?;
     let Some(actor) = actor else {
         return Ok(());
     };
@@ -765,7 +767,9 @@ mod tests {
                 .unwrap(),
             MailBatchUndo::Expired
         );
-        let late = NOW + i64::try_from(MAIL_UNDO_SECS).unwrap() + 1;
+        // At its deadline (the `until` shown) a batch is expired, as a
+        // calendar change is.
+        let late = crate::undo::undo_deadline(NOW, MAIL_UNDO_SECS);
         assert_eq!(
             store
                 .undo_mail_batch(batch, Some("remote:s1"), late)

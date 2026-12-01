@@ -18,6 +18,9 @@
 import { parseJson } from "./json.mjs";
 import { MANIFEST_FILE, parseVersion } from "./update-manifest.mjs";
 import { pathSetting } from "./work-folder.mjs";
+import { releasePage, releaseTag } from "./release-links.mjs";
+
+export { releasePage, releaseTag };
 
 /** The user-facing release notes. */
 export const RELEASE_NOTES = "userDocs/en/release-notes.md";
@@ -61,11 +64,6 @@ export const RELEASES_DIR_SETTING = "NAIL_RELEASES_DIR";
  */
 export function releasesCopyDir(where) {
   return pathSetting(RELEASES_DIR_SETTING, where);
-}
-
-/** @param {string} version */
-export function releaseTag(version) {
-  return `v${version}`;
 }
 
 /**
@@ -153,16 +151,6 @@ export function githubReleaseCommands({ slug, version, files, manifest, notes, e
       ...(pre ? ["--prerelease", "--latest=false"] : ["--latest"]),
     ],
   ];
-}
-
-/**
- * The version's release page.
- *
- * @param {string} repository
- * @param {string} version
- */
-export function releasePage(repository, version) {
-  return `${repository}/releases/tag/${releaseTag(version)}`;
 }
 
 /** @param {string} text */

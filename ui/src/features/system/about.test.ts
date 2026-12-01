@@ -4,6 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { NAIL_LICENCE, NAIL_SOURCE_URL, type AboutFacts } from "../../api/generated";
+import { releasePage } from "../../../../scripts/lib/release-links.mjs";
 import {
   aboutDetailsText,
   aboutLinks,
@@ -131,6 +132,10 @@ describe("about links and details", () => {
       }),
     );
     expect(built.licence).toBe(`${NAIL_SOURCE_URL}/blob/abc1234/LICENSE`);
+    // A development build has no release and no bill of materials.
+    expect(built.thirdParty).toBeNull();
+    // The release page is the one the release scripts create.
+    expect(tagged.releaseNotes).toBe(releasePage("https://example.org/nail", "0.8.14"));
   });
 
   it("copies the heading, every row and the source", () => {

@@ -77,3 +77,13 @@ describe("shell actions (M5b contract stage)", () => {
     expect(ctx.layout.actions["pim.contacts.open"]?.args).toEqual(["contacts"]);
   });
 });
+
+describe("the All accounts disk", () => {
+  it("is ringed in muted text colour, not the border colour a light rail hides", async () => {
+    const { SHELL_SKIN_CSS, VIRTUAL_AVATAR } = await import("./skin");
+    const { T } = await import("../../theme/tokens");
+    const rule = SHELL_SKIN_CSS.split(`${VIRTUAL_AVATAR} {`)[1]?.split("}")[0] ?? "";
+    expect(rule).toContain(`box-shadow: inset 0 0 0 1px ${T.muted}`);
+    expect(rule).not.toContain(T.border);
+  });
+});

@@ -857,6 +857,85 @@ pub(crate) fn delete_item_tx(
     })
 }
 
+/// Moves an item to another collection in `tx` ([`Store::move_pim_item`]).
+pub(crate) fn move_item_tx(
+    tx: &Transaction<'_>,
+    item: &PimItemRef,
+    to: &str,
+    now: i64,
+) -> Result<PimWrite> {
+    let (object_id, obj) = item_object(tx, item)?;
+    let from = info_of(tx, &obj.collection_id)?;
+    let target = info_of(tx, to)?;
+    check_kind(&target, item.kind())?;
+    writable(&from)?;
+    writable(&target)?;
+    if from.id == target.id {
+        return Ok(PimWrite {
+            item: item.clone(),
+            object_id,
+            op_ids: Vec::new(),
+        });
+    }
+    if object_by_uid(tx, &target.id, &obj.uid)?.is_some() {
+        return Err(Error::Conflict(format!(
+            "collection {to} already holds UID {}",
+            obj.uid
+        )));
+    }
+    let mut moved = load_item(tx, item.kind(), item.id())?;
+    moved.set_collection(&target.id);
+    let to_remote = target.source_kind != PimSourceKind::Local;
+    // Uploads queued for the old place must not run any more.
+    tx.execute(
+        "DELETE FROM pim_ops WHERE object_id = ?1 AND state = 'pending'",
+        [object_id],
+    )?;
+    tx.execute(
+        "UPDATE pim_objects SET collection_id = ?2, href = NULL, etag = NULL,
+                 sync = ?3, conflict_raw = NULL, updated_at = ?4
+             WHERE id = ?1",
+        params![
+            object_id,
+            target.id,
+            sync_str(if to_remote {
+                PimItemSync::Pending
+            } else {
+                PimItemSync::Synced
+            }),
+            now
+        ],
+    )?;
+    write_parsed(tx, object_id, &moved, now)?;
+    let mut op_ids = Vec::new();
+    if from.source_kind != PimSourceKind::Local
+        && let Some(href) = &obj.href
+    {
+        op_ids.push(enqueue_in_tx(
+            tx,
+            &from.source_id,
+            &PimOperation::Delete {
+                object_id: None,
+                collection_id: from.id.clone(),
+                href: Some(href.clone()),
+                etag: obj.etag.clone(),
+            },
+        )?);
+    }
+    if to_remote {
+        op_ids.push(enqueue_in_tx(
+            tx,
+            &target.source_id,
+            &PimOperation::Put { object_id },
+        )?);
+    }
+    Ok(PimWrite {
+        item: item.clone(),
+        object_id,
+        op_ids,
+    })
+}
+
 impl Store {
     // ------------------------------------------------------------- user writes
 
@@ -879,78 +958,7 @@ impl Store {
     /// Moves an item to another calendar / address book (of any source):
     /// queued as an upload to the new place and a delete at the old one.
     pub fn move_pim_item(&self, item: &PimItemRef, to: &str, now: i64) -> Result<PimWrite> {
-        self.with_tx(|tx| {
-            let (object_id, obj) = item_object(tx, item)?;
-            let from = info_of(tx, &obj.collection_id)?;
-            let target = info_of(tx, to)?;
-            check_kind(&target, item.kind())?;
-            writable(&from)?;
-            writable(&target)?;
-            if from.id == target.id {
-                return Ok(PimWrite {
-                    item: item.clone(),
-                    object_id,
-                    op_ids: Vec::new(),
-                });
-            }
-            if object_by_uid(tx, &target.id, &obj.uid)?.is_some() {
-                return Err(Error::Conflict(format!(
-                    "collection {to} already holds UID {}",
-                    obj.uid
-                )));
-            }
-            let mut moved = load_item(tx, item.kind(), item.id())?;
-            moved.set_collection(&target.id);
-            let to_remote = target.source_kind != PimSourceKind::Local;
-            // Uploads queued for the old place must not run any more.
-            tx.execute(
-                "DELETE FROM pim_ops WHERE object_id = ?1 AND state = 'pending'",
-                [object_id],
-            )?;
-            tx.execute(
-                "UPDATE pim_objects SET collection_id = ?2, href = NULL, etag = NULL,
-                     sync = ?3, conflict_raw = NULL, updated_at = ?4
-                 WHERE id = ?1",
-                params![
-                    object_id,
-                    target.id,
-                    sync_str(if to_remote {
-                        PimItemSync::Pending
-                    } else {
-                        PimItemSync::Synced
-                    }),
-                    now
-                ],
-            )?;
-            write_parsed(tx, object_id, &moved, now)?;
-            let mut op_ids = Vec::new();
-            if from.source_kind != PimSourceKind::Local
-                && let Some(href) = &obj.href
-            {
-                op_ids.push(enqueue_in_tx(
-                    tx,
-                    &from.source_id,
-                    &PimOperation::Delete {
-                        object_id: None,
-                        collection_id: from.id.clone(),
-                        href: Some(href.clone()),
-                        etag: obj.etag.clone(),
-                    },
-                )?);
-            }
-            if to_remote {
-                op_ids.push(enqueue_in_tx(
-                    tx,
-                    &target.source_id,
-                    &PimOperation::Put { object_id },
-                )?);
-            }
-            Ok(PimWrite {
-                item: item.clone(),
-                object_id,
-                op_ids,
-            })
-        })
+        self.with_tx(|tx| move_item_tx(tx, item, to, now))
     }
 
     // -------------------------------------------------------------------- sync

@@ -112,7 +112,9 @@ function Links({ links, licence }: { links: AboutLinks; licence: string }) {
         href={links.licence}
         label={t("system-about-licence-link", { licence })}
       />
-      <Link name="third-party" href={links.thirdParty} label={t("system-about-third-party")} />
+      {links.thirdParty !== null && (
+        <Link name="third-party" href={links.thirdParty} label={t("system-about-third-party")} />
+      )}
     </ul>
   );
 }

@@ -104,7 +104,7 @@ describe("following a link", () => {
   it("shows the core's refusal in the toast", async () => {
     const env = createEnv();
     await followMailLink(actionContext(env), { href: "javascript:alert(1)", index: 0 }, []);
-    expect(mailActionsStoreFor(env.store).getState().toast?.kind).toBe("error");
+    expect(mailActionsStoreFor(env.store).getState().notice?.kind).toBe("error");
     expect(open).not.toHaveBeenCalled();
   });
 

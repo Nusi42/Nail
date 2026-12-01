@@ -278,7 +278,8 @@ describe("About Nail", () => {
     expect(href(`Licence (${NAIL_LICENCE})`)).toBe(
       `${NAIL_SOURCE_URL}/blob/${MOCK_BUILD_COMMIT}/LICENSE`,
     );
-    expect(href("Third-party licences")).toBe(`${NAIL_SOURCE_URL}/releases/tag/v1.0.0`);
+    // The mock is a development build: no release, so no bill of materials.
+    expect(within(links).queryByRole("link", { name: "Third-party licences" })).toBeNull();
     const open = vi.spyOn(window, "open").mockReturnValue(null);
     await user.click(within(links).getByRole("link", { name: "Source code" }));
     await waitFor(() => {

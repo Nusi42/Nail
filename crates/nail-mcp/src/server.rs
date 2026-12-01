@@ -801,12 +801,13 @@ pub(crate) fn summary_json(summary: &MessageSummary) -> Value {
     value
 }
 
-/// Server instructions sent at initialization.
+/// Server instructions sent at initialization (the undo window filled in
+/// by `tools::with_undo_window`).
 pub const INSTRUCTIONS: &str = "Nail is the user's email client. Read accounts, folders, messages, \
 threads, calendars, contacts, tasks and rules through the nail:// resources or the read tools. \
 Write tools change mail, drafts, events, contacts, tasks and rules through Nail's operation queue, \
 like the user's own changes. The user can undo your mail changes (flags, tags, moves, Trash; \
-each call as one) and your calendar, contact and task changes in Nail for an hour, undo rule runs \
+each call as one) and your calendar, contact and task changes in Nail {undo_window}, undo rule runs \
 and stop sends; a permanent delete, sent mail and invitation answers cannot be undone, and there \
 is no undo tool for you. Deleting, \
 sending, invitations and rule changes wait until the user confirms in Nail (or in your client's \
@@ -890,7 +891,10 @@ impl<D: McpData> rmcp::ServerHandler for NailMcp<D> {
                 .build(),
         )
         .with_server_info(Implementation::new("nail", env!("CARGO_PKG_VERSION")))
-        .with_instructions(format!("{INSTRUCTIONS} {UNTRUSTED_NOTICE}"))
+        .with_instructions(format!(
+            "{} {UNTRUSTED_NOTICE}",
+            crate::tools::with_undo_window(INSTRUCTIONS)
+        ))
     }
 
     async fn list_resources(

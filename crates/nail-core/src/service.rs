@@ -633,8 +633,9 @@ impl Service {
     /// Removes MCP audit entries and finished rule runs older than
     /// [`HISTORY_RETENTION_DAYS`] before `now` (Unix seconds), remote-UI
     /// audit entries older than the remote settings'
-    /// `audit_retention_days`, and remote-content allows of messages that
-    /// no longer exist. Returns how many MCP entries and rule runs were
+    /// `audit_retention_days`, remote-content allows of messages that no
+    /// longer exist, and calendar, contact and task changes past their undo
+    /// window (R9). Returns how many MCP entries and rule runs were
     /// removed.
     pub async fn purge_history(&self, now: i64) -> Result<(usize, usize)> {
         let before = now - HISTORY_RETENTION_DAYS * 86_400;
@@ -647,6 +648,7 @@ impl Service {
                 let purged = (s.purge_mcp_audit(before)?, s.purge_rule_runs(before)?);
                 s.purge_remote_audit(remote_before)?;
                 s.purge_stale_remote_content_allows()?;
+                s.purge_pim_changes(now)?;
                 Ok(purged)
             })
             .await?)

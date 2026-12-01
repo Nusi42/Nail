@@ -19,6 +19,9 @@ use crate::desktop::InstallationInfo;
 pub const NAIL_LICENCE: &str = env!("CARGO_PKG_LICENSE");
 /// Where Nail's source code is published (the workspace's `repository`).
 pub const NAIL_SOURCE_URL: &str = env!("CARGO_PKG_REPOSITORY");
+/// How many of the commit's first characters About shows
+/// ([`BuildInfo::short_commit`]).
+pub const SHORT_COMMIT_LEN: usize = 12;
 
 labeled_enum! {
     /// Which kind of build runs (`about-channel-*`). Nail has one update
@@ -88,9 +91,11 @@ impl BuildInfo {
         )
     }
 
-    /// The commit's first 12 characters, for display.
+    /// The commit's first [`SHORT_COMMIT_LEN`] characters, for display.
     pub fn short_commit(&self) -> Option<&str> {
-        self.commit.as_deref().map(|c| c.get(..12).unwrap_or(c))
+        self.commit
+            .as_deref()
+            .map(|c| c.get(..SHORT_COMMIT_LEN).unwrap_or(c))
     }
 }
 

@@ -5,6 +5,15 @@
 # undoing a change whose mail went out. The texts the core names (reasons,
 # summaries, issues) are in core-undo.ftl; the button is `common-undo`.
 
+## How long a change can be undone, inside other texts ($minutes: the
+## core's MAIL_UNDO_SECS in minutes; `../../ui/src/features/undo/window.ts`)
+
+undo-window = { $minutes ->
+    [60] for an hour
+    [1] for a minute
+   *[other] for { $minutes } minutes
+}
+
 ## The state of an undo (ChangeUndo)
 
 undo-state-undoable = Can be undone until { $until }
