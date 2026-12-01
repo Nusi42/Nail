@@ -431,6 +431,7 @@ async fn an_agents_batch_is_undone_by_the_agent_or_the_user() {
         match mcp
             .handle_write(
                 &by,
+                None,
                 Request::ApplyMailAction {
                     targets: whole(&row, &inbox),
                     action: MailAction::Archive,
@@ -449,6 +450,7 @@ async fn an_agents_batch_is_undone_by_the_agent_or_the_user() {
     let response = mcp
         .handle_write(
             &other,
+            None,
             Request::UndoMailAction {
                 batch_id: batch.clone(),
             },
@@ -458,7 +460,7 @@ async fn an_agents_batch_is_undone_by_the_agent_or_the_user() {
     // … the agent's own does, and the user's undo reaches any batch (R9,
     // ADR 0259).
     let response = mcp
-        .handle_write(&by, Request::UndoMailAction { batch_id: batch })
+        .handle_write(&by, None, Request::UndoMailAction { batch_id: batch })
         .await;
     assert!(matches!(response, Response::Queued { .. }), "{response:?}");
     let again = archive().await;

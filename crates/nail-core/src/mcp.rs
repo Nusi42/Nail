@@ -153,8 +153,10 @@ impl CoreAccess for McpCore {
     fn handle_write(
         &self,
         by: &nail_api::agents::ActionAttribution,
+        joins: Option<&nail_api::PimChangeId>,
         request: Request,
     ) -> impl Future<Output = Response> + Send {
+        let joins = joins.cloned();
         // Writes of agents and plug-ins run as the UI's own requests:
         // through the operation queue, undoable. Who asked is recorded in
         // the confirmation and the audit log.
@@ -177,9 +179,11 @@ impl CoreAccess for McpCore {
                     }
                 }
                 // Calendar, contact and task writes are recorded as the
-                // agent's changes, which the user can undo (R9).
+                // agent's changes, which the user can undo (R9); a call's
+                // later requests join its change (ADR 0261).
                 request if crate::pim::acts_as_actor(&request) => {
-                    match Box::pin(crate::pim::handle_as(&service, request, &actor)).await {
+                    let pim = crate::pim::handle_as(&service, request, &actor, joins.as_ref());
+                    match Box::pin(pim).await {
                         Ok(response) => response,
                         Err(err) => ApiError::from(err).into(),
                     }

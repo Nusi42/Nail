@@ -1883,8 +1883,8 @@ The contract, integration and review notes of each wave, in short; the ADRs name
   `Service::apply_mail_steps` (`mail_actions.rs`; a step with nothing to do is left out, a later failing step leaves the
   earlier ones applied and counts the rest in `left_out`); permanent delete stays `DeleteMessages` without undo.
   Calendar, contact and task writes are recorded per request in `nail-core` `pim/undo.rs` (`pim_changes`,
-  `pim_change_parts.before` sealed at rest, `pim_quiet_ops` for quiet undos; the same actor's next write on the same
-  item within 2 s extends the change); `McpCore::handle_write` and `dispatch_remote` send them through
+  `pim_change_parts.before` sealed at rest, `pim_quiet_ops` for quiet undos; a later request of the same agent or
+  plug-in call joins the change its first one recorded, `joins`); `McpCore::handle_write` and `dispatch_remote` send them through
   `pim::handle_as` with the agent's, plug-in's or session's actor. The tool descriptions append `pim_undo_note!()`
   (`crates/nail-mcp/src/tools.rs`). UI (ADR 0262): every undo goes through `features/undo/run.ts` `undoChange`
   (refusals are results); `mcp/AuditUndo.tsx` (the log's Undo column, also the plug-in view's Changes);

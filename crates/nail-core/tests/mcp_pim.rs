@@ -1312,3 +1312,43 @@ async fn agent_calendar_contact_and_task_writes_are_undone_by_the_user() {
     drop(agent.cancel().await);
     pim.stop().await;
 }
+
+#[tokio::test]
+async fn each_agent_call_is_undone_on_its_own_however_close_the_calls() {
+    let pim = Pim::start().await;
+    let agent = pim
+        .client("Agent", &[McpScope::Read, McpScope::Calendar])
+        .await;
+    // Two calls at the same moment: the update must not join the create.
+    let id = created(
+        &call(
+            &agent,
+            "create_event",
+            json!({"calendar_id": pim.personal, "title": "Agent draft",
+                   "start": pim.at(3, 11), "end": pim.at(3, 12)}),
+        )
+        .await,
+    );
+    let renamed = call(
+        &agent,
+        "update_event",
+        json!({"event_id": id, "title": "Agent final"}),
+    )
+    .await;
+    assert_eq!(renamed["status"], "done", "{renamed}");
+    let create = audited_change(&pim, "create_event").await;
+    let update = audited_change(&pim, "update_event").await;
+    assert_ne!(create, update);
+
+    // Undoing the update row brings the old title back and keeps the event.
+    pim.undone(&update, None).await;
+    let back = pim.event(&id).await.expect("the event stays");
+    assert_eq!(back.fields.title, "Agent draft");
+    // Undoing the create row then removes it: the restored version holds
+    // what the create left (only its iTIP sequence went up).
+    pim.undone(&create, None).await;
+    assert!(pim.event(&id).await.is_none());
+
+    drop(agent.cancel().await);
+    pim.stop().await;
+}

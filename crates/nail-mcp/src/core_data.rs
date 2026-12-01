@@ -56,13 +56,16 @@ pub trait CoreAccess: Send + Sync + 'static {
     /// Runs a write of an MCP client (M4a). The default is
     /// [`Self::handle`]: the request goes through the operation queue like
     /// the UI's; the core may override it to attribute the operation to
-    /// `by` (audit, undo history).
+    /// `by` (audit, undo history) and to record a calendar, contact or task
+    /// write into `joins`, the change an earlier request of the same call
+    /// recorded ([`McpData::write`]).
     fn handle_write(
         &self,
         by: &ActionAttribution,
+        joins: Option<&nail_api::PimChangeId>,
         request: Request,
     ) -> impl Future<Output = Response> + Send {
-        let _ = by;
+        let _ = (by, joins);
         self.handle(request)
     }
 
@@ -77,7 +80,7 @@ pub trait CoreAccess: Send + Sync + 'static {
     ) -> impl Future<Output = Response> + Send {
         async move {
             crate::mail_steps::run_one_by_one(steps, |request| async {
-                answered(self.handle_write(by, request).await)
+                answered(self.handle_write(by, None, request).await)
             })
             .await
             .unwrap_or_else(Response::from)
@@ -290,8 +293,13 @@ impl<C: CoreAccess> McpData for CoreData<C> {
         answered(self.0.handle(request).await)
     }
 
-    async fn write(&self, by: &ActionAttribution, request: Request) -> DataResult<Response> {
-        answered(self.0.handle_write(by, request).await)
+    async fn write(
+        &self,
+        by: &ActionAttribution,
+        joins: Option<&nail_api::PimChangeId>,
+        request: Request,
+    ) -> DataResult<Response> {
+        answered(self.0.handle_write(by, joins, request).await)
     }
 
     async fn write_mail(

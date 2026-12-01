@@ -92,7 +92,7 @@ impl PimCtl {
 
 /// Answers one PIM request of the local user.
 pub(crate) async fn handle(service: &Service, request: Request) -> Result<Response> {
-    handle_as(service, request, crate::mail_actions::USER_ACTOR).await
+    handle_as(service, request, crate::mail_actions::USER_ACTOR, None).await
 }
 
 /// Whether a request's outcome depends on who asks (R9): the writes that
@@ -105,11 +105,14 @@ pub(crate) fn acts_as_actor(request: &Request) -> bool {
 /// Answers one PIM request as `actor` (as `mail_batches.actor`: the user,
 /// a remote session, an MCP client or a plug-in): its writes are recorded
 /// as that actor's changes, and `UndoPimChange` undoes only that actor's
-/// own unless it is the local user (R9).
+/// own unless it is the local user (R9). `joins`: the change an earlier
+/// request of the same agent or plug-in write call recorded; this
+/// request's writes join it (one call, one change; ADR 0261).
 pub(crate) async fn handle_as(
     service: &Service,
     request: Request,
     actor: &str,
+    joins: Option<&nail_api::PimChangeId>,
 ) -> Result<Response> {
     service.ensure_local_pim().await?;
     // Boxed: an undo and a recorded write run saves, deletes and
@@ -122,7 +125,7 @@ pub(crate) async fn handle_as(
             result: Box::pin(undo::undo_change(service, &change_id, send_update, actor)).await?,
         }),
         request if undo::records(&request) => {
-            Box::pin(undo::recorded(service, request, actor)).await
+            Box::pin(undo::recorded(service, request, actor, joins)).await
         }
         request => dispatch(service, request).await,
     }

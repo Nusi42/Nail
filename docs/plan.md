@@ -1962,6 +1962,14 @@ Check for updates is hidden by `AboutFacts.host` rather than a `PlatformFeature`
 a CalDAV server that schedules on its own from mailing a cancellation; the confirmation center shows no Undo for
 approved writes (the activity log has it); the Linux and macOS readers in `desktop/about.rs` are checked only by
 unit tests on Windows.
+*Status (follow-up fixes):* done. One activity-log row undoes exactly one call: the MCP write path passes the change
+a call's earlier requests recorded to its later ones (`joins`), and the 2 s time merge is gone (an agent's
+`update_event` right after its `create_event` no longer joins the create, so undoing it keeps the event); the PIM
+digest leaves out the iTIP `sequence` an undo's restore raises (undoing the update and then the create works).
+The activity log's Undo cell shows "Undone." once instead of the state and the result; the Call cell has room
+between the kind and the name (`mcp-audit.kind`). `send.spec.ts` waits for the Sent copy (local, then on the
+server) with the send budget `SEND_TIMEOUT` instead of the 5 s default; the filing runs in the background after
+"Message sent." (not reproduced in 40 runs under load; the failures came from full parallel runs).
 
 ## 11. Later milestones (outline; each gets a detailed section before it starts)
 

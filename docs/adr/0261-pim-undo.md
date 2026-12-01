@@ -27,14 +27,18 @@ RFC 6638 CalDAV) mails them on every write.
    record, at start and daily (`Store::purge_pim_changes`), and with their collection when a source, account or
    calendar is removed, so the sealed previous versions never outlive their data. The window has one rule for mail
    batches and PIM changes (`nail_store::undo_open` / `undo_until`: undoable while `created_at + window > now`).
-3. **One write, one change.** A change extends the change before it when the same actor changed the same main item
-   within `PIM_CHANGE_MERGE_SECS` (2 s), that change is still the item's newest and not undone, and nobody changed the
-   items in between (the digests match). This joins requests that one MCP or plug-in write runs one after another; the
-   audit entry keeps the first handle, which is now the whole write's. Only agents and plug-ins extend
-   (`NewPimChange.extends`): the local user's and a remote session's saves are each their own change, or an event
-   created and deleted (or edited) within the window would vanish on Undo (found at integration).
+3. **One call, one change.** Each activity-log row (one MCP tool call, one plug-in write call) undoes exactly what
+   that call did. The MCP write path (`nail_mcp` `Shared::execute`, shared by tools and plug-in writes) passes the
+   change its earlier requests recorded to each later request (`McpData::write` / `CoreAccess::handle_write`
+   `joins`, then `pim::handle_as`); the store records that request's items into it (`NewPimChange.joins`) when the
+   change is the same actor's, not undone, and every item it shares was left as the new request found it (the
+   digests match), otherwise as a change of its own. Separate calls never join, however close in time: an agent's
+   `update_event` right after its own `create_event` is undone without deleting the event. The local user's and a
+   remote session's saves never join either. (First built as a 2 s time window, `PIM_CHANGE_MERGE_SECS`, which
+   joined separate calls; replaced by grouping on the call.)
 4. **Changed since = another digest.** The digest is a SHA-256 of the parsed item without what the store recomputes or
-   the sync changes without a change (`sync`, `updated_at`, `read_only`, subtask, group and link lists). An undo whose
+   the sync changes without a change (`sync`, `updated_at`, `read_only`, subtask, group and link lists) and the iTIP
+   `sequence`, which an undo's own restore raises. An undo whose
    items no longer match is refused with `pim-undo-issue-changed-since`; it never overwrites a newer version. The undo
    checks before it asks or writes, and every store write of the undo (restore, delete, move back) checks again in its
    own transaction against the digest it expects (`UndoWrite`): a sync, an agent or another session that wrote in
@@ -61,4 +65,4 @@ RFC 6638 CalDAV) mails them on every write.
 - After an Exchange or another server rewrote an item on its round trip, an undo may be refused as changed since —
   refused rather than overwritten.
 - Each save of the user or a remote session is its own change and its own Undo; only an agent's or plug-in's
-  requests of one write are undone together.
+  requests of one call are undone together, and each call on its own.

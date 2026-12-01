@@ -14,12 +14,12 @@
 //! [`nail_api::undo::PIM_UNDO_SECS`]. The API names a change `change-<n>`
 //! ([`pim_change_id`]).
 //!
-//! * **One write, one change.** An agent's or plug-in's write that runs as
-//!   several requests on the same item (a task changed and then completed)
-//!   extends the change before it when the same actor changed the same item
-//!   within [`PIM_CHANGE_MERGE_SECS`] and nobody changed it in between
-//!   ([`NewPimChange::extends`]). Each save of the local user or a remote
-//!   session is its own change.
+//! * **One call, one change.** An agent's or plug-in's write call that runs
+//!   as several requests (a task changed and then completed) records its
+//!   later requests into the change its first one recorded
+//!   ([`NewPimChange::joins`]), unless another actor's write or an undo
+//!   came in between. Separate calls are separate changes whatever their
+//!   timing, and so is each save of the local user or a remote session.
 //! * **Mail.** `mail_sent` says whether invitations, updates or
 //!   cancellations went out with the change ([`Store::note_pim_change_mail`]);
 //!   undo then asks first (`nail_api::undo::PimUndoQuestion`). Writes an
@@ -81,11 +81,6 @@ CREATE INDEX pim_change_parts_item ON pim_change_parts(item_id);
 CREATE TABLE pim_quiet_ops (
     op_id INTEGER PRIMARY KEY REFERENCES pim_ops(id) ON DELETE CASCADE
 );";
-
-/// How long after a change the same actor's next write on the same item
-/// still extends it (one MCP or plug-in write that runs as several
-/// requests).
-pub const PIM_CHANGE_MERGE_SECS: i64 = 2;
 
 /// A change's id as the API names it (`change-<n>`).
 #[must_use]
@@ -188,9 +183,12 @@ impl Sealed {
 }
 
 /// Parts of an item the store recomputes or the sync changes without the
-/// item being changed: never part of [`version_digest`].
+/// item being changed: never part of [`version_digest`]. `sequence` is the
+/// iTIP revision count, which every save raises — an undo's restore too,
+/// so the version it writes back holds what the earlier one held.
 const VOLATILE: &[&str] = &[
     "sync",
+    "sequence",
     "updated_at",
     "read_only",
     "subtask_ids",
@@ -316,11 +314,11 @@ pub struct NewPimChange {
     pub parts: Vec<PimChangePart>,
     /// Whether mail went out with the change.
     pub mail_sent: bool,
-    /// Whether it may extend the same actor's change of the same item made
-    /// within [`PIM_CHANGE_MERGE_SECS`]: an agent's or plug-in's call that
-    /// runs as several requests. Never the local user's or a remote
-    /// session's saves: each is its own change, undone on its own.
-    pub extends: bool,
+    /// The change (row id) an earlier request of the same agent or plug-in
+    /// write call recorded: this one's parts join it, so the call's
+    /// activity-log row undoes the whole call. `None` for a call's first
+    /// change and for every save of the local user or a remote session.
+    pub joins: Option<i64>,
 }
 
 /// A recorded change.
@@ -411,25 +409,20 @@ fn parts_of(conn: &Connection, change: i64) -> Result<Vec<PimChangePart>> {
     Ok(parts)
 }
 
-/// The change `new` extends instead of starting its own: the same actor's
-/// change of the main item made within [`PIM_CHANGE_MERGE_SECS`], not
-/// undone, still the item's newest, with every shared item left as `new`
-/// found it.
+/// The change `new` joins instead of starting its own: the one its call
+/// recorded first ([`NewPimChange::joins`]) — the same actor's, not undone,
+/// with every shared item left as `new` found it.
 fn merge_target(
     tx: &Transaction<'_>,
     new: &NewPimChange,
-    main: &PimItemRef,
-    now: i64,
 ) -> Result<Option<(i64, Vec<PimChangePart>)>> {
-    if !new.extends {
+    let Some(joins) = new.joins else {
         return Ok(None);
-    }
+    };
     let candidate: Option<i64> = tx
         .query_row(
-            "SELECT c.id FROM pim_changes c
-             WHERE c.actor = ?1 AND c.state = 'done' AND c.created_at >= ?3
-               AND c.id = (SELECT MAX(change_id) FROM pim_change_parts WHERE item_id = ?2)",
-            params![new.actor, main.id(), now - PIM_CHANGE_MERGE_SECS],
+            "SELECT id FROM pim_changes WHERE id = ?1 AND actor = ?2 AND state = 'done'",
+            params![joins, new.actor],
             |r| r.get(0),
         )
         .optional()?;
@@ -494,7 +487,7 @@ fn record_in(tx: &Transaction<'_>, new: &NewPimChange, now: i64) -> Result<Optio
     if main.item.kind() == PimItemKind::ContactGroup {
         return Ok(None);
     }
-    if let Some((id, earlier)) = merge_target(tx, new, &main.item, now)? {
+    if let Some((id, earlier)) = merge_target(tx, new)? {
         return Ok(Some((id, extend(tx, id, &earlier, new)?)));
     }
     tx.execute(
@@ -573,7 +566,7 @@ impl Store {
 
     /// Records a change at `now` (purging changes older than
     /// [`PIM_UNDO_SECS`]). Returns its row id and when it was made — the
-    /// earlier change's when `change` extends one — or `None` when it
+    /// earlier change's when `change` joins one — or `None` when it
     /// changed nothing.
     pub fn record_pim_change(&self, change: &NewPimChange, now: i64) -> Result<Option<(i64, i64)>> {
         self.with_tx(|tx| record_in(tx, change, now))
@@ -903,7 +896,7 @@ mod tests {
             main: None,
             parts,
             mail_sent: false,
-            extends: actor.starts_with("mcp:"),
+            joins: None,
         }
     }
 
@@ -940,6 +933,8 @@ mod tests {
         let mut synced = event.clone();
         synced.sync = PimItemSync::Pending;
         synced.updated_at = Some("2026-10-01T00:00:00Z".into());
+        // An undo's restore raises the iTIP sequence of what it writes back.
+        synced.sequence = 2;
         let digest = version_digest(&PimItem::Event(event.clone()));
         assert_eq!(digest, version_digest(&PimItem::Event(synced)));
         let mut renamed = event;
@@ -1026,16 +1021,33 @@ mod tests {
         );
     }
 
+    /// Records `actor`'s change of `item` from `before` as a later
+    /// request of the call that recorded `joins`.
+    fn record_joining(
+        store: &Store,
+        actor: &str,
+        item: &PimItemRef,
+        before: Option<PimVersion>,
+        joins: Option<i64>,
+    ) -> Option<(i64, i64)> {
+        let new = NewPimChange {
+            joins,
+            ..change(actor, vec![part(store, item, before)])
+        };
+        store.record_pim_change(&new, NOW + 1).unwrap()
+    }
+
     #[test]
-    fn one_actors_quick_second_write_extends_the_change() {
+    fn a_calls_later_requests_join_its_change_and_separate_calls_never_do() {
         let store = testing::store();
         let item = event_ref("ev1");
         save_ev1(&store, "One", "v1");
         let (first, _) = record(&store, "mcp:c1", &item, None, NOW).unwrap();
+        // The same call's next request (its update, completion, …) joins.
         let v1 = store.pim_version(&item).unwrap();
         save_ev1(&store, "Two", "v2");
         assert_eq!(
-            record(&store, "mcp:c1", &item, v1, NOW + 1),
+            record_joining(&store, "mcp:c1", &item, v1, Some(first)),
             Some((first, NOW))
         );
         let joined = store.pim_change(first).unwrap().unwrap();
@@ -1049,23 +1061,31 @@ mod tests {
                 .map(|v| version_digest(&v.item))
         );
 
-        // Another actor, or later: a change of its own.
+        // The same agent's next call, a second later: a change of its own,
+        // so undoing it keeps the event it created before.
         let v2 = store.pim_version(&item).unwrap();
         save_ev1(&store, "Three", "v3");
-        let (third, _) = record(&store, "user", &item, v2, NOW + 1).unwrap();
-        assert_ne!(third, first);
+        let (second, _) = record(&store, "mcp:c1", &item, v2.clone(), NOW + 1).unwrap();
+        assert_ne!(second, first);
+        let own = store.pim_change(second).unwrap().unwrap();
+        assert_eq!(own.change, PimChangeKind::Update);
+        assert_eq!(own.parts[0].before, v2);
+
+        // Another actor's change is never joined, nor an undone one, nor
+        // one the item changed after (the joined digest must match).
         let v3 = store.pim_version(&item).unwrap();
         save_ev1(&store, "Four", "v4");
-        let late = NOW + 1 + PIM_CHANGE_MERGE_SECS + 1;
-        let (fourth, _) = record(&store, "user", &item, v3, late).unwrap();
-        assert_ne!(fourth, third);
-
-        // The user's quick next save is a change of its own: undoing a
-        // delete right after a create brings the event back.
+        let (third, _) = record_joining(&store, "user", &item, v3, Some(second)).unwrap();
+        assert_ne!(third, second);
         let v4 = store.pim_version(&item).unwrap();
         save_ev1(&store, "Five", "v5");
-        let (fifth, _) = record(&store, "user", &item, v4, late + 1).unwrap();
-        assert_ne!(fifth, fourth);
+        let (fourth, _) = record_joining(&store, "mcp:c1", &item, v4, Some(second)).unwrap();
+        assert_ne!(fourth, second, "the item changed since the call's change");
+        assert!(store.claim_pim_change_undo(fourth).unwrap());
+        let v5 = store.pim_version(&item).unwrap();
+        save_ev1(&store, "Six", "v6");
+        let (fifth, _) = record_joining(&store, "mcp:c1", &item, v5, Some(fourth)).unwrap();
+        assert_ne!(fifth, fourth, "undone");
     }
 
     #[test]

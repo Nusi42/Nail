@@ -176,6 +176,16 @@ impl Executed {
             self.undo.get_or_insert(handle);
         }
     }
+
+    /// The PIM change the write's earlier requests recorded: its later
+    /// requests' writes join it, so the audit entry's undo covers the
+    /// whole call and nothing else (ADR 0261).
+    fn pim_change(&self) -> Option<nail_api::PimChangeId> {
+        match &self.undo {
+            Some(UndoHandle::Pim { change_id }) => Some(change_id.clone()),
+            _ => None,
+        }
+    }
 }
 
 /// An invalid argument (a tool error the agent can fix).
@@ -294,7 +304,7 @@ fn op_ids(ids: &[nail_api::OpId]) -> impl Iterator<Item = String> + '_ {
 
 impl<D: McpData> Shared<D> {
     async fn run(&self, by: &ActionAttribution, request: Request) -> Result<Response, ApiError> {
-        self.data.write(by, request).await
+        self.data.write(by, None, request).await
     }
 
     /// Notes what one request's answer did.
@@ -412,7 +422,10 @@ impl<D: McpData> Shared<D> {
                             | Request::CreateTask { .. }
                             | Request::CreateEvent { .. }
                     );
-                    let response = self.run(by, request.clone()).await?;
+                    // One call, one change: a later request joins the
+                    // change an earlier one recorded (ADR 0261).
+                    let joins = done.pim_change();
+                    let response = self.data.write(by, joins.as_ref(), request.clone()).await?;
                     Self::collect(&response, creates, &mut done)?;
                     if done.vetoed.is_some() {
                         break;

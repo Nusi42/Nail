@@ -966,6 +966,7 @@ async fn the_user_undoes_an_agents_flags_archive_and_moves() {
     let refused = McpCore(f.service.clone())
         .handle_write(
             &other,
+            None,
             Request::UndoMailAction {
                 batch_id: batch.clone(),
             },

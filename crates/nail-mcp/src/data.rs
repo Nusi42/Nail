@@ -215,10 +215,14 @@ pub trait McpData: Send + Sync + 'static {
     /// `SendDraft`, `CreateEvent`, …); the core runs it through the
     /// operation queue like the user's own writes, attributed to `by`.
     /// The server has checked the grant, the policy and the confirmation
-    /// before. The default answers `unsupported` (fakes without writes).
+    /// before. `joins`: the calendar, contact or task change an earlier
+    /// request of the same write call recorded; the core records this
+    /// request's writes into it, so one call is one change (ADR 0261).
+    /// The default answers `unsupported` (fakes without writes).
     fn write(
         &self,
         _by: &ActionAttribution,
+        _joins: Option<&nail_api::PimChangeId>,
         _request: nail_api::Request,
     ) -> impl Future<Output = DataResult<nail_api::Response>> + Send {
         async { Err(ApiError::unsupported("writes are not available")) }
@@ -234,7 +238,7 @@ pub trait McpData: Send + Sync + 'static {
         by: &ActionAttribution,
         steps: Vec<MailStep>,
     ) -> impl Future<Output = DataResult<nail_api::Response>> + Send {
-        crate::mail_steps::run_one_by_one(steps, move |request| self.write(by, request))
+        crate::mail_steps::run_one_by_one(steps, move |request| self.write(by, None, request))
     }
 
     /// The confirmation broker the core provides (it wakes waiting calls

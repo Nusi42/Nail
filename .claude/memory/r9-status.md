@@ -44,9 +44,16 @@ release notes "Nail 0.8.14":**
   `NAIL_UPDATE_SNAPSHOTS=1 cargo test -p nail-config --test integration` (default-layout / default-theme JSON,
   theme schema), then `NAIL_UPDATE_SNAPSHOTS=1 cargo test -p nail-api` (ts-vectors `menus.json`). Packages that
   may not touch the fixtures leave Vitest tests reading the stale default layout green (menus.test.tsx).
-- Only agents and plug-ins extend a PIM change with a quick second write (`NewPimChange.extends`,
-  `mail_actions::is_agent_actor`); when the user's create and delete within 2 s were joined, Undo made the event
-  vanish (found by `r9-p3-pim-undo.spec.ts`, which had never run against the core before integration).
+- One activity-log row = one call = one PIM change: `nail_mcp` `Shared::execute` passes the change the call's
+  earlier requests recorded (`McpData::write` / `CoreAccess::handle_write` `joins`) down to `pim::handle_as` and
+  `NewPimChange.joins`. Separate calls never join, whatever the timing. The first version joined by time (2 s,
+  same item): an agent's `update_event` right after its `create_event` became part of the create, so undoing the
+  update row deleted the event; the user's create and delete within 2 s had the same bug.
+- `sequence` is not part of the PIM version digest: an undo's restore raises it, and counting it refused the undo
+  of an earlier change of the same item (undo the update, then the create) as changed since.
+- `mcp-audit.undo` shows the result alone once undone here (not the state "Undone" plus "Undone.").
+- A Sent copy is filed after "Message sent." (local row, then the queued `APPEND`): e2e waits for it with
+  `SEND_TIMEOUT` (`e2e/support/compose.ts`), never the 5 s default (send.spec failed in full parallel runs).
 - Package e2e specs written against the mock only fail at integration: run every new spec against the real core.
 - `widgets/Toolbar.tsx` measures each item with its margins (`itemRoom`); without them a separator's margins made
   the reader toolbar overflow by a few pixels once the shell divider was gone.

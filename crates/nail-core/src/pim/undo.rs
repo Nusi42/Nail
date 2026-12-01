@@ -118,8 +118,15 @@ fn with_undo(mut response: Response, change: Option<PimUndo>) -> Response {
 }
 
 /// Runs a write request of [`records`] as `actor`, recording what it
-/// changed; the answer names the change.
-pub(super) async fn recorded(service: &Service, request: Request, actor: &str) -> Result<Response> {
+/// changed — into `joins`, the change an earlier request of the same agent
+/// or plug-in write call recorded, so one call is one change (ADR 0261);
+/// the answer names the change.
+pub(super) async fn recorded(
+    service: &Service,
+    request: Request,
+    actor: &str,
+    joins: Option<&PimChangeId>,
+) -> Result<Response> {
     let main = named_item(&request);
     let recording = Arc::new(Mutex::new(Recording::default()));
     let response = RECORDING
@@ -134,7 +141,7 @@ pub(super) async fn recorded(service: &Service, request: Request, actor: &str) -
             .unwrap_or_else(PoisonError::into_inner)
             .touched,
     );
-    let undo = match service.record_change(actor, main, touched).await {
+    let undo = match service.record_change(actor, main, touched, joins).await {
         Ok(undo) => undo,
         Err(err) => {
             tracing::warn!(%err, "cannot record a calendar, contact or task change for undo");
@@ -329,6 +336,7 @@ impl Service {
         actor: &str,
         main: Option<PimItemRef>,
         touched: Vec<(PimItemRef, String, Option<PimVersion>)>,
+        joins: Option<&PimChangeId>,
     ) -> Result<Option<PimUndo>> {
         let mut parts = Vec::with_capacity(touched.len());
         let mut mail_sent = false;
@@ -354,7 +362,7 @@ impl Service {
             main,
             parts,
             mail_sent,
-            extends: crate::mail_actions::is_agent_actor(actor),
+            joins: joins.and_then(|id| parse_pim_change_id(id.as_str())),
         };
         let now = self.pim_now();
         let recorded = self

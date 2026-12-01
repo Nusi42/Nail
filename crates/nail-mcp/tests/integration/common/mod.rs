@@ -500,6 +500,7 @@ impl McpData for FakeData {
     fn write(
         &self,
         by: &ActionAttribution,
+        _joins: Option<&nail_api::PimChangeId>,
         request: Request,
     ) -> impl Future<Output = DataResult<Response>> + Send {
         std::future::ready((|| -> DataResult<Response> {

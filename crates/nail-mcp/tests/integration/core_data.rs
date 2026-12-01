@@ -231,6 +231,7 @@ async fn core_data_writes_through_the_handler() {
     let response = data
         .write(
             &by,
+            None,
             Request::UpdateFlags {
                 message_ids: vec!["m1".into()],
                 change: nail_api::FlagChange::default(),
