@@ -361,6 +361,8 @@ layout "default" {
         // screen, Windows Settings → Default apps.
         action "system.about"     label="@system.action.about" icon="info"
         action "system.check-updates" label="@system.action.check-updates" icon="refresh-cw"
+        // R9: the running version's release notes in the browser.
+        action "system.whats-new" label="@system.action.whats-new" icon="file-text"
         action "system.first-run" label="@system.action.first-run" icon="sparkles"
         action "system.default-apps" label="@system.action.default-apps" icon="app-window"
         // ADR 0207: reload the window (F5 and Ctrl+R check for new mail).
@@ -467,6 +469,11 @@ layout "default" {
                 update-settings id="page-update-settings"
                 desktop-settings id="page-desktop-settings"
                 default-apps id="page-default-apps"
+            }
+            // R9: the version, build, system, licences and Copy details (the
+            // About Nail window's content).
+            section "about" label="@system.settings.about" icon="info" {
+                about-nail id="page-about"
             }
         }
         group "look-and-feel" label="@settings.group.look-and-feel" {
@@ -851,6 +858,18 @@ layout "default" {
         item "theme.reset"
         separator
         item "palette.open"
+        item "system.about"
+    }
+    // R9: the menu of the account button at the bottom of the rail ("you
+    // and Nail"). The accounts to show come first (built at run time); then
+    // these items. Check for updates shows only in the desktop app.
+    menu "context:nav-rail.account" {
+        item "settings.section" "accounts" label="@shell.account-menu.accounts" icon="user-round"
+        item "account.add"
+        separator
+        item "system.whats-new"
+        item "system.check-updates"
+        item "system.about"
     }
     // ADR 0184: right-click in the folder pane around its folders and
     // accounts.

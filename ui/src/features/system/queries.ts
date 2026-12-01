@@ -3,7 +3,9 @@
  * `NailClient`). Everything lives under `["system"]`; the core's events
  * keep it fresh (`handleSystemEvent` in `index.ts`).
  */
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, type QueryClient } from "@tanstack/react-query";
+import type { AboutFacts, AboutHost } from "../../api/generated";
+import type { NailClient } from "../../api/client";
 import { retryUnlessUnsupported } from "./QueryProblem";
 import { useClient } from "../../state/queries";
 
@@ -11,6 +13,7 @@ import { useClient } from "../../state/queries";
 export const systemKeys = {
   all: ["system"] as const,
   installation: ["system", "installation"] as const,
+  about: ["system", "about"] as const,
   updates: ["system", "updates"] as const,
   desktop: ["system", "desktop"] as const,
   defaultApps: ["system", "default-apps"] as const,
@@ -28,6 +31,31 @@ export function useInstallation(enabled = true) {
     retry: false,
     queryFn: async () => (await client.request({ type: "GetInstallation" }, "Installation")).info,
   });
+}
+
+/** The About facts' query (R9; desktop app and web mode alike): the build and the machine do not change while Nail runs. */
+function aboutQuery(client: NailClient) {
+  return {
+    queryKey: systemKeys.about,
+    staleTime: "static" as const,
+    queryFn: async (): Promise<AboutFacts> =>
+      (await client.request({ type: "GetAbout" }, "About")).facts,
+  };
+}
+
+/** What "About Nail" shows: the build, the system, the desktop facts. */
+export function useAbout() {
+  return useQuery(aboutQuery(useClient()));
+}
+
+/** The About facts, loading them once (for actions, outside React). */
+export function loadAbout(queryClient: QueryClient, client: NailClient): Promise<AboutFacts> {
+  return queryClient.query(aboutQuery(client));
+}
+
+/** What serves the UI, once the About facts are loaded (`undefined` before). */
+export function loadedAboutHost(queryClient: QueryClient): AboutHost | undefined {
+  return queryClient.getQueryData<AboutFacts>(systemKeys.about)?.host;
 }
 
 /** Update settings and state (`UpdateStatusChanged` replaces it). */

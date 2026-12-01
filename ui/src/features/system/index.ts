@@ -21,13 +21,17 @@
  */
 import type { Event as NailEvent } from "../../api/generated";
 import type { Feature, FeatureEventHandler } from "../types";
-import { AboutNailDialog } from "./AboutNail";
+import { AboutNailDialog, AboutNailWidget } from "./AboutNail";
+import { aboutLinks } from "./about";
+import type { ActionInfo } from "../../actions/palette";
+import { openMailLink } from "../../widgets/ReaderLinks";
 import { DefaultAppsWidget } from "./DefaultApps";
 import { DesktopSettingsWidget } from "./DesktopSettings";
 import { FirstRunDialog, FirstRunGate } from "./FirstRun";
 import {
   ABOUT_ACTION,
   ABOUT_DIALOG,
+  ABOUT_WIDGET,
   CHECK_UPDATES_ACTION,
   DEFAULT_APPS_ACTION,
   DEFAULT_APPS_WIDGET,
@@ -36,18 +40,20 @@ import {
   FIRST_RUN_DIALOG,
   RELOAD_ACTION,
   UPDATE_SETTINGS_WIDGET,
+  WHATS_NEW_ACTION,
 } from "./names";
 import { reloadPage } from "../../state/pageDiagnostics";
 import { hasFeature, loadedPlatform } from "../../state/platform";
-import { systemKeys } from "./queries";
+import { loadAbout, loadedAboutHost, systemKeys } from "./queries";
 import { UpdateSettingsWidget } from "./UpdateSettings";
 
 export * from "./model";
 export * from "./names";
-export { systemKeys } from "./queries";
+export { systemKeys, useAbout } from "./queries";
 export { systemStoreFor } from "./store";
 export { SYSTEM_BASE_CSS } from "./parts";
-export { AboutNail } from "./AboutNail";
+export { AboutNail, AboutNailWidget } from "./AboutNail";
+export { aboutDetailsText, aboutLinks, aboutRows } from "./about";
 export { ChooseDefaultAppsButton, DefaultAppsContent } from "./DefaultApps";
 export { FirstRun, FirstRunGate } from "./FirstRun";
 export { openProgramDraft, ProgramDraftNotice, programDraftMessage } from "./ProgramDraft";
@@ -66,6 +72,7 @@ export const widgets: Feature["widgets"] = {
   [UPDATE_SETTINGS_WIDGET]: UpdateSettingsWidget,
   [DESKTOP_SETTINGS_WIDGET]: DesktopSettingsWidget,
   [DEFAULT_APPS_WIDGET]: DefaultAppsWidget,
+  [ABOUT_WIDGET]: AboutNailWidget,
 };
 
 /** Action ids → handlers. */
@@ -82,8 +89,23 @@ export const actions: Feature["actions"] = {
       ctx.store.getState().openWindow(FIRST_RUN_DIALOG);
     },
   },
-  /** Checks for updates now (the status arrives with `UpdateStatusChanged`). */
+  /**
+   * Opens the running version's release notes in the browser (R9; the
+   * account menu's "What's new").
+   */
+  [WHATS_NEW_ACTION]: {
+    run: async (ctx) => {
+      const facts = await loadAbout(ctx.queryClient, ctx.client);
+      await openMailLink(ctx, aboutLinks(facts).releaseNotes);
+    },
+  },
+  /**
+   * Checks for updates now (the status arrives with `UpdateStatusChanged`).
+   * Off once the About facts say a server serves the UI (web mode has no
+   * updater; R9: the account menu hides it there).
+   */
   [CHECK_UPDATES_ACTION]: {
+    enabled: (ctx) => loadedAboutHost(ctx.queryClient) !== "server",
     run: async (ctx) => {
       const answer = await ctx.client.call({ type: "CheckForUpdates" });
       if (answer.type === "UpdateStatus") {
@@ -114,6 +136,15 @@ export const actions: Feature["actions"] = {
   },
 };
 
+/** Command-palette descriptions of the actions added after M4c (R9). */
+export const actionInfo: Readonly<Record<string, ActionInfo>> = {
+  [WHATS_NEW_ACTION]: {
+    title: "system-action-whats-new",
+    keywords: "system-keywords-whats-new",
+    icon: "file-text",
+  },
+};
+
 /** Dialog names → components. */
 export const dialogs: NonNullable<Feature["dialogs"]> = {
   [ABOUT_DIALOG]: AboutNailDialog,
@@ -126,7 +157,8 @@ export const dialogs: NonNullable<Feature["dialogs"]> = {
  * (`confirmation: true`) are modal. The layout's `window` properties win.
  */
 export const windows: NonNullable<Feature["windows"]> = {
-  [ABOUT_DIALOG]: { size: { width: 520, height: 440 }, min_size: { width: 400, height: 320 } },
+  // R9: a compact window (about 480 × 520); the facts scroll when they need more room.
+  [ABOUT_DIALOG]: { size: { width: 480, height: 520 }, min_size: { width: 380, height: 360 } },
   [FIRST_RUN_DIALOG]: { size: { width: 760, height: 600 }, min_size: { width: 560, height: 440 } },
 };
 
@@ -185,6 +217,18 @@ export const settings: NonNullable<Feature["settings"]> = {
       ],
     },
     keywords: "settings-keywords-desktop-settings",
+  },
+  [ABOUT_WIDGET]: {
+    labels: [
+      "system-action-about",
+      "system-about-facts",
+      "system-about-build",
+      "system-about-channel",
+      "system-about-licence",
+      "system-about-third-party",
+      "system-about-copy",
+    ],
+    keywords: "system-keywords-about",
   },
   [DEFAULT_APPS_WIDGET]: {
     labels: [

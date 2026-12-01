@@ -48,6 +48,9 @@ export function runtimeIds(): string[] {
     "system-action-check-updates",
     "system-action-first-run",
     "system-action-default-apps",
+    // R9: the What's new action and the settings section About Nail (`@system.…`).
+    "system-action-whats-new",
+    "system-settings-about",
     ...INSTALL_KINDS.map(installKindMessageId),
     ...INSTALL_SCOPES.map(installScopeMessageId),
     ...UPDATE_DISABLED_REASONS.map(disabledReasonMessageId),

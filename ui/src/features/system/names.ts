@@ -13,11 +13,15 @@ export const DEFAULT_APPS_WIDGET = "default-apps";
 
 /** Dialog: "About Nail" (version, installation, updates). */
 export const ABOUT_DIALOG = "about-nail";
+/** Widget: "About Nail" as a settings section (R9; the dialog's content, so its name). */
+export const ABOUT_WIDGET = ABOUT_DIALOG;
 /** Dialog: the first-run screen. */
 export const FIRST_RUN_DIALOG = "first-run";
 
 /** Action: opens "About Nail". */
 export const ABOUT_ACTION = "system.about";
+/** Action: opens the running version's release notes ("What's new", R9). */
+export const WHATS_NEW_ACTION = "system.whats-new";
 /** Action: checks for updates now. */
 export const CHECK_UPDATES_ACTION = "system.check-updates";
 /** Action: opens the first-run screen again. */

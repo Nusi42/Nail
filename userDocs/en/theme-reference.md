@@ -124,7 +124,7 @@ Token categories:
 
 | Category | Used for | Default names |
 | --- | --- | --- |
-| `color` | Colours | surfaces `bg`, `bg-subtle`, `bg-raised`, `canvas` (the window behind the panes), `rail`; text `fg`, `fg-muted`, `fg-subtle` (tertiary); lines `border` (dividers), `border-strong` (input outlines); `accent`, `accent-fg`, `accent-soft` (pressed chips, primary icon buttons), `selection`, `selection-fg`, `unread`, `flagged`, `focus-ring`, `danger`, `warning`, `success`, `quote-1` … `quote-3`, `scrim`; `avatar-fg`, `avatar-1` … `avatar-8`, `file-pdf`, `file-image`, `file-document`, `file-spreadsheet`, `file-archive`, `file-calendar`, `file-other` (avatars and file-type badges) |
+| `color` | Colours | surfaces `bg`, `bg-subtle`, `bg-raised`, `canvas` (the window behind the panes), `rail`, `rail-hover` and `rail-pressed` (a rail button under the pointer and while pressed; by default a tint of `fg` on `rail`, and every built-in theme keeps `rail-hover` at least 1.15 : 1 against `rail`); text `fg`, `fg-muted`, `fg-subtle` (tertiary); lines `border` (dividers), `border-strong` (input outlines); `accent`, `accent-fg`, `accent-soft` (pressed chips, primary icon buttons), `selection`, `selection-fg`, `unread`, `flagged`, `focus-ring`, `danger`, `warning`, `success`, `quote-1` … `quote-3`, `scrim`; `avatar-fg`, `avatar-1` … `avatar-8`, `file-pdf`, `file-image`, `file-document`, `file-spreadsheet`, `file-archive`, `file-calendar`, `file-other` (avatars and file-type badges) |
 | `font` | Font families | `ui` (Segoe UI Variable), `display`, `reader`, `mono` |
 | `font-size` | Type scale | `label` 11.5, `small` 12.5, `body` 14 (Compact 13), `heading` 16, `title` 20 (Compact 18); the other steps are calculated from `body`, so changing it scales them all. `xs`, `sm`, `md`, `lg`, `xl` are kept as aliases of `label`, `small`, `body`, `heading`, `title` |
 | `font-weight` | Weights | `regular`, `medium`, `semibold`, `bold` |
@@ -137,6 +137,7 @@ Token categories:
 | `motion` | Durations and easings | `fast`, `normal`, `ease` |
 | `opacity` | Opacity levels | `disabled`, `muted` |
 | `z-index` | Stacking order | — |
+| `cursor` | The mouse pointer | `action`: the pointer over everything you can click — buttons, links, the rail, list actions (`pointer`, the hand, by default; `cursor "action" "default"` keeps the arrow everywhere). Disabled controls always show the arrow. Use it in your rules as `cursor "$cursor.action"` |
 
 You can add your own tokens in any category.
 
@@ -181,6 +182,8 @@ States: `hover`, `active`, `focus`, `focus-visible`, `focus-within`,
 | Area | Parts |
 | --- | --- |
 | Frame | `app`, `split`, `split.pane`, `split.divider`, `stack`, `tabs`, `tabs.tab-list`, `tabs.tab`, `tabs.panel`, `text`, `spacer` |
+| Navigation rail | `nav-rail` (condition `labels`), `nav-rail.logo`, `nav-rail.item` (condition `view` or `action`; state `active` and `aria-current` on the shown view, which also gets a 3 × 16 px `accent` pill on the rail's edge), `nav-rail.icon`, `nav-rail.label`, `nav-rail.badge` (condition `badge`), `nav-rail.spacer`, `nav-rail.separator`, `nav-rail.account` (the account button; state `expanded` while its menu is open) with the shared `avatar` (condition `kind`: `virtual` for "All accounts", else `account`; condition `color` = the account's palette slot), `nav-rail.account.icon`, `nav-rail.tooltip` (state `open`), `nav-rail.tooltip.text`, `nav-rail.tooltip.shortcut`. Hover and pressed use the tokens `rail-hover` and `rail-pressed`; High contrast adds a 1 px `fg` border on hover |
+| About Nail | `about-nail` (condition `host`: `desktop` / `server`; condition `window` = `dialog` in its window), `about-nail.page` (the settings section), `about-nail.header`, `about-nail.mark`, `about-nail.heading`, `about-nail.title`, `about-nail.version`, `about-nail.tagline`, `about-nail.facts`, `about-nail.fact` (condition `fact`; state `desktop-only` in the browser), `about-nail.fact.label`, `about-nail.fact.value` (condition `kind` = `code` for commits and folders), `about-nail.updates`, `about-nail.section.title`, `about-nail.links`, `about-nail.links.item`, `about-nail.link` (condition `link`: `release-notes`, `source`, `licence`, `third-party`), `about-nail.actions`, `about-nail.copy-status`, `about-nail.unavailable`; the window's footer is the shared `dialog.footer` |
 | Toolbar | `toolbar`, `toolbar.button`, `toolbar.button.icon`, `toolbar.button.label`, `toolbar.spacer`, `toolbar.separator` |
 | Status bar | `status-bar`, `status-bar.item` (condition `item`; states such as `error`, `offline`, `auth-error`, `scheduled`, `failed`), `status-bar.text`, `status-bar.button` |
 | Accounts | `account-switcher`, `account-switcher.item` (condition `status`), `account-switcher.item.name`, `account-switcher.item.status` (states `online`, `connecting`, `offline`, `auth-error`, `disabled`) |

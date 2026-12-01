@@ -58,7 +58,7 @@ system-release-notes-label = What’s new in { $version }
 ## About Nail
 
 system-about-tagline = E-mail, calendar and contacts.
-system-about-facts = Installation
+system-about-facts = About this copy of Nail
 system-about-version = Version
 system-about-installer = Installed by
 system-about-scope = Installed for
@@ -125,3 +125,32 @@ system-program-draft-label = Message from another program
 system-program-draft-unknown = Another program prepared this message. Check it, then press Send.
 
 ## R9 (ADR 0259): the About window and Settings → General → About
+
+system-action-whats-new = What’s new
+system-keywords-whats-new = release notes changes version news
+system-keywords-about = version build commit licence license copyright source third-party system
+# Settings → General → About (the section's name).
+system-settings-about = { system-action-about }
+# The app mark in the About window (decorative).
+system-about-mark = { shell-rail-logo }
+# The line under "Nail" ($version = e.g. 0.8.14; $channel = Release / Pre-release / Development build).
+system-about-version-line = Version { $version } ({ $channel })
+system-about-build = Build
+# $commit = the first 12 characters of the git commit; $date = its date and time.
+system-about-build-value = { $commit } · { $date }
+system-about-channel = Channel
+system-about-host = Running in
+system-about-os = Operating system
+system-about-install-folder = Install folder
+system-about-data-folder = Data folder
+system-about-licence = Licence
+# A fact only the desktop app knows (shown in the browser).
+system-about-desktop-only = Desktop app only
+system-about-unknown = Not known
+system-about-links = Links
+system-about-whats-new = { system-action-whats-new }
+system-about-source = Source code
+# $licence = the SPDX name, e.g. AGPL-3.0-or-later
+system-about-licence-link = Licence ({ $licence })
+system-about-third-party = Third-party licences
+system-about-copy = { connlog-details-copy }

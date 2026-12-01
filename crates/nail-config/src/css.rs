@@ -21,6 +21,8 @@ pub(crate) const TOKEN_CATEGORIES: &[&str] = &[
     "motion",
     "opacity",
     "z-index",
+    // R9: the pointer over controls (`cursor "action"`, the hand by default).
+    "cursor",
 ];
 
 /// Token categories whose unitless numbers are pixel lengths.

@@ -103,9 +103,9 @@ test("the folder tree marks the folder a search runs in", async ({ page }) => {
 test("the rail's avatar opens the account menu and shows the chosen account", async ({ page }) => {
   await openMail(page, server.url);
   await showView(page, "Calendar");
-  const avatar = rail(page).getByRole("button", { name: /^Account: / });
+  const avatar = rail(page).getByRole("button", { name: / — accounts and Nail$/ });
   await avatar.click();
-  const menu = page.getByRole("menu", { name: "Accounts" });
+  const menu = page.getByRole("menu", { name: "Accounts and Nail" });
   await expect(menu).toBeVisible();
   await expect(avatar).toHaveAttribute("aria-expanded", "true");
   await expect(menu.getByRole("menuitem", { name: /^Add account/ })).toBeVisible();
@@ -118,7 +118,9 @@ test("the rail's avatar opens the account menu and shows the chosen account", as
   // The accounts are choices; the one the avatar names is checked.
   const shown = menu.getByRole("menuitemradio", { checked: true });
   await expect(menu.getByRole("menuitemradio").first()).toBeFocused();
-  await expect(avatar).toHaveAccessibleName(`Account: ${(await shown.textContent()) ?? ""}`);
+  await expect(avatar).toHaveAccessibleName(
+    `${(await shown.textContent()) ?? ""} — accounts and Nail`,
+  );
   await page.keyboard.press("Escape");
   await expect(menu).toBeHidden();
   await expect(avatar).toBeFocused();

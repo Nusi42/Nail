@@ -1,6 +1,6 @@
 /**
  * Layout engine: turns a resolved layout window into a React tree.
- * Containers: `split` (resizable by pointer and keyboard), `stack`, `tabs`.
+ * Containers: `split` (resizable by pointer and keyboard; a fixed split, `resizable=#false`, has no divider), `stack`, `tabs`.
  * Leaves are looked up in the widget registry.
  *
  * M5d (ADR 0131): hidden nodes (`hidden=#true`) are skipped, and every node
@@ -279,7 +279,7 @@ function SplitView({ node, path }: { node: SplitNode; path: string }) {
   };
 
   const onPointerDown = (visibleIndex: number) => (event: PointerEvent<HTMLDivElement>) => {
-    if (!node.resizable || event.button !== 0) return;
+    if (event.button !== 0) return;
     event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
     drag.current = {
@@ -316,30 +316,28 @@ function SplitView({ node, path }: { node: SplitNode; path: string }) {
 
   const children: ReactNode[] = [];
   visible.forEach(({ child, index }, i) => {
-    if (i > 0) {
+    // A fixed split (`resizable=#false`) draws no divider at all (R9): the
+    // panes meet like any two widgets, each with its own border.
+    if (i > 0 && node.resizable) {
       children.push(
-        node.resizable ? (
-          // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- a focusable separator is the window splitter widget (WAI-ARIA): pointer drag and arrow keys.
-          <div
-            key={`divider-${String(index)}`}
-            data-part="split.divider"
-            role="separator"
-            // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a focusable separator is the window splitter widget (WAI-ARIA), moved with the arrow keys.
-            tabIndex={0}
-            aria-orientation={horizontal ? "vertical" : "horizontal"}
-            aria-valuenow={valueNow}
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-label={t("layout-divider")}
-            onPointerDown={onPointerDown(i - 1)}
-            onPointerMove={onPointerMove}
-            onPointerUp={onPointerUp}
-            onPointerCancel={onPointerUp}
-            onKeyDown={onKeyDown(i - 1)}
-          />
-        ) : (
-          <div key={`divider-${String(index)}`} data-part="split.divider" aria-hidden="true" />
-        ),
+        // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- a focusable separator is the window splitter widget (WAI-ARIA): pointer drag and arrow keys.
+        <div
+          key={`divider-${String(index)}`}
+          data-part="split.divider"
+          role="separator"
+          // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a focusable separator is the window splitter widget (WAI-ARIA), moved with the arrow keys.
+          tabIndex={0}
+          aria-orientation={horizontal ? "vertical" : "horizontal"}
+          aria-valuenow={valueNow}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-label={t("layout-divider")}
+          onPointerDown={onPointerDown(i - 1)}
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerUp}
+          onPointerCancel={onPointerUp}
+          onKeyDown={onKeyDown(i - 1)}
+        />,
       );
     }
     children.push(

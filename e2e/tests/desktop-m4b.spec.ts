@@ -62,7 +62,10 @@ test("the first run, About Nail and the desktop settings", async () => {
   await expect(about).toBeVisible();
   await expect(about).toContainText("Development build");
   await expect(about).toContainText("Development builds do not update themselves.");
-  await about.getByRole("button", { name: "Close" }).click();
+  // R9: the build, its channel and Copy details; the footer's Close (× is "Close" too).
+  await expect(about.locator('[data-fact="build"]')).toBeVisible();
+  await expect(about.getByRole("button", { name: "Copy details" })).toBeVisible();
+  await about.locator('[data-part="dialog.footer"]').getByRole("button", { name: "Close" }).click();
 
   // Settings: tray and startup (the demo's registry is in memory).
   const settings = await openSettingsTab(page, "Tray and startup");

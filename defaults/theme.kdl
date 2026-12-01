@@ -23,6 +23,13 @@ theme "default" mode="system" {
         color "bg-raised"     "#e9ebef" dark="#2c313a" high-contrast="#141414" print="#ffffff"
         color "canvas"        "#eff1f5" dark="#15181d" high-contrast="#000000" print="#ffffff"
         color "rail"          "#e9ecf1" dark="#17191e" high-contrast="#000000" print="#ffffff"
+        // The navigation rail's buttons under the pointer and while pressed
+        // (R9): a tint of the text colour on the rail, so every theme gets
+        // them from its own `fg` and `rail` (hover at least 1.15:1 against
+        // the rail, checked in theme_contrast.rs). High contrast adds a
+        // 1 px `fg` border on hover.
+        color "rail-hover"    "color-mix(in srgb, $color.fg 9%, $color.rail)" high-contrast="#262626" print="#ffffff"
+        color "rail-pressed"  "color-mix(in srgb, $color.fg 5%, $color.rail)" high-contrast="#141414" print="#ffffff"
         // Text: primary, secondary (previews, labels) and tertiary (dates,
         // hints, section labels). All three are readable text (AA).
         color "fg"            "#1d2129" dark="#e3e6eb" high-contrast="#ffffff" print="#000000"
@@ -157,6 +164,11 @@ theme "default" mode="system" {
 
         opacity "disabled" 0.45
         opacity "muted"    0.7
+
+        // The pointer over everything you can click (R9): the hand by
+        // default; `cursor "action" "default"` in your theme.kdl keeps the
+        // arrow everywhere. Disabled controls always show the arrow.
+        cursor "action" "pointer"
     }
 
     // ---- Application frame and containers ----
@@ -672,7 +684,7 @@ theme "default" mode="system" {
         display "flex"
         gap "$space.sm"
         padding "$space.xs" "$space.sm"
-        cursor "pointer"
+        cursor "$cursor.action"
     }
     part "composer.suggestion:active" {
         color "$color.selection-fg"
@@ -979,7 +991,7 @@ theme "default" mode="system" {
         border-radius "$radius.sm"
         color "$color.fg-muted"
         background-color "$color.bg-subtle"
-        cursor "pointer"
+        cursor "$cursor.action"
     }
     part "picker.browse:hover" { color "$color.fg"; background-color "$color.bg-raised"; }
     part "picker.browse.icon" { width "$size.icon"; height "$size.icon"; }
@@ -1016,7 +1028,7 @@ theme "default" mode="system" {
         min-height "$size.control"
         padding "$space.xxs" "$space.sm"
         color "$color.fg"
-        cursor "pointer"
+        cursor "$cursor.action"
         white-space "nowrap"
     }
     part "picker.option:hover" { background-color "$color.bg-subtle"; }
@@ -1065,7 +1077,7 @@ theme "default" mode="system" {
         color "inherit"
         text-align "start"
         background-color "transparent"
-        cursor "pointer"
+        cursor "$cursor.action"
     }
     part "picker.option.button:focus-visible" { outline "2px solid $color.focus-ring"; outline-offset -2; }
     part "picker.option.toggle" {
@@ -1133,7 +1145,7 @@ theme "default" mode="system" {
         border-radius "$radius.sm"
         color "$color.fg-muted"
         background-color "transparent"
-        cursor "pointer"
+        cursor "$cursor.action"
     }
     part "picker.chip.remove:hover" { color "$color.fg"; background-color "$color.bg-raised"; }
     part "picker.chip.remove:focus-visible" { outline "2px solid $color.focus-ring"; outline-offset -2; }
@@ -1250,7 +1262,7 @@ theme "default" mode="system" {
         padding "$space.xxs"
         border-radius "$radius.sm"
         color "$color.accent"
-        cursor "pointer"
+        cursor "$cursor.action"
     }
     part "rules.list.enabled:hover" { background-color "$color.bg-raised"; }
     // The editor: header, body (form or text), lower panel, footer.
@@ -1555,7 +1567,7 @@ theme "default" mode="system" {
         font-weight "$font-weight.medium"
         color "$color.accent"
         background-color "transparent"
-        cursor "pointer"
+        cursor "$cursor.action"
     }
     part "rules.test.subject:focus-visible" { outline "2px solid $color.focus-ring"; }
     part "rules.test.from" {
@@ -2218,7 +2230,7 @@ theme "default" mode="system" {
         font-size "$font-size.sm"
         color "inherit"
         background-color "$color.bg-subtle"
-        cursor "pointer"
+        cursor "$cursor.action"
     }
     part "auth-badge" {
         display "inline-flex"
@@ -2230,7 +2242,7 @@ theme "default" mode="system" {
         font-size "$font-size.sm"
         color "inherit"
         background-color "$color.bg-subtle"
-        cursor "pointer"
+        cursor "$cursor.action"
     }
     part "security-badge[tone=\"good\"]" { color "$color.success"; }
     part "security-badge[tone=\"warning\"]" { color "$color.warning"; }
@@ -3358,7 +3370,7 @@ theme "default" mode="system" {
     part "pim.datetime.popup.nav" { display "flex"; justify-content "space-between"; }
     part "pim.datetime.popup.icon" { display "none"; }
     part "pim.datetime.month" { border-collapse "collapse"; font-size "$font-size.sm"; }
-    part "pim.datetime.month.day" { padding "$space.xs"; text-align "center"; cursor "pointer"; border-radius "$radius.sm"; }
+    part "pim.datetime.month.day" { padding "$space.xs"; text-align "center"; cursor "$cursor.action"; border-radius "$radius.sm"; }
     part "pim.datetime.month.day:outside" { color "$color.fg-muted"; }
     part "pim.datetime.month.day:selected" { color "$color.accent-fg"; background-color "$color.accent"; }
     part "pim.datetime.month.day:focus-visible" { outline "2px solid $color.focus-ring"; }
@@ -3470,7 +3482,7 @@ theme "default" mode="system" {
     part "invitation.reply" { margin 0; }
     part "invitation.counter" { display "flex"; flex-direction "column"; gap "$space.xs"; padding "$space.sm"; border "1px solid $color.accent"; border-radius "$radius.md"; }
     part "invitation.counter.intro" { margin 0; font-weight "$font-weight.medium"; }
-    part "invitation.attendees.summary" { cursor "pointer"; font-size "$font-size.sm"; }
+    part "invitation.attendees.summary" { cursor "$cursor.action"; font-size "$font-size.sm"; }
     part "invitation.attendee-list" { display "flex"; flex-direction "column"; gap "$space.xxs"; padding-top "$space.xs"; }
     part "invitation.attendee" { display "flex"; flex-wrap "wrap"; gap "$space.sm"; font-size "$font-size.sm"; }
     part "invitation.attendee.role" { color "$color.fg-muted"; }
@@ -3543,25 +3555,25 @@ theme "default" mode="system" {
     part "label-list.header" { display "flex"; align-items "center"; justify-content "space-between"; gap "$space.xs"; }
     part "label-list.title" { margin 0; font-size "$font-size.sm"; font-weight "$font-weight.bold"; color "$color.fg-muted"; }
     part "label-list.icon" { width "$size.icon"; height "$size.icon"; flex-shrink 0; }
-    part "label-list.new" { border 0; padding "$space.xxs" "$space.xs"; color "$color.accent"; background-color "transparent"; cursor "pointer"; }
+    part "label-list.new" { border 0; padding "$space.xxs" "$space.xs"; color "$color.accent"; background-color "transparent"; cursor "$cursor.action"; }
     part "label-list.items" { display "flex"; flex-direction "column"; }
     part "label-list.items[depth=\"1\"]" { padding-left "$space.lg"; }
     part "label-list.items[depth=\"2\"]" { padding-left "$space.lg"; }
     part "label-list.items[depth=\"3\"]" { padding-left "$space.lg"; }
     part "label-list.row" { display "flex"; align-items "center"; gap "$space.xs"; border-radius "$radius.sm"; }
     part "label-list.item:selected" { background-color "$color.selection"; color "$color.selection-fg"; }
-    part "label-list.view" { display "flex"; flex "1"; align-items "center"; gap "$space.xs"; min-width 0; border 0; padding "$space.xxs" "$space.xs"; text-align "left"; color "inherit"; background-color "transparent"; cursor "pointer"; }
+    part "label-list.view" { display "flex"; flex "1"; align-items "center"; gap "$space.xs"; min-width 0; border 0; padding "$space.xxs" "$space.xs"; text-align "left"; color "inherit"; background-color "transparent"; cursor "$cursor.action"; }
     part "label-list.view:focus-visible" { outline "2px solid $color.focus-ring"; outline-offset -2; }
     part "label-list.name" { flex "1"; overflow "hidden"; text-overflow "ellipsis"; white-space "nowrap"; }
     part "label-list.unread" { font-size "$font-size.xs"; font-weight "$font-weight.bold"; color "$color.unread"; }
     part "label-list.pending" { font-size "$font-size.xs"; color "$color.warning"; }
-    part "label-list.edit" { border 0; padding "$space.xxs"; color "$color.fg-muted"; background-color "transparent"; cursor "pointer"; }
-    part "label-list.delete" { border 0; padding "$space.xxs"; color "$color.fg-muted"; background-color "transparent"; cursor "pointer"; }
+    part "label-list.edit" { border 0; padding "$space.xxs"; color "$color.fg-muted"; background-color "transparent"; cursor "$cursor.action"; }
+    part "label-list.delete" { border 0; padding "$space.xxs"; color "$color.fg-muted"; background-color "transparent"; cursor "$cursor.action"; }
     part "label-list.empty" { margin 0; font-size "$font-size.sm"; color "$color.fg-muted"; }
     part "label-list.error" { margin 0; font-size "$font-size.sm"; color "$color.danger"; }
     part "category-tabs" { padding 0 "$space.sm"; border-bottom "$border.thin"; }
     part "category-tabs.list" { gap "$space.xxs"; }
-    part "category-tabs.tab" { display "flex"; align-items "center"; gap "$space.xs"; border 0; border-bottom "2px solid transparent"; padding "$space.xs" "$space.sm"; color "$color.fg-muted"; background-color "transparent"; cursor "pointer"; }
+    part "category-tabs.tab" { display "flex"; align-items "center"; gap "$space.xs"; border 0; border-bottom "2px solid transparent"; padding "$space.xs" "$space.sm"; color "$color.fg-muted"; background-color "transparent"; cursor "$cursor.action"; }
     part "category-tabs.tab:selected" { color "$color.fg"; border-bottom "2px solid $color.accent"; font-weight "$font-weight.medium"; }
     part "category-tabs.tab:focus-visible" { outline "2px solid $color.focus-ring"; outline-offset -2; }
     part "category-tabs.unread" { font-size "$font-size.xs"; color "$color.unread"; }
@@ -3571,7 +3583,7 @@ theme "default" mode="system" {
     part "gmail.chip.swatch" { width 8; height 8; border-radius "50%"; }
     part "gmail.category" { padding 0 "$space.xs"; border-radius "$radius.sm"; font-size "$font-size.xs"; color "$color.fg-muted"; background-color "$color.bg-raised"; }
     part "gmail.colors" { display "grid"; grid-template-columns "repeat(auto-fill, minmax(120px, 1fr))"; gap "$space.xs"; border 0; padding 0; }
-    part "gmail.color" { display "flex"; align-items "center"; gap "$space.xs"; padding "$space.xxs"; border "1px solid transparent"; border-radius "$radius.sm"; cursor "pointer"; }
+    part "gmail.color" { display "flex"; align-items "center"; gap "$space.xs"; padding "$space.xxs"; border "1px solid transparent"; border-radius "$radius.sm"; cursor "$cursor.action"; }
     part "gmail.color:selected" { border "1px solid $color.accent"; }
     part "gmail.color.sample" { display "inline-block"; padding 0 "$space.xs"; border-radius "$radius.sm"; }
     part "gmail.color.name" { font-size "$font-size.sm"; }
@@ -3584,7 +3596,7 @@ theme "default" mode="system" {
     // ---- Exchange (M3c WP94) ----
     part "focused-tabs" { display "flex"; align-items "center"; justify-content "space-between"; gap "$space.sm"; padding 0 "$space.sm"; border-bottom "$border.thin"; }
     part "focused-tabs.list" { gap "$space.xxs"; }
-    part "focused-tabs.tab" { display "flex"; align-items "center"; gap "$space.xs"; border 0; border-bottom "2px solid transparent"; padding "$space.xs" "$space.sm"; color "$color.fg-muted"; background-color "transparent"; cursor "pointer"; }
+    part "focused-tabs.tab" { display "flex"; align-items "center"; gap "$space.xs"; border 0; border-bottom "2px solid transparent"; padding "$space.xs" "$space.sm"; color "$color.fg-muted"; background-color "transparent"; cursor "$cursor.action"; }
     part "focused-tabs.tab:selected" { color "$color.fg"; border-bottom "2px solid $color.accent"; font-weight "$font-weight.medium"; }
     part "focused-tabs.tab:focus-visible" { outline "2px solid $color.focus-ring"; outline-offset -2; }
     part "focused-tabs.switch" { display "flex"; align-items "center"; gap "$space.xs"; font-size "$font-size.sm"; color "$color.fg-muted"; }
@@ -3597,7 +3609,7 @@ theme "default" mode="system" {
     part "exchange-mailboxes.title" { margin 0; font-size "$font-size.sm"; font-weight "$font-weight.bold"; color "$color.fg-muted"; }
     part "exchange-mailboxes.items" { display "flex"; flex-direction "column"; gap "$space.xxs"; }
     part "exchange-mailboxes.item" { display "flex"; flex-wrap "wrap"; align-items "center"; gap "$space.xs"; padding "$space.xxs" "$space.xs"; border-radius "$radius.sm"; }
-    part "exchange-mailboxes.open" { display "flex"; flex "1"; align-items "center"; gap "$space.xs"; min-width 0; border 0; padding "$space.xxs" "$space.xs"; text-align "left"; color "inherit"; background-color "transparent"; cursor "pointer"; }
+    part "exchange-mailboxes.open" { display "flex"; flex "1"; align-items "center"; gap "$space.xs"; min-width 0; border 0; padding "$space.xxs" "$space.xs"; text-align "left"; color "inherit"; background-color "transparent"; cursor "$cursor.action"; }
     part "exchange-mailboxes.name" { flex "1"; overflow "hidden"; text-overflow "ellipsis"; white-space "nowrap"; }
     part "exchange-mailboxes.address" { font-size "$font-size.xs"; color "$color.fg-muted"; }
     part "exchange-mailboxes.kind" { font-size "$font-size.xs"; color "$color.fg-muted"; }
@@ -3605,9 +3617,9 @@ theme "default" mode="system" {
     part "exchange-mailboxes.state" { font-size "$font-size.xs"; color "$color.fg-muted"; }
     part "exchange-mailboxes.icon" { width "$size.icon"; height "$size.icon"; flex-shrink 0; }
     part "exchange-mailboxes.action.text" { font-size "$font-size.xs"; }
-    part "exchange-mailboxes.new" { border 0; padding "$space.xxs" "$space.xs"; color "$color.accent"; background-color "transparent"; cursor "pointer"; }
-    part "exchange-mailboxes.edit" { border 0; padding "$space.xxs"; color "$color.fg-muted"; background-color "transparent"; cursor "pointer"; }
-    part "exchange-mailboxes.remove" { border 0; padding "$space.xxs"; color "$color.fg-muted"; background-color "transparent"; cursor "pointer"; }
+    part "exchange-mailboxes.new" { border 0; padding "$space.xxs" "$space.xs"; color "$color.accent"; background-color "transparent"; cursor "$cursor.action"; }
+    part "exchange-mailboxes.edit" { border 0; padding "$space.xxs"; color "$color.fg-muted"; background-color "transparent"; cursor "$cursor.action"; }
+    part "exchange-mailboxes.remove" { border 0; padding "$space.xxs"; color "$color.fg-muted"; background-color "transparent"; cursor "$cursor.action"; }
     part "exchange-mailboxes.empty" { margin 0; font-size "$font-size.sm"; color "$color.fg-muted"; }
     part "exchange-mailboxes.error" { margin 0; font-size "$font-size.sm"; color "$color.danger"; }
     part "exchange-categories" { display "flex"; flex-direction "column"; gap "$space.xs"; padding "$space.xs" "$space.sm"; }
@@ -3616,16 +3628,16 @@ theme "default" mode="system" {
     part "exchange-categories.items" { display "flex"; flex-direction "column"; }
     part "exchange-categories.item" { display "flex"; align-items "center"; gap "$space.xs"; border-radius "$radius.sm"; }
     part "exchange-categories.item:selected" { background-color "$color.selection"; color "$color.selection-fg"; }
-    part "exchange-categories.view" { display "flex"; flex "1"; align-items "center"; gap "$space.xs"; min-width 0; border 0; padding "$space.xxs" "$space.xs"; text-align "left"; color "inherit"; background-color "transparent"; cursor "pointer"; }
+    part "exchange-categories.view" { display "flex"; flex "1"; align-items "center"; gap "$space.xs"; min-width 0; border 0; padding "$space.xxs" "$space.xs"; text-align "left"; color "inherit"; background-color "transparent"; cursor "$cursor.action"; }
     part "exchange-categories.view:focus-visible" { outline "2px solid $color.focus-ring"; outline-offset -2; }
     part "exchange-categories.name" { flex "1"; overflow "hidden"; text-overflow "ellipsis"; white-space "nowrap"; }
     part "exchange-categories.unread" { font-size "$font-size.xs"; font-weight "$font-weight.bold"; color "$color.unread"; }
     part "exchange-categories.pending" { font-size "$font-size.xs"; color "$color.warning"; }
     part "exchange-categories.icon" { width "$size.icon"; height "$size.icon"; flex-shrink 0; }
     part "exchange-categories.action.text" { font-size "$font-size.xs"; }
-    part "exchange-categories.new" { border 0; padding "$space.xxs" "$space.xs"; color "$color.accent"; background-color "transparent"; cursor "pointer"; }
-    part "exchange-categories.edit" { border 0; padding "$space.xxs"; color "$color.fg-muted"; background-color "transparent"; cursor "pointer"; }
-    part "exchange-categories.delete" { border 0; padding "$space.xxs"; color "$color.fg-muted"; background-color "transparent"; cursor "pointer"; }
+    part "exchange-categories.new" { border 0; padding "$space.xxs" "$space.xs"; color "$color.accent"; background-color "transparent"; cursor "$cursor.action"; }
+    part "exchange-categories.edit" { border 0; padding "$space.xxs"; color "$color.fg-muted"; background-color "transparent"; cursor "$cursor.action"; }
+    part "exchange-categories.delete" { border 0; padding "$space.xxs"; color "$color.fg-muted"; background-color "transparent"; cursor "$cursor.action"; }
     part "exchange-categories.empty" { margin 0; font-size "$font-size.sm"; color "$color.fg-muted"; }
     part "exchange-categories.error" { margin 0; font-size "$font-size.sm"; color "$color.danger"; }
     part "exchange-rules" { display "flex"; flex-direction "column"; gap "$space.sm"; padding "$space.sm"; }
@@ -3651,7 +3663,7 @@ theme "default" mode="system" {
     part "exchange.chip.name" { white-space "nowrap"; }
     part "exchange.swatch" { width 10; height 10; border-radius "$radius.sm"; border "$border.thin"; }
     part "exchange.colors" { gap "$space.xs"; border 0; padding 0; }
-    part "exchange.color" { display "flex"; align-items "center"; gap "$space.xs"; padding "$space.xxs"; border "1px solid transparent"; border-radius "$radius.sm"; cursor "pointer"; }
+    part "exchange.color" { display "flex"; align-items "center"; gap "$space.xs"; padding "$space.xxs"; border "1px solid transparent"; border-radius "$radius.sm"; cursor "$cursor.action"; }
     part "exchange.color:selected" { border "1px solid $color.accent"; }
     part "exchange.color.name" { font-size "$font-size.sm"; }
     part "exchange.mailbox-badge" { padding 0 "$space.xs"; border-radius "$radius.sm"; font-size "$font-size.xs"; color "$color.fg-muted"; background-color "$color.bg-raised"; }
@@ -3659,7 +3671,7 @@ theme "default" mode="system" {
     part "exchange.rule-badge[placement=\"client\"]" { color "$color.warning"; }
     part "exchange.rule-badge.reasons" { display "flex"; flex-direction "column"; gap "$space.xxs"; padding "$space.xs"; border "$border.thin"; border-radius "$radius.sm"; font-size "$font-size.xs"; color "$color.fg"; background-color "$color.bg-raised"; box-shadow "$shadow.overlay"; }
     part "exchange.task-list-badge" { padding 0 "$space.xs"; border-radius "$radius.sm"; font-size "$font-size.xs"; color "$color.fg-muted"; background-color "$color.bg-raised"; }
-    part "exchange.focus-move" { border "$border.thin"; border-radius "$radius.sm"; padding "$space.xxs" "$space.sm"; color "$color.fg"; background-color "transparent"; cursor "pointer"; }
+    part "exchange.focus-move" { border "$border.thin"; border-radius "$radius.sm"; padding "$space.xxs" "$space.sm"; color "$color.fg"; background-color "transparent"; cursor "$cursor.action"; }
     part "exchange.rooms" { display "flex"; flex-direction "column"; gap "$space.xs"; }
     part "exchange.rooms.panel" { display "flex"; flex-direction "column"; gap "$space.sm"; padding "$space.sm"; border "$border.thin"; border-radius "$radius.md"; }
     part "exchange.rooms.filters" { display "flex"; flex-wrap "wrap"; align-items "flex-end"; gap "$space.sm"; }
@@ -3816,7 +3828,7 @@ theme "default" mode="system" {
         box-shadow "$shadow.overlay"
     }
     part "plugin-extension-menu.title" { padding "$space.xxs" "$space.sm"; font-size "$font-size.xs"; color "$color.fg-muted"; }
-    part "plugin-extension-menu.item" { display "flex"; flex-direction "column"; width "100%"; padding "$space.xs" "$space.sm"; border 0; border-radius "$radius.sm"; text-align "left"; background-color "transparent"; color "inherit"; cursor "pointer"; }
+    part "plugin-extension-menu.item" { display "flex"; flex-direction "column"; width "100%"; padding "$space.xs" "$space.sm"; border 0; border-radius "$radius.sm"; text-align "left"; background-color "transparent"; color "inherit"; cursor "$cursor.action"; }
     part "plugin-extension-menu.item:focus" { background-color "$color.selection"; color "$color.selection-fg"; }
     part "plugin-extension-menu.plugin" { font-size "$font-size.xs"; color "$color.fg-muted"; }
     part "plugin-actions.error" { color "$color.danger"; font-size "$font-size.sm"; }
@@ -3890,11 +3902,13 @@ theme "default" mode="system" {
     part "release-notes.text" { margin 0; }
     part "release-notes.list" { margin 0; padding-left "$space.lg"; }
 
+    // About Nail (R9): the app mark and version, the facts as two columns,
+    // the updater, the links; the settings page's About section is the same.
     part "about-nail" { display "flex"; flex-direction "column"; gap "$space.md"; padding "$space.md"; overflow-y "auto"; }
     part "about-nail.title" { margin 0; font-size "$font-size.xl"; }
-    part "about-nail.tagline" { margin 0; color "$color.fg-muted"; }
-    part "about-nail.facts" { display "flex"; flex-direction "column"; gap "$space.xxs"; }
-    part "about-nail.fact" { gap "$space.sm"; }
+    part "about-nail.tagline" { margin 0; font-size "$font-size.sm"; color "$color.fg-muted"; }
+    part "about-nail.facts" { display "grid"; grid-template-columns "max-content minmax(0, 1fr)"; column-gap "$space.md"; row-gap "$space.xxs"; font-size "$font-size.sm"; }
+    part "about-nail.fact" { display "contents"; }
     part "about-nail.fact.label" { color "$color.fg-muted"; }
     part "about-nail.fact.value" { font-weight "$font-weight.medium"; }
     part "about-nail.section.title" { margin 0; font-size "$font-size.md"; }
@@ -3961,7 +3975,7 @@ theme "default" mode="system" {
         gap "$space.sm"
         padding "$space.xs" "$space.sm"
         border-radius "$radius.sm"
-        cursor "pointer"
+        cursor "$cursor.action"
     }
     part "palette.item:hover" { background-color "$color.bg-subtle"; }
     part "palette.item[state=\"active\"]" { background-color "$color.selection"; color "$color.selection-fg"; }
@@ -4112,7 +4126,7 @@ theme "default" mode="system" {
     part "diagnostics.preview.summary" { font-weight "$font-weight.medium"; }
     part "diagnostics.entries" { display "flex"; flex-direction "column"; gap "$space.xs"; margin 0; padding 0; }
     part "diagnostics.entry" { padding "$space.xs" "$space.sm"; border "$border.thin"; border-radius "$radius.sm"; }
-    part "diagnostics.entry.summary" { cursor "pointer"; }
+    part "diagnostics.entry.summary" { cursor "$cursor.action"; }
     part "diagnostics.entry.name" { font-family "$font.mono"; }
     part "diagnostics.entry.item" { font-size "$font-size.xs"; color "$color.fg-muted"; }
     part "diagnostics.entry.size" { font-size "$font-size.xs"; color "$color.fg-muted"; }
@@ -4190,6 +4204,35 @@ theme "default" mode="system" {
 
     // ---- R9 (ADR 0259): About Nail, the rail's states, the action cursor ----
     // New parts of the About window, the rail and the account menu go here;
-    // the rail's existing parts are changed where they are.
+    // the rail's existing parts are changed where they are. The rail's
+    // states (hover, pressed, the selected view's pill, High contrast) and
+    // its tooltip are in the shell skin (ui/src/features/shell/skin.ts) on
+    // the tokens `rail-hover`, `rail-pressed` and `cursor.action`.
+    part "about-nail.header" { display "flex"; align-items "center"; gap "$space.md"; }
+    part "about-nail.mark" {
+        display "flex"
+        align-items "center"
+        justify-content "center"
+        flex-shrink 0
+        width 48
+        height 48
+        border-radius "$radius.lg"
+        font-family "$font.display"
+        font-size "$font-size.xl"
+        font-weight "$font-weight.semibold"
+        color "$color.accent-fg"
+        background-color "$color.accent"
+        user-select "none"
+    }
+    part "about-nail.heading" { display "flex"; flex-direction "column"; gap "$space.xxs"; min-width 0; }
+    part "about-nail.version" { margin 0; font-weight "$font-weight.medium"; }
+    part "about-nail.fact.value[kind=\"code\"]" { font-family "$font.mono"; overflow-wrap "anywhere"; }
+    // A fact only the desktop app knows (web mode).
+    part "about-nail.fact:desktop-only .value" { font-weight "$font-weight.regular"; font-style "italic"; color "$color.fg-muted"; }
+    part "about-nail.links" { display "flex"; flex-wrap "wrap"; gap "$space.xs" "$space.md"; font-size "$font-size.sm"; }
+    part "about-nail.link" { color "$color.accent"; text-decoration "underline"; cursor "$cursor.action"; }
+    part "about-nail.link:focus-visible" { outline "2px solid $color.focus-ring"; outline-offset 2; border-radius "$radius.sm"; }
+    part "about-nail.actions" { display "flex"; flex-wrap "wrap"; gap "$space.sm"; }
+    part "about-nail.copy-status" { margin 0; font-size "$font-size.sm"; color "$color.success"; }
     // ---- end of R9 About and rail ----
 }

@@ -163,7 +163,7 @@ split "horizontal" sizes="240px 1fr 1.4fr" \
 | `sizes` | Starting size of each pane: `px`, `%`, `fr` (share of the free space), or `auto` (as wide as its content, like the navigation rail). One value per pane. |
 | `min-sizes`, `max-sizes` | Limits per pane; `none` for no limit. |
 | `collapsible` | `true` or `false` per pane. |
-| `resizable` | `#false` to lock the dividers. |
+| `resizable` | `#false` for fixed sizes: the panes cannot be resized and no divider is drawn between them (each pane keeps its own border, like the navigation rail's). |
 
 ### `stack`
 
@@ -252,7 +252,7 @@ and their options are described in
 [Calendar, contacts and tasks](calendar-contacts-tasks.md#layout-options); the invitation,
 free/busy, Gmail label and category widgets in
 [Invitations, scheduling and Gmail labels](invitations-and-gmail-labels.md#layout-options); the desktop app's
-`update-settings`, `desktop-settings` and `default-apps` (and the `system.*`
+`update-settings`, `desktop-settings`, `default-apps` and `about-nail` (and the `system.*`
 actions) in [The desktop app on Windows](desktop-app.md#layout-options). Plug-in panels are written `plugin-panel "<plugin-id>.<panel>"`;
 the older form `plugin.<plugin-id>.<panel>` is refused with a hint to it.
 
@@ -473,7 +473,8 @@ left out. Parts with a context menu:
 | `folder-tree.account` | An account's heading in the folder pane | global |
 | `composer` | The composer outside its text fields | `composer` |
 | `calendar-list.calendar` | A calendar in the calendar list (its "…" button) | `calendar` |
-| `nav-rail` | The navigation rail (the default menu is the View menu: Customize layout, Edit theme, the command palette) | global |
+| `nav-rail` | The navigation rail (the default menu is the View menu: Customize layout, Edit theme, the command palette, About Nail) | global |
+| `nav-rail.account` | The account button at the bottom of the rail, on a click as well as a right-click: the accounts to show come first (Nail lists them itself), then this menu (by default Accounts…, Add account, What's new, Check for updates — only in the desktop app — and About Nail) | global |
 | `folder-tree` | The folder pane around its folders and accounts (by default Check for new mail, New message, Add account) | global |
 | `text` | A text field or editor, selected text, or text you can select — mail, the reader's subject, contact details, keys, error details (by default `edit.cut`, `edit.copy`, `edit.paste`, `edit.select-all`; the menu shows Ctrl+X / C / V / A) | global |
 
@@ -560,8 +561,14 @@ rail {
   the selected message, scroll positions and the calendar's dates.
 - Each view has its own keyboard context: `calendar`, `contacts`, `tasks`,
   else the global keys (with the mail view's `list` / `reader` contexts
-  inside it). The keys of a hidden view never fire. On the rail, Up / Down /
-  Home / End move between its buttons.
+  inside it). The keys of a hidden view never fire. The rail is one Tab
+  stop (the shown view's button); Up / Down / Home / End move between its
+  buttons. Each button shows a tooltip with its name and key when you point
+  at it or move the focus to it (Escape hides it).
+- The account button at the bottom of the rail shows the account the mail
+  view shows (a group icon for "All accounts", else the account's initials
+  in its colour from the folder pane) and opens the menu
+  `context:nav-rail.account` (see [Menus](#menus)).
 - A `views`, `rail` or `settings-page` section in your file replaces the
   default's as a whole; files without them keep the defaults.
 

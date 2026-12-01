@@ -27,11 +27,21 @@ it the same way. To see it again, use the *Welcome screen* command.
 
 ## Updates and About Nail
 
-*About Nail* (press **F1**) shows the version, how Nail was installed (with
-`Nail-setup.exe`, by your organization, as a portable copy or as a
-development build), for whom (just you or all users of the PC), the
-architecture, the folder and the WebView2 version.
-Below that is the update status.
+*About Nail* shows the version and the build it was made from (the
+commit and its date), the channel (a release, a pre-release or a
+development build), how Nail was installed (with `Nail-setup.exe`, by your
+organization, as a portable copy or as a development build), for whom
+(just you or all users of the PC), the architecture, the operating system,
+the WebView2 version, the install and data folders, and the licence.
+Below that is the update status, then links to what's new in this version,
+the source code, the licence and the third-party licences (the software
+bill of materials published with each release). **Copy details** puts all
+of it on the clipboard as plain text, for a bug report.
+
+Open it with **F1**, from the account button at the bottom of the rail
+(*About Nail*), from the rail's right-click menu, from the command palette,
+or in **Settings → General → About Nail**. In the browser (web mode) it
+shows what the server knows and marks the facts only the desktop app has.
 
 In **Settings → Desktop app** you choose:
 
@@ -176,7 +186,9 @@ option:
 | `update-settings` | `show-installation` | `#true` | The version and installer line above the update status |
 | `desktop-settings` | `show-dev-endpoint` | `#true` | The "nail plugin dev" switch |
 | `default-apps` | `show-mapi` | `#true` | The "Send to → Mail recipient" row |
+| `about-nail` | — | | What **About Nail** shows (Settings → General → About Nail) |
 
 For example `default-apps show-mapi=#false`. The actions `system.about`,
-`system.check-updates`, `system.first-run` and `system.default-apps` can be
-bound to keys or put on toolbars; `system.about` is on **F1**.
+`system.whats-new`, `system.check-updates`, `system.first-run` and
+`system.default-apps` can be bound to keys or put on toolbars;
+`system.about` is on **F1**.

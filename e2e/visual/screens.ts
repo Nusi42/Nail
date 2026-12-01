@@ -7,8 +7,9 @@
  * attachment messages, a dialog and a modal confirmation (M5c), and the M5d
  * editors (customize layout, the toolbar customizer, Settings → Appearance,
  * the theme editor), the P2 conversation (its row and the card feed,
- * collapsed and expanded) and the connection log with an error's details
- * (ADR 0190). Each starts from a freshly
+ * collapsed and expanded), the connection log with an error's details
+ * (ADR 0190), and the rail's selected and focused buttons with the tooltip, the
+ * account menu and About Nail (R9). Each starts from a freshly
  * loaded main window (so one screen never leaks state into the next) and
  * ends with the screen open and its content present; `support.ts` then
  * settles and captures it.
@@ -598,6 +599,51 @@ export const SCREENS: readonly Screen[] = [
           `[data-field="${field}"] [data-part="error-details.value"]`,
         ),
       ),
+  },
+  // R9: the rail's states and tooltip, the account menu, About Nail.
+  {
+    id: "rail-tooltip",
+    title: "The rail: Calendar selected (pill), Contacts focused with its tooltip",
+    async open(page) {
+      await showView(page, "Calendar");
+      // The keyboard, not the pointer: the harness parks the pointer before the capture.
+      await page.keyboard.press("ArrowDown");
+      await expect(rail(page).getByRole("button", { name: /^Contacts(,|$)/ })).toBeFocused();
+      await expect(rail(page).locator('[data-part="nav-rail.tooltip"]')).toBeVisible();
+    },
+  },
+  {
+    id: "account-menu",
+    title:
+      "The account button's menu: the accounts, then Accounts…, Add account, What's new, About Nail",
+    async open(page) {
+      await rail(page)
+        .getByRole("button", { name: / — accounts and Nail$/ })
+        .click();
+      await expect(page.getByRole("menu", { name: "Accounts and Nail" })).toBeVisible();
+    },
+  },
+  {
+    id: "about",
+    title: "About Nail in web mode (the desktop-only facts marked), Copy details and Close",
+    async open(page) {
+      await page.keyboard.press("F1");
+      const about = layoutWindow(page, "about-nail");
+      await expect(about.locator('[data-fact="licence"]')).toBeVisible();
+    },
+    // What changes with every build, machine or run: the version, the
+    // build, the system, the data folder and the component versions.
+    mask: (page) => [
+      layoutWindow(page, "about-nail").locator('[data-part="about-nail.version"]'),
+      ...["version", "build", "os", "data-folder"].map((fact) =>
+        layoutWindow(page, "about-nail").locator(
+          `[data-fact="${fact}"] [data-part="about-nail.fact.value"]`,
+        ),
+      ),
+      layoutWindow(page, "about-nail").locator(
+        '[data-fact^="component:"] [data-part="about-nail.fact.value"]',
+      ),
+    ],
   },
 ];
 

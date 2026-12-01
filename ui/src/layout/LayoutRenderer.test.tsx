@@ -42,8 +42,11 @@ describe("layout engine", () => {
     expect(root).toHaveAttribute("data-part", "stack");
     const shell = must(container.querySelector<HTMLElement>('[data-node-id="shell"]'));
     expect(shell).toHaveAttribute("data-part", "split");
-    // Not resizable: the line between the rail and the views is no separator.
+    // Not resizable: no divider between the rail and the views at all (R9),
+    // neither a separator nor a line drawn as a splitter.
     expect(within(shell).queryByRole("separator", { name: "Resize panes" })).toBeNull();
+    expect(shell.querySelectorAll(':scope > [data-part="split.divider"]')).toHaveLength(0);
+    expect(shell.querySelectorAll(':scope > [data-part="split.pane"]')).toHaveLength(2);
     // The view host waits for the remembered view (one UI-state request).
     await waitFor(() =>
       expect(container.querySelector('[data-part="view-host"]')).toBeInTheDocument(),

@@ -10,7 +10,12 @@
  */
 
 /** Lists that show no bullets and no indentation. */
-export const SYSTEM_PLAIN_LISTS = ["default-apps.list", "about-nail.facts", "first-run.steps"];
+export const SYSTEM_PLAIN_LISTS = [
+  "default-apps.list",
+  "about-nail.facts",
+  "about-nail.links",
+  "first-run.steps",
+];
 
 /** Rows of buttons / chips. */
 export const SYSTEM_ROWS = [
@@ -27,6 +32,5 @@ ${sel(SYSTEM_ROWS)} { display: flex; flex-wrap: wrap; align-items: center; }
 [data-part="default-apps.item.name"], [data-part="program-draft.text"] { flex: 1 1 auto; min-width: 0; }
 [data-part="release-notes"], [data-part="about-nail.fact.value"], [data-part="desktop-settings.endpoint"] { overflow-wrap: anywhere; }
 [data-part="update-status.progress"] { width: 100%; }
-[data-part="about-nail.fact"] { display: flex; flex-wrap: wrap; }
-[data-part="about-nail.fact.label"] { min-width: 12em; }
+[data-part="about-nail.fact.label"], [data-part="about-nail.fact.value"] { margin: 0; }
 `;

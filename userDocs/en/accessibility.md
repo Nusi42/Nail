@@ -18,8 +18,11 @@ contrast and without animations.
   move between folders.
 - On the **navigation rail**, the up and down arrow keys, Home and End move
   between Mail, Calendar, Contacts, Tasks and the rest; Enter or Space
-  shows that view. **Ctrl+1** … **Ctrl+4** (and `g` then `m` for Mail)
-  switch views from anywhere, and the focus moves into the view.
+  shows that view. The rail is one Tab stop: Tab lands on the view you are
+  in. Each button shows a tooltip with its name and key while it has the
+  focus or the pointer (Escape hides it); screen readers hear the key as
+  the button's description. **Ctrl+1** … **Ctrl+4** (and `g` then `m` for
+  Mail) switch views from anywhere, and the focus moves into the view.
 - In the **folder pane**, the arrow keys move through Favorites, the account
   sections and their folders; Left and Right fold or unfold a section.
 - In a **toolbar**, the left and right arrow keys, Home and End move between

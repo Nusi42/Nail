@@ -280,6 +280,14 @@ function settingsUri(installation: InstallationInfo): string {
   }
 }
 
+/** The mock machine's system, as the core names it (`desktop/about.rs`). */
+export const MOCK_OS = "Windows 11 Pro 25H2 (10.0.26100.4652)";
+/** The core's own components, as the core lists them (sample versions). */
+export const MOCK_COMPONENTS: AboutFacts["components"] = [
+  { name: "Nail Client API", version: "1" },
+  { name: "Nail database", version: "28" },
+];
+
 /** The mock build: a development build of the installation's version. */
 export const MOCK_BUILD_COMMIT = "0123456789abcdef0123456789abcdef01234567";
 
@@ -293,10 +301,10 @@ export function aboutFactsOf(state: SystemMockState): AboutFacts {
       channel: "development",
     },
     host: state.desktop ? "desktop" : "server",
-    os: null,
+    os: MOCK_OS,
     data_dir: "C:\\Users\\ada\\AppData\\Roaming\\Nail",
     installation: state.desktop ? structuredClone(state.installation) : null,
-    components: [],
+    components: structuredClone(MOCK_COMPONENTS),
     licence: NAIL_LICENCE,
     source_url: NAIL_SOURCE_URL,
   };

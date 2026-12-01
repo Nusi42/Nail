@@ -50,7 +50,7 @@ describe("shell strings", () => {
       expect.arrayContaining([
         "nav-rail-label",
         "view-action-next",
-        "shell-rail-tooltip",
+        "shell-rail-account",
         "shell-view-region",
         "shell-rail-item-unread",
       ]),

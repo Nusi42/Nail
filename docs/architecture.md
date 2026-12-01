@@ -647,7 +647,9 @@ ui/                    React renderer; feature slots in ui/src/features/<name>/ 
                        mcp/ write scopes + RateLimits; M4b: system/ (widgets update-settings, desktop-settings,
                        default-apps; dialogs about-nail (F1), first-run; FirstRunGate; ProgramDraftNotice in the
                        composer + openProgramDraft for ComposeDraft launches; SYSTEM_BASE_CSS; mock.ts simulates the
-                       desktop host: simulateMapiSendMail, setUpdateState, setDefaultApps; ADRs 0087, 0091, 0092);
+                       desktop host: simulateMapiSendMail, setUpdateState, setDefaultApps; ADRs 0087, 0091, 0092;
+                       R9: About from GetAbout (about.ts rows / details text / links, widget about-nail for
+                       Settings → General → About Nail, action system.whats-new));
                        M4c (ADRs 0094, 0098): portability/ (import / export / backup / restore wizards, diagnostics,
                        jobs + reports, PathField; widgets import-export / backup-restore / diagnostics), palette/
                        (command-palette dialog, palette.open = Ctrl+K, fuzzy.ts, builtinInfo.ts), print/ (print dialog,
@@ -678,7 +680,9 @@ ui/                    React renderer; feature slots in ui/src/features/<name>/ 
                        `mail-open-attachment` confirmation for flagged files; both are `ConfirmDialog`s since R6); widgets/plainTextLinks.ts + LinkedText.tsx (URLs of a
                        plain-text body as anchors → OpenLink);
                        M5b (ADR 0109): features/shell/ (WP161: nav-rail, view-host, view.show / next / previous with
-                       the open-the-window fallback), features/settings/ (WP163: settings-page, settings.section),
+                       the open-the-window fallback; R9: roving tabindex, the rail's own tooltip, rail-hover /
+                       rail-pressed / cursor.action in skin.ts, the account button's menu = account radios +
+                       layout menu `context:nav-rail.account`), features/settings/ (WP163: settings-page, settings.section),
                        widgets/feature.ts (WP162's registrations, merged like a slot: list-header, list / folder actions),
                        per-package skins shell/settings/pim `skin.ts` after theme/skin.ts; layout/views.ts,
                        layout/overflow.ts (overflowOrder, fitToolbar, shownToolbarItems), layout/settingsIndex.ts

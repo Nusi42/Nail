@@ -96,6 +96,10 @@ const PAIRS: &[Pair] = &[
         ],
     ),
     ui("flagged", &["bg", "bg-subtle", "bg-raised"]),
+    // The rail's buttons (R9): their icons on the hover and pressed fills,
+    // and the selected view's accent pill on the rail and on its soft fill.
+    ui("fg-muted", &["rail-hover", "rail-pressed"]),
+    ui("accent", &["rail", "accent-soft"]),
     // Switches (M5a review): the off thumb (`fg-muted`) on the off track
     // (`bg`) and the on thumb (`accent-fg`) on the on track (`accent`); the
     // thumb's position is the only cue for the state.
@@ -682,6 +686,66 @@ fn the_default_parts_only_use_checked_pairs() {
         }
     }
     assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+/// The minimum contrast of a rail button under the pointer against the rail
+/// (R9, UX review): enough to see where the pointer is, in every theme.
+const RAIL_HOVER_MIN: f64 = 1.15;
+
+/// The rail's hover fill stands out from the rail in every built-in theme
+/// and mode, and the pressed fill lies between the two (R9).
+#[test]
+fn rail_states_stand_out_from_the_rail() {
+    let mut problems = Vec::new();
+    for case in cases() {
+        for mode in screen_modes(&case.theme) {
+            let colors = Colors {
+                theme: &case.theme,
+                mode,
+            };
+            let rail = colors.get("rail").unwrap();
+            let hover = colors.get("rail-hover").unwrap();
+            let pressed = colors.get("rail-pressed").unwrap();
+            let ratio = contrast(hover, rail);
+            if ratio < RAIL_HOVER_MIN {
+                problems.push(format!(
+                    "{} [{mode}] rail-hover {} on rail {}: {ratio:.3} < {RAIL_HOVER_MIN}",
+                    case.id,
+                    hover.hex(),
+                    rail.hex()
+                ));
+            }
+            let pressed_ratio = contrast(pressed, rail);
+            if pressed_ratio <= 1.0 || pressed_ratio >= ratio {
+                problems.push(format!(
+                    "{} [{mode}] rail-pressed {} is not between the rail and the hover: {pressed_ratio:.3}",
+                    case.id,
+                    pressed.hex()
+                ));
+            }
+        }
+    }
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+/// Clickable parts take the pointer from one token (R9): no default part
+/// rule names a cursor of its own for that, and the token is the hand.
+#[test]
+fn clickable_parts_use_the_action_cursor() {
+    let theme = nail_config::default_theme();
+    assert_eq!(theme.tokens.get("cursor", "action"), Some("pointer"));
+    let mut users = 0;
+    for rule in &theme.parts {
+        if let Some(cursor) = rule.declarations.get("cursor") {
+            assert_ne!(cursor, "pointer", "{}: use $cursor.action", rule.selector);
+            users += usize::from(cursor == "var(--nail-cursor-action)");
+        }
+    }
+    assert!(users > 0, "no part uses the action cursor");
+    // A theme can keep the arrow everywhere.
+    let text = r#"theme "mine" extends="default" { tokens { cursor "action" "default"; } }"#;
+    let mine = nail_config::parse_theme(text, "theme.kdl").unwrap();
+    assert_eq!(mine.tokens.get("cursor", "action"), Some("default"));
 }
 
 // ---------------------------------------------------------------------------

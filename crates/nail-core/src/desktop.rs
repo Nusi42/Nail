@@ -24,6 +24,8 @@ use nail_api::{Address, ApiError, ErrorCode, Event, LocalizedMessage, Request, R
 use crate::error::Result;
 use crate::service::Service;
 
+mod about;
+
 /// `app_settings` key of [`UpdateSettings`].
 pub(crate) const UPDATE_SETTINGS_KEY: &str = "desktop.updates";
 /// `app_settings` key of [`DesktopSettings`].
@@ -289,11 +291,11 @@ pub(crate) fn about_facts(service: &Service) -> nail_api::about::AboutFacts {
         } else {
             AboutHost::Server
         },
-        os: None,
+        os: about::os_description(),
         data_dir: (!about.data_dir.as_os_str().is_empty())
             .then(|| about.data_dir.display().to_string()),
         installation: desktop.map(|host| host.installation()),
-        components: Vec::new(),
+        components: about::components(),
         licence: NAIL_LICENCE.to_owned(),
         source_url: NAIL_SOURCE_URL.to_owned(),
     }

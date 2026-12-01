@@ -208,7 +208,8 @@ test("menus hide what does not apply; overflowed bar actions lead More", async (
 test("the command palette and the filter rules have visible entry points", async ({ page }) => {
   await open(page);
   const palette = rail(page).getByRole("button", { name: /^Command palette/ });
-  await expect(palette).toHaveAttribute("title", "Command palette (Ctrl+K)");
+  // R9: the key is the button's description (and in the app's tooltip), not a title.
+  await expect(palette).toHaveAccessibleDescription("Ctrl+K");
   await palette.click();
   await expect(page.getByRole("dialog", { name: "Command palette" })).toBeVisible();
   await page.keyboard.press("Escape");

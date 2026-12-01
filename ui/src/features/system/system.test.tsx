@@ -15,8 +15,10 @@ import { discardSettings, renderSettings, saveBar, saveSettingsDone } from "../s
 import { richStoreFor } from "../composer/store";
 import { appRegistry } from "../registry";
 import { remoteStore } from "../remote";
+import { NAIL_LICENCE, NAIL_SOURCE_URL } from "../../api/generated";
 import {
   ABOUT_DIALOG,
+  ABOUT_WIDGET,
   DEFAULT_APPS_ACTION,
   FIRST_RUN_DIALOG,
   IMPORT_WIZARD_ACTION,
@@ -24,8 +26,14 @@ import {
   openProgramDraft,
   programDraftMessage,
 } from ".";
-import { setDefaultApps, setUpdateState, simulateMapiSendMail } from "./mock";
-import { AboutNail } from "./AboutNail";
+import {
+  MOCK_BUILD_COMMIT,
+  MOCK_OS,
+  setDefaultApps,
+  setUpdateState,
+  simulateMapiSendMail,
+} from "./mock";
+import { AboutNail, AboutNailDialog } from "./AboutNail";
 import { FirstRun, FirstRunGate } from "./FirstRun";
 import { ProgramDraftNotice } from "./ProgramDraft";
 import { activeComposer } from "../composer/sessions";
@@ -68,6 +76,14 @@ async function checkForUpdates(env: Env) {
   renderWithProviders(<NodeView node={widget("update-settings")} path="t/0" />, env);
   await user.click(await screen.findByRole("button", { name: "Check now" }));
   return { stop, user };
+}
+
+/** The first-run screen without the desktop app's steps: only the import. */
+async function expectOnlyImportOnFirstRun(env: Env): Promise<void> {
+  renderWithProviders(<FirstRun close={vi.fn()} />, env);
+  expect(await screen.findByRole("button", { name: "Import…" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Choose in Default apps" })).toBeNull();
+  expect(screen.queryByRole("checkbox", { name: /Start Nail with Windows/ })).toBeNull();
 }
 
 describe("update-settings widget", () => {
@@ -204,27 +220,110 @@ describe("update-settings widget", () => {
 });
 
 describe("About Nail", () => {
-  it("lists the installation and the update state", async () => {
+  const facts = () => must(document.querySelector('[data-part="about-nail.facts"]'));
+  const fact = (key: string) =>
+    must(document.querySelector(`[data-part="about-nail.fact"][data-fact="${key}"]`));
+  const value = (key: string) =>
+    fact(key).querySelector('[data-part="about-nail.fact.value"]')?.textContent;
+
+  it("names the build, the system and the installation, and the update state", async () => {
     const env = createEnv();
     renderWithProviders(<AboutNail />, env);
-    const facts = await screen.findByRole("list", { name: "Installation" });
-    expect(within(facts).getByText("1.0.0")).toBeVisible();
-    expect(within(facts).getByText("For you only")).toBeVisible();
-    expect(within(facts).getByText("x64")).toBeVisible();
-    expect(within(facts).getByText("131.0.2903.70")).toBeVisible();
+    expect(await screen.findByText("Version 1.0.0 (Development build)")).toBeVisible();
+    expect(facts()).toHaveAccessibleName("About this copy of Nail");
+    expect(value("version")).toBe("1.0.0");
+    // The build: the commit's first 12 characters and its date.
+    expect(value("build")).toMatch(/^0123456789ab · /);
+    expect(fact("build").querySelector("dd")).toHaveAttribute("data-kind", "code");
+    expect(value("channel")).toBe("Development build");
+    expect(value("host")).toBe("Desktop app");
+    expect(value("os")).toBe(MOCK_OS);
+    expect(value("scope")).toBe("For you only");
+    expect(value("architecture")).toBe("x64");
+    expect(value("webview")).toBe("131.0.2903.70");
+    expect(value("data-folder")).toContain("Nail");
+    expect(value("component:Nail Client API")).toBe("1");
+    expect(value("licence")).toBe(NAIL_LICENCE);
+    expect(document.querySelector('[data-state="desktop-only"]')).toBeNull();
     expect(await screen.findByRole("button", { name: "Check now" })).toBeVisible();
     // No options in "About": they live in the settings.
     expect(screen.queryByRole("checkbox", { name: /Check for updates/ })).toBeNull();
   });
 
-  it("says it is desktop only outside the desktop app", async () => {
+  it("shows the server's facts in web mode and marks the desktop-only ones", async () => {
     const env = createEnv();
     env.transport.data.features.system.desktop = false;
     renderWithProviders(<AboutNail />, env);
-    expect(
-      await screen.findByText("This is only available in the Nail desktop app."),
-    ).toBeVisible();
+    expect(await screen.findByText("Version 1.0.0 (Development build)")).toBeVisible();
+    expect(value("host")).toBe("Web");
+    expect(value("os")).toBe(MOCK_OS);
+    for (const key of ["installer", "scope", "architecture", "webview", "install-folder", "mapi"]) {
+      expect(fact(key)).toHaveAttribute("data-state", "desktop-only");
+      expect(value(key)).toBe("Desktop app only");
+    }
+    // No updater in web mode, but the links and Copy details are there.
     expect(screen.queryByRole("button", { name: "Check now" })).toBeNull();
+    expect(screen.getByRole("link", { name: "What’s new" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Copy details" })).toBeVisible();
+  });
+
+  it("links to the release, the source and the licences, opened through the core", async () => {
+    const env = createEnv();
+    const user = userEvent.setup({ delay: null });
+    renderWithProviders(<AboutNail />, env);
+    const links = await screen.findByRole("list", { name: "Links" });
+    const href = (name: string) => within(links).getByRole("link", { name }).getAttribute("href");
+    expect(href("What’s new")).toBe(`${NAIL_SOURCE_URL}/releases/tag/v1.0.0`);
+    expect(href("Source code")).toBe(NAIL_SOURCE_URL);
+    expect(href(`Licence (${NAIL_LICENCE})`)).toBe(
+      `${NAIL_SOURCE_URL}/blob/${MOCK_BUILD_COMMIT}/LICENSE`,
+    );
+    expect(href("Third-party licences")).toBe(`${NAIL_SOURCE_URL}/releases/tag/v1.0.0`);
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    await user.click(within(links).getByRole("link", { name: "Source code" }));
+    await waitFor(() => {
+      expect(sent(env, "OpenLink")).toContainEqual({ type: "OpenLink", url: NAIL_SOURCE_URL });
+    });
+    open.mockRestore();
+  });
+
+  it("copies the details as plain text and says so", async () => {
+    const env = createEnv();
+    const user = userEvent.setup({ delay: null });
+    renderWithProviders(<AboutNail />, env);
+    await user.click(await screen.findByRole("button", { name: "Copy details" }));
+    await waitFor(() => {
+      expect(document.querySelector('[data-part="about-nail.copy-status"]')).toHaveTextContent(
+        "Copied",
+      );
+    });
+    const text = await navigator.clipboard.readText();
+    expect(text.split("\n")[0]).toBe("Nail Version 1.0.0 (Development build)");
+    expect(text).toContain(`Build: 0123456789ab · `);
+    expect(text).toContain(`Operating system: ${MOCK_OS}`);
+    expect(text).toContain(`Licence: ${NAIL_LICENCE}`);
+    expect(text).toContain(`Source code: ${NAIL_SOURCE_URL}`);
+  });
+
+  it("is a window with Copy details and Close by the dialog roles", async () => {
+    const env = createEnv();
+    const close = vi.fn();
+    const user = userEvent.setup({ delay: null });
+    renderWithProviders(<AboutNailDialog name={ABOUT_DIALOG} close={close} />, env);
+    expect(await screen.findByText("Version 1.0.0 (Development build)")).toBeVisible();
+    const footer = must(document.querySelector('[data-part="dialog.footer"]'));
+    const roles = [...footer.querySelectorAll("button")].map((b) => b.dataset.role);
+    expect(roles).toEqual(["secondary", "cancel"]);
+    await user.click(within(footer as HTMLElement).getByRole("button", { name: "Close" }));
+    expect(close).toHaveBeenCalled();
+  });
+
+  it("is the settings page's About section (widget about-nail)", async () => {
+    const env = createEnv();
+    renderWithProviders(<NodeView node={widget(ABOUT_WIDGET)} path="0" />, env);
+    const page = await screen.findByRole("region", { name: "About Nail" });
+    expect(await within(page).findByText("Version 1.0.0 (Development build)")).toBeVisible();
+    expect(within(page).getByRole("button", { name: "Copy details" })).toBeVisible();
   });
 
   it("opens with the action; check-updates opens it when refused", async () => {
@@ -243,6 +342,28 @@ describe("About Nail", () => {
     expect(env.transport.data.features.system.calls).toContain("open-settings");
     await appRegistry.actions["system.first-run"]?.run(ctx, []);
     expect(env.store.getState().windows).toContain(FIRST_RUN_DIALOG);
+    await expectOnlyImportOnFirstRun(env);
+  });
+
+  it("opens What's new in the browser and offers updates only in the desktop app", async () => {
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    const env = createEnv();
+    const ctx = actionContext(env);
+    const check = must(appRegistry.actions["system.check-updates"]);
+    // Before the facts are known nothing is hidden.
+    expect(check.enabled?.(ctx, [])).toBe(true);
+    await appRegistry.actions["system.whats-new"]?.run(ctx, []);
+    expect(sent(env, "OpenLink")).toContainEqual({
+      type: "OpenLink",
+      url: `${NAIL_SOURCE_URL}/releases/tag/v1.0.0`,
+    });
+    expect(check.enabled?.(ctx, [])).toBe(true);
+    const web = createEnv();
+    web.transport.data.features.system.desktop = false;
+    const webCtx = actionContext(web);
+    await appRegistry.actions["system.whats-new"]?.run(webCtx, []);
+    expect(check.enabled?.(webCtx, [])).toBe(false);
+    open.mockRestore();
   });
 });
 
@@ -382,22 +503,18 @@ describe.each(["macos", "linux"] as const)("the desktop app on %s (ADR 0202)", (
   it("offers only the import on the first-run screen", async () => {
     const env = createEnv();
     onPlatform(env, os);
-    renderWithProviders(<FirstRun close={vi.fn()} />, env);
-    expect(await screen.findByRole("button", { name: "Import…" })).toBeVisible();
-    expect(screen.queryByRole("button", { name: "Choose in Default apps" })).toBeNull();
-    expect(screen.queryByRole("checkbox", { name: /Start Nail with Windows/ })).toBeNull();
+    await expectOnlyImportOnFirstRun(env);
   });
 
   it("leaves Simple MAPI out of About and default apps out of the actions", async () => {
     const env = createEnv();
     onPlatform(env, os);
     renderWithProviders(<AboutNail />, env);
-    const facts = await screen.findByRole("list", { name: "Installation" });
-    expect(await within(facts).findByText("1.0.0")).toBeVisible();
+    expect(await screen.findByText("Version 1.0.0 (Development build)")).toBeVisible();
     await waitFor(() => {
       expect(env.queryClient.getQueryData(queryKeys.config)).toBeDefined();
     });
-    expect(within(facts).queryByText(/Send to/)).toBeNull();
+    expect(document.querySelector('[data-fact="mapi"]')).toBeNull();
     const action = must(appRegistry.actions[DEFAULT_APPS_ACTION]);
     expect(action.enabled?.(actionContext(env), [])).toBe(false);
   });

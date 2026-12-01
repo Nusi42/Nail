@@ -228,6 +228,10 @@ async fn about_nail_names_the_build_with_and_without_the_desktop() {
     assert_eq!(facts.installation, None);
     assert_eq!(facts.licence, NAIL_LICENCE);
     assert!(facts.data_dir.is_some());
+    // The system and the core's own components (P4).
+    assert!(facts.os.as_deref().is_some_and(|os| !os.trim().is_empty()));
+    let components: Vec<_> = facts.components.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(components, ["Nail Client API", "Nail database"]);
 
     let (desktop, _d2, _c2) = desktop_service(Some(FakeHost::with(nsis())));
     let facts = about(&desktop).await;

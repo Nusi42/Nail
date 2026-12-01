@@ -21,5 +21,7 @@ export function runtimeIds(): string[] {
     "shell-rail-badge-many",
     // The account menu's "@shell.account-menu.all" (R8).
     "shell-account-menu-all",
+    // The layout label of the account menu's Accounts… (`@shell.account-menu.accounts`, R9).
+    "shell-account-menu-accounts",
   ];
 }

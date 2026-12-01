@@ -1,27 +1,34 @@
 /**
- * The account menu of the rail's avatar (R8): the accounts to show in the
- * mail view ("All accounts" first when there is one, the shown account
- * marked), then the account settings and "Add account".
+ * The menu of the rail's account button, "you and Nail" (R8, R9): the
+ * accounts to show in the mail view ("All accounts" first when there is
+ * one, the shown account marked), then the layout's menu
+ * `context:nav-rail.account` (`defaults/layout.kdl`: Accounts…, Add
+ * account | What's new, Check for updates, About Nail), without the
+ * actions that do not apply here (Check for updates outside the desktop
+ * app).
  *
- * The accounts are the user's data, so the menu is built here at run time
- * (like the rules submenu), not in `layout.kdl`. The accounts are choices
- * (local items: `menuitemradio`, the shown one `aria-checked`) that run
- * `SHOW_ACCOUNT_ACTION`; the rest are the layout's own actions
- * (`settings.section "accounts"`, `account.add`).
+ * The accounts are the user's data, so they are built here at run time
+ * (like the rules submenu), not in `layout.kdl`: choices (local items:
+ * `menuitemradio`, the shown one `aria-checked`) that run
+ * `SHOW_ACCOUNT_ACTION`. Everything else comes from the layout.
  */
 import { ALL_ACCOUNTS } from "../../api/contract";
-import type {
-  Account,
-  AccountId,
-  JsonValue,
-  ResolvedLayout,
-  ResolvedMenuEntry,
-} from "../../api/generated";
+import type { Account, AccountId, JsonValue, ResolvedLayout } from "../../api/generated";
 import { usesWidget } from "../../layout/views";
 import type { MenuEntry } from "../menus/ContextMenu";
+import { contextMenuName, resolveMenu, withoutDisabled } from "../menus/resolve";
 
 /** Shows an account (argument: its id) in the mail view. */
 export const SHOW_ACCOUNT_ACTION = "shell.show-account";
+
+/** The part of the rail's account button; its menu is the layout's `context:<part>`. */
+export const ACCOUNT_BUTTON_PART = "nav-rail.account";
+
+/** The layout menu after the accounts (`context:nav-rail.account`). */
+export const ACCOUNT_MENU = contextMenuName(ACCOUNT_BUTTON_PART);
+
+/** The key context whose bindings the menu shows as shortcuts. */
+const ACCOUNT_MENU_KEYS = "global";
 
 /** The widget that lists the accounts' folders: its view shows an account. */
 const ACCOUNTS_WIDGET = "folder-tree";
@@ -35,32 +42,13 @@ export function accountView(layout: ResolvedLayout): string | null {
   return null;
 }
 
-/**
- * An item of one of the layout's actions: `label` / `icon` when given, else
- * the layout's own.
- */
-function layoutAction(
-  layout: ResolvedLayout,
-  action: string,
-  args: JsonValue[],
-  look: { label?: string; icon?: string } = {},
-): ResolvedMenuEntry {
-  const def = Object.hasOwn(layout.actions, action) ? layout.actions[action] : undefined;
-  return {
-    type: "action",
-    action,
-    args,
-    label: look.label ?? def?.label ?? null,
-    icon: look.icon ?? def?.icon ?? null,
-    shortcut: null,
-  };
-}
-
-/** What the account menu shows of the app: texts and running an action. */
+/** What the account menu needs of the app: texts, running and checking actions. */
 export interface AccountMenuHost {
   /** The localized name of "All accounts". */
   allAccounts: string;
   run: (action: string, args: JsonValue[]) => void;
+  /** Whether a layout action applies now (others are left out). */
+  isEnabled: (action: string, args: readonly JsonValue[]) => boolean;
 }
 
 /** The name the rail and the menu show for an account. */
@@ -86,14 +74,10 @@ export function accountMenuItems(
   });
   const all = accounts.filter((a) => a.id === ALL_ACCOUNTS);
   const rest = accounts.filter((a) => a.id !== ALL_ACCOUNTS);
-  return [
-    ...all.map(entry),
-    ...rest.map(entry),
-    { type: "separator" },
-    layoutAction(layout, "settings.section", ["accounts"], {
-      label: "@settings.section.accounts",
-      icon: "user-round",
-    }),
-    layoutAction(layout, "account.add", []),
-  ];
+  const choices = [...all.map(entry), ...rest.map(entry)];
+  const menu = resolveMenu(layout, ACCOUNT_MENU, ACCOUNT_MENU_KEYS);
+  const items = menu === null ? [] : withoutDisabled(menu.items, host.isEnabled);
+  if (items.length === 0) return choices;
+  if (choices.length === 0) return items;
+  return [...choices, { type: "separator" }, ...items];
 }
