@@ -226,8 +226,11 @@ open another message.
 
 - **Like your own changes.** Changes go through Nail's operation queue,
   like your own: they sync to your servers the same way and are written to
-  the activity log with what changed. A calendar, contact or task change
-  has no undo: change it back in Nail.
+  the activity log with what changed. A rule run can be undone in the
+  Rules window, and a message an agent sends waits in the Outbox for your
+  undo-send delay, where you can stop it. Other changes have no **Undo**:
+  reverse them yourself in Nail (move the message back, remove the flag or
+  tag, change the event, contact or task back).
 - **Repeating events.** `update_event` changes the whole series, one
   occurrence (`this`, named by its original start) or an occurrence and
   the following ones (`this-and-following`). What the agent leaves out

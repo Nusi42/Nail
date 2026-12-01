@@ -10,7 +10,8 @@
 //!
 //! Every write tool takes an optional `idempotency_key`: a repeated call
 //! with the same key (per client, for 24 hours) returns the first call's
-//! result instead of acting twice.
+//! result instead of acting twice; the key with another tool or other
+//! arguments is refused (`conflict`).
 //!
 //! Plug-in commands exposed under `mcp.expose` are additional tools named
 //! [`crate::plugins::plugin_mcp_tool_name`] (`<plugin>__<tool>`); they are
@@ -343,7 +344,9 @@ pub struct CreateDraftArgs {
     /// With `reply_to_message_id`: reply to all.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub reply_all: bool,
-    /// Forward this message (as an attachment-free inline forward).
+    /// Forward this message: its text quoted inline, its attachments
+    /// carried along (a message with attachments needs the attachments
+    /// grant).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub forward_message_id: Option<String>,
     /// Attachments.
@@ -846,9 +849,9 @@ pub enum McpWriteResult {
         /// The queued operations.
         #[serde(default)]
         op_ids: Vec<String>,
-        /// Ids of what was created (draft, event, contact, task, rule; the
-        /// new series an `update_event` of the following occurrences split
-        /// off).
+        /// Ids of what was created (draft, outbox entry of a sent message,
+        /// event, contact, task, rule, rule run; the new series an
+        /// `update_event` of the following occurrences split off).
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         created: Vec<String>,
         /// `create_draft` / `update_draft`: the draft's id (`draft-N`). It

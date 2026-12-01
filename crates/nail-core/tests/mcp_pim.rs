@@ -12,6 +12,7 @@ mod common;
 use common::itip::{deliver, invitation};
 use common::mcp::{
     McpTestClient, call_tool as call, confirmed_call, grant, grant_all, mcp_client, read_json,
+    read_refused,
 };
 use common::{Multi, eventually, messages_in, ok, until_some};
 
@@ -265,12 +266,6 @@ fn dav_object(f: &Multi, collection: &str, text: &str) -> String {
     found.into_iter().next().unwrap()
 }
 
-/// A resource's data (without the untrusted-content envelope).
-async fn resource(client: &McpTestClient, uri: &str) -> Value {
-    let value = read_json(client, uri).await;
-    value.get("data").cloned().unwrap_or(value)
-}
-
 /// The one id a write created.
 fn created(result: &Value) -> String {
     assert_eq!(result["status"], "done", "{result}");
@@ -300,7 +295,7 @@ async fn resources_show_the_dav_calendars_events_contacts_and_tasks() {
     let reader = pim.client("Reader", &[McpScope::Read]).await;
 
     // Calendars: the CalDAV ones, the local ones and the read-only feed.
-    let calendars = resource(&reader, "nail://calendars").await;
+    let calendars = read_json(&reader, "nail://calendars").await;
     let calendars = calendars["calendars"].as_array().unwrap();
     let names: Vec<(&str, bool)> = calendars
         .iter()
@@ -323,7 +318,7 @@ async fn resources_show_the_dav_calendars_events_contacts_and_tasks() {
     // A calendar's events: by default the next 30 days, the weekly series
     // expanded, the series and their iCalendar text once.
     let uri = format!("nail://calendars/{}/events", pim.personal);
-    let events = resource(&reader, &uri).await;
+    let events = read_json(&reader, &uri).await;
     let listed = titles(&events);
     let syncs = listed.iter().filter(|(_, t)| t == "Team sync").count();
     assert!((4..=5).contains(&syncs), "weekly in 30 days: {listed:?}");
@@ -342,7 +337,7 @@ async fn resources_show_the_dav_calendars_events_contacts_and_tasks() {
         pim.at(1, 0),
         pim.at(2, 0)
     );
-    let tomorrow = resource(&reader, &uri).await;
+    let tomorrow = read_json(&reader, &uri).await;
     assert_eq!(
         titles(&tomorrow),
         [(pim.at(1, 14), "Quarterly review".to_owned())]
@@ -354,7 +349,7 @@ async fn resources_show_the_dav_calendars_events_contacts_and_tasks() {
         pim.at(0, 0),
         pim.at(120, 0)
     );
-    let long = resource(&reader, &uri).await;
+    let long = read_json(&reader, &uri).await;
     let syncs: Vec<_> = titles(&long)
         .into_iter()
         .filter(|(_, t)| t == "Team sync")
@@ -363,7 +358,7 @@ async fn resources_show_the_dav_calendars_events_contacts_and_tasks() {
     assert_eq!(syncs[1].0, pim.at(7, 9));
 
     // Contacts and one contact with its vCard.
-    let contacts = resource(&reader, "nail://contacts").await;
+    let contacts = read_json(&reader, "nail://contacts").await;
     let grace = contacts["contacts"]
         .as_array()
         .unwrap()
@@ -373,14 +368,14 @@ async fn resources_show_the_dav_calendars_events_contacts_and_tasks() {
         .clone();
     assert_eq!(grace["address_book_id"], pim.book.as_str());
     let uri = format!("nail://contacts/{}", grace["id"].as_str().unwrap());
-    let one = resource(&reader, &uri).await;
+    let one = read_json(&reader, &uri).await;
     assert_eq!(one["contact"]["fields"]["display_name"], "Grace Hopper");
     let vcard = one["vcard"].as_str().unwrap();
     assert!(vcard.contains("FN:Grace Hopper"), "{vcard}");
     assert!(vcard.contains("grace@navy.example"), "{vcard}");
 
     // Tasks: the task lists (no tasks yet).
-    let tasks = resource(&reader, "nail://tasks").await;
+    let tasks = read_json(&reader, "nail://tasks").await;
     let lists: Vec<&str> = tasks["lists"]
         .as_array()
         .unwrap()
@@ -1014,7 +1009,7 @@ async fn contacts_are_created_and_changed_through_carddav() {
 
     // Read right after, by the returned id and by a search.
     let uri = format!("nail://contacts/{id}");
-    let read = resource(&agent, &uri).await;
+    let read = read_json(&agent, &uri).await;
     assert_eq!(read["contact"]["fields"]["display_name"], "Ada Byron");
     assert!(read["vcard"].as_str().unwrap().contains("FN:Ada Byron"));
     let found = call(&agent, "search_contacts", json!({"query": "byron"})).await;
@@ -1050,7 +1045,7 @@ async fn contacts_are_created_and_changed_through_carddav() {
     .await;
     assert_eq!(changed["status"], "done", "{changed}");
     assert!(changed.get("created").is_none(), "{changed}");
-    let read = resource(&agent, &uri).await;
+    let read = read_json(&agent, &uri).await;
     assert_eq!(
         read["contact"]["fields"]["phones"][0]["value"],
         "+1 555 0100"
@@ -1062,7 +1057,7 @@ async fn contacts_are_created_and_changed_through_carddav() {
             .any(|o| o.contains("FN:Ada Byron") && o.contains("+1 555 0100"))
     })
     .await;
-    let read = resource(&agent, &uri).await;
+    let read = read_json(&agent, &uri).await;
     assert!(
         read["vcard"].as_str().unwrap().contains("+1 555 0100"),
         "{read}"
@@ -1216,9 +1211,9 @@ async fn grants_scopes_and_read_only_calendars_hold() {
         ),
     )
     .await;
-    let calendars = resource(&narrow, "nail://calendars").await;
+    let calendars = read_json(&narrow, "nail://calendars").await;
     assert_eq!(calendars["calendars"], json!([]));
-    let contacts = resource(&narrow, "nail://contacts").await;
+    let contacts = read_json(&narrow, "nail://contacts").await;
     assert_eq!(contacts["contacts"], json!([]));
     let found = call(&narrow, "search_contacts", json!({"query": "grace"})).await;
     assert_eq!(found["matches"], json!([]), "{found}");
@@ -1247,14 +1242,8 @@ async fn grants_scopes_and_read_only_calendars_hold() {
         let refused = call(&narrow, tool, args).await;
         assert_eq!(refused["error"], "not_found", "{tool}: {refused}");
     }
-    let refused = narrow
-        .read_resource(rmcp::model::ReadResourceRequestParams::new(format!(
-            "nail://contacts/{}",
-            grace.id
-        )))
-        .await
-        .expect_err("a contact outside the grant");
-    assert!(refused.to_string().contains("not found"), "{refused}");
+    let refused = read_refused(&narrow, &format!("nail://contacts/{}", grace.id)).await;
+    assert!(refused.contains("not found"), "{refused}");
 
     // Scopes: reading alone writes nothing; calendar does not reach
     // contacts and tasks; invitations need send.

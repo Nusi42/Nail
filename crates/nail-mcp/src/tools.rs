@@ -161,7 +161,9 @@ fn write_definitions() -> Vec<Tool> {
             "update_messages",
             "Flag, tag, mark read, move, archive or snooze up to 500 messages (organize grant; the \
              messages' accounts and folders must be granted). Runs through Nail's operation queue \
-             (undoable); asks the user first only if they set this client to ask.",
+             like the user's own changes; there is no undo for it, so reverse a change with the \
+             opposite one. A moved message keeps its id. Asks the user first only if they set this \
+             client to ask.",
             schema_for_type::<UpdateMessagesArgs>(),
             false,
             false,
@@ -178,7 +180,8 @@ fn write_definitions() -> Vec<Tool> {
         write(
             "create_draft",
             "Save a new draft (draft grant): recipients, subject, a Markdown, HTML or text body, \
-             attachments, or a reply to / forward of a message (which needs the read grant for it). \
+             attachments, or a reply to / forward of a message (which needs the read grant for it; \
+             a forward carries the message's attachments, which needs the attachments grant). \
              Never sends; use send_message. Sending identities are listed in nail://accounts. \
              Returns the draft id in `created` and `draft_id`; get_message on it shows the draft.",
             schema_for_type::<CreateDraftArgs>(),
