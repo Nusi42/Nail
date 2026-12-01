@@ -3,6 +3,37 @@
 What changed in each version of Nail, newest first. Earlier milestones (the
 preview versions) are summarized in the project's `CHANGELOG.md`.
 
+## Nail 0.8.13 (`0.8.13`)
+
+Agents connected over MCP can pick and change the sending identity of a
+draft, read back what they just wrote, and get clearer answers. Every MCP
+tool is now tested end to end against Nail itself.
+
+### New in 0.8.13
+
+- **Sending identities for agents** — `nail://accounts` lists each account's
+  identities with the default marked, and `update_draft` can switch a draft
+  to another identity of the same account.
+- **Drafts by their own id** — `create_draft` and `update_draft` answer with
+  the draft id (`draft-N`), which stays the same across saves; `get_message`
+  with that id shows the draft as it is now. A read of the draft's copy in
+  the Drafts folder names the draft id.
+
+### Fixed in 0.8.13
+
+- **Changing one occurrence of a repeating event** — an agent's change to one
+  occurrence, or to it and the following ones, no longer moves it to the
+  series' first day; the new series of a split is named in the answer.
+- **Repeated requests** — an agent that reuses an idempotency key for a
+  different request is refused instead of getting the first request's
+  answer while nothing happens.
+- **Clearer tool descriptions** — `update_draft` says that a new body
+  replaces a reply's quoted original and the signature; forwards say that
+  they carry the attachments; message changes no longer claim an undo that
+  does not exist.
+- **Agent writes in debug builds** — saving a draft through MCP no longer
+  overflows the stack in a development build.
+
 ## Nail 0.8.12 (`0.8.12`)
 
 Smaller improvements across mail, the calendar, rules and windows, taken from
