@@ -1831,6 +1831,97 @@ Found by it: a removal from a search list kept the hit in the total, so the list
 total like the other lists'); the `r8-p2-mail` favourites test deletes in demo-multi's Work account, as the demo
 account has no Trash (Delete fails there; the old paging race had hidden the failed delete).
 
+### Wave R9 (undo for agents and calendars, About window, rail)
+
+Every change an AI agent (MCP client) or a plug-in makes can be undone by the user, as `docs/design.md` promises
+("every write is undoable"); calendar, contact and task changes get an undo for the user's own edits too. Plus a
+redesigned About window and two rail defects. Backlog row "Undo of agent writes" (ADR 0257). Release 0.8.14.
+Contract ADR 0259.
+
+#### Scope decisions for R9
+
+- **Mail changes of agents and plug-ins:** every mail write of an MCP client or plug-in (`update_messages`,
+  `delete_messages` to Trash, by message id or by conversation) runs as one mail action batch (ADR 0235 machinery;
+  single messages are `MessageTarget::message`), with the same one-hour undo window as the user's own actions
+  (`MAIL_UNDO_SECS`). The local user may undo an agent's or plug-in's batch (the actor check lets the user undo
+  any batch; an agent still undoes only its own). Permanent delete stays not undoable (it always asks first).
+  Messages changed since are skipped, as for rule-run undo.
+- **Calendar, contact and task changes (the user's and agents'):** each create, update or delete of an event,
+  contact or task records its inverse (the item's previous stored version, or "delete what was created") as one
+  PIM change with an id, kept for the same hour; undo writes the previous version back through the operation queue
+  (CalDAV / CardDAV / Exchange like any edit) or deletes the created item. An item changed again since is not
+  overwritten (the undo is refused with a reason). Mail already sent with the change (invitations, replies,
+  cancellations) cannot be taken back: undoing a change whose invitations went out asks the user whether to send
+  the attendees an update (or a cancellation for a created event); never silently.
+- **Where the user undoes:** the MCP activity log (Settings → MCP clients) gets an **Undo** button per undoable
+  entry (disabled with the reason once expired or done); the plug-in activity view the same for plug-in writes; the
+  mail window shows a notice when an agent or plug-in changes mail ("Claude archived 20 messages", **Undo**),
+  grouped per batch, like the user's own; the user's own PIM edits and deletes show an Undo notice like mail. The
+  settings text `mcp-grant-write-intro` and the plug-in guides say what is true afterwards.
+- **MCP / plug-in contract:** write results keep their shape; the audit entry records the batch or PIM change id.
+  Tool descriptions and `userDocs/en/mcp.md` describe the undo (by the user, one hour). No undo tool for agents.
+- **About window (UX review 2026-12-01, decided by the maintainer):** a compact dialog (about 480×520): the app
+  mark, "Nail", "Version X (channel)"; a `dl` of facts (version, build commit and date, channel, installed by / for,
+  architecture, OS, WebView2, install and data folder with Open, MAPI); an update line (Check now, What's new);
+  links (source, release notes, licence AGPL-3.0-or-later, third-party licences generated at build time); footer by
+  the ADR 0239 roles: **Copy details** (plain text, "Copied" feedback) and Close. Web mode shows the facts the server
+  knows and marks desktop-only rows. `InstallationInfo` gains build, commit, date and channel plus a web variant.
+  Reachable from the account menu, a permanent **About** page under Settings → General (the same component), the
+  rail's right-click menu, the palette and F1 (until a Help exists).
+- **Account menu = "you and Nail":** the account radios (built at run time), then a `menu "rail:account"` in
+  `layout.kdl`: Accounts…, Add account | What's new, Check for updates (desktop `PlatformFeature`), About Nail;
+  `accountMenu.ts` stops hard-coding Accounts / Add account. The button's accessible name says it holds more than
+  accounts.
+- **Rail (UX review):** visible states: tokens `rail-hover` (`color-mix(in srgb, $color.fg 7%, $color.rail)`) and
+  `rail-pressed` (4 %), High contrast a 1 px `fg` border on hover; `:active` rules; the selected view keeps
+  `accent-soft` and gets a 3×16 px accent pill on the left edge; a `theme_contrast.rs` guard (rail-hover vs rail
+  ≥ 1.15 : 1 in every built-in theme). The account button gets the same box, radius, states and cursor as the
+  other items, the avatar inside; the virtual "All accounts" avatar a visible disk (and a ring in High contrast);
+  real accounts their account colour, not the accent. Roving tabindex (only the selected button is a Tab stop) and
+  the app's own tooltip on hover and focus (shortcut via `aria-describedby`, no `title`); checked under
+  `forced-colors`. The fixed divider of a split with `resizable=#false` is not drawn at all (`LayoutRenderer`;
+  `layout-reference.md` says so).
+- **Cursor (decided):** the hand (`pointer`) on everything clickable, from one theme token (e.g.
+  `--nail-cursor-action`) replacing the literal `cursor "pointer"` lines; disabled controls keep the arrow; a theme
+  may set the arrow.
+- **Release:** "Nail 0.8.14" in the release notes and `CHANGELOG.md` `[Unreleased]` (slots prepared by the
+  contract).
+
+#### Packages of R9
+
+- **Contract:** ADR 0259; API shapes: the undo id on audit entries (`McpAuditRecord` / the plug-in activity),
+  `UndoAgentChange` or the opened `UndoMailAction` for the user, `PimChangeId` in `EventSaved` / `ContactSaved` /
+  `TaskSaved` / deletes, `UndoPimChange` (with the "send an update" choice), the agent-change event the mail window
+  listens to, the About facts request extended (build commit and date, component versions, licence data);
+  generated TS; the UI mock answers; Fluent slots; release slots.
+- **P1 — core: mail undo for agents and plug-ins (parallel):** `crates/nail-mcp` (mail writes, audit), the mail
+  batch parts of `nail-core` (`mail_actions.rs`, the MCP / plug-in write path in `mcp.rs`, `plugin_host.rs`
+  writes) and `nail-store` (`mail_batches.rs`, audit), `crates/nail-plugins` writes; real-core MCP tests
+  (`crates/nail-core/tests/mcp_mail.rs`).
+- **P2 — core: PIM undo (parallel):** the PIM parts of `nail-core` (`pim/`, `scheduling.rs` follow-ups,
+  `exchange/pim.rs`), `nail-store` PIM changes (schema), `crates/nail-mcp/src/writes/pim.rs`; tests incl.
+  `crates/nail-core/tests/mcp_pim.rs`.
+- **P3 — UI: undo everywhere (parallel):** `ui/src/features/mcp`, `ui/src/features/agents`, the plug-in activity
+  view, the mail window's agent notice, the PIM Undo notices (`ui/src/features/pim` toasts), their catalogs and
+  theme parts, e2e `r9-p3-*.spec.ts`.
+- **P4 — UI: About window, account menu and rail (parallel):** `ui/src/features/system` (About, the Settings
+  page), `ui/src/features/shell` (rail, `skin.ts`, `accountMenu.ts`), `ui/src/layout` (fixed divider), the
+  `InstallationInfo` facts in Rust (build commit and date, channel, web variant), the rail / about / cursor parts
+  of `defaults/theme.kdl` and `defaults/themes/*.kdl`, the rail and account menus and settings page entry in
+  `defaults/layout.kdl`, `locales/en/{shell,system}.ftl`, `theme_contrast.rs`, visual baselines, e2e
+  `r9-p4-*.spec.ts`. The review's report and screenshots: `.nail-build/ux-rail/` in the lead's folder.
+- **Integration:** rebase, renumber package ADRs, resolve overlaps, regenerate the API and snapshots once, release
+  notes and `CHANGELOG.md`, docs, memory `r9-status`, the full suite incl. `npm run e2e` and `npm run visual`.
+
+Gates: an agent archives, flags and moves mail and the user undoes each from the activity log and from the mail
+window's notice; a plug-in's mail change is undone the same way; an agent's event, contact and task create /
+update / delete are undone from the activity log, and the user's own from the notice; undoing a change whose
+invitations went out asks about an update; nothing claims an undo that does not exist; the About window shows the
+version, build, components and licences and copies them, also in web mode, and opens from the account menu and
+Settings → General → About; the rail's buttons show hover, pressed and selected states in every built-in theme
+(the contrast guard passes) with the hand cursor; the account button matches them and is visible in High
+contrast; only the selected rail button is a Tab stop; the fixed divider is gone; every suite green.
+
 ## 11. Later milestones (outline; each gets a detailed section before it starts)
 
 - **M2:** detailed in section 7.
