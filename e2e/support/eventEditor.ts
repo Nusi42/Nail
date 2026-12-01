@@ -11,7 +11,8 @@ export async function startNewEvent(
   title: string,
 ): Promise<{ calendar: Locator; editor: Locator }> {
   const calendar = await openCalendar(page, { agenda: true });
-  await calendar.getByRole("button", { name: "New event" }).click();
+  // The calendar's own button; an empty agenda offers one more.
+  await calendar.locator('[data-field="calendar-new-event"]').click();
   const editor = page.getByRole("dialog", { name: "Event", exact: true });
   await editor.getByLabel("Title", { exact: true }).fill(title);
   return { calendar, editor };

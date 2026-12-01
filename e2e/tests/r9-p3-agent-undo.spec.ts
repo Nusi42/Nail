@@ -119,11 +119,14 @@ test("an agent's meeting is undone from the log after the question, with a cance
   expect(created.error).toBeUndefined();
   expect(created.result?.structuredContent).toMatchObject({ status: "done" });
   await center.getByRole("button", { name: "Close" }).first().click();
+  // The invitation leaves through the outbox (after the undo-send delay).
   await expect
-    .poll(async () =>
-      (await smtp(nail)).some(
-        (m) => m.data.includes("METHOD:REQUEST") && m.data.includes("SUMMARY:Agent planning"),
-      ),
+    .poll(
+      async () =>
+        (await smtp(nail)).some(
+          (m) => m.data.includes("METHOD:REQUEST") && m.data.includes("SUMMARY:Agent planning"),
+        ),
+      { timeout: 30_000 },
     )
     .toBe(true);
 

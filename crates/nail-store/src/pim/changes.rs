@@ -313,6 +313,11 @@ pub struct NewPimChange {
     pub parts: Vec<PimChangePart>,
     /// Whether mail went out with the change.
     pub mail_sent: bool,
+    /// Whether it may extend the same actor's change of the same item made
+    /// within [`PIM_CHANGE_MERGE_SECS`]: an agent's or plug-in's call that
+    /// runs as several requests. Never the local user's or a remote
+    /// session's saves: each is its own change, undone on its own.
+    pub extends: bool,
 }
 
 /// A recorded change.
@@ -413,6 +418,9 @@ fn merge_target(
     main: &PimItemRef,
     now: i64,
 ) -> Result<Option<(i64, Vec<PimChangePart>)>> {
+    if !new.extends {
+        return Ok(None);
+    }
     let candidate: Option<i64> = tx
         .query_row(
             "SELECT c.id FROM pim_changes c
@@ -754,6 +762,7 @@ mod tests {
             main: None,
             parts,
             mail_sent: false,
+            extends: actor.starts_with("mcp:"),
         }
     }
 
@@ -877,6 +886,13 @@ mod tests {
         let late = NOW + 1 + PIM_CHANGE_MERGE_SECS + 1;
         let (fourth, _) = record(&store, "user", &item, v3, late).unwrap();
         assert_ne!(fourth, third);
+
+        // The user's quick next save is a change of its own: undoing a
+        // delete right after a create brings the event back.
+        let v4 = store.pim_version(&item).unwrap();
+        save_ev1(&store, "Five", "v5");
+        let (fifth, _) = record(&store, "user", &item, v4, late + 1).unwrap();
+        assert_ne!(fifth, fourth);
     }
 
     #[test]

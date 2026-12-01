@@ -1939,9 +1939,11 @@ divider; e2e `r9-p4-rail-about.spec.ts`, 36 new visual baselines.
 
 *Status (integration):* done. The four packages rebased (ADRs renumbered 0260–0263); agent, plug-in and remote PIM
 writes run through `pim::handle_as` with their actor (`pim::acts_as_actor`); `pim_change_parts.before` sealed at
-rest; PIM tool descriptions say what the user can undo; toolbars count their items' margins (the reader toolbar
+rest; only agents and plug-ins join a quick second write into one PIM change (the user's create then delete within
+2 s made Undo drop the event); PIM tool descriptions say what the user can undo; toolbars count their items' margins (the reader toolbar
 overflowed once the divider was gone); rail and cursor tokens in `ui/src/theme/tokens.ts`; the shared e2e helper
-`connectAgent`; fixtures, ts-vectors and the theme schema regenerated; release notes 0.8.14 and `CHANGELOG.md`.
+`connectAgent`; fixtures, ts-vectors and the theme schema regenerated; 322 visual baselines updated (panes shifted by
+the removed divider, rail states, About in Settings); release notes 0.8.14 and `CHANGELOG.md`.
 Follow-ups: `UndoMailAction` does not count messages skipped because they changed since (the log says only
 "Undone."); a multi-change agent call whose later step fails reports only `left_out`; About has no Open button for
 folders (no request opens a folder) and links third-party licences to the release page instead of listing them;

@@ -421,7 +421,8 @@ async fn contacts_and_tasks_are_undone_through_the_dav_servers() {
     })
     .await;
 
-    // A task changed and completed at once is one change.
+    // The user's task changed and then completed at once: two changes,
+    // undone one by one (only an agent's call joins its requests).
     pim.advance(NEXT_CHANGE);
     let task = |fields: TaskFields| Request::CreateTask {
         calendar_id: pim.tasks.as_str().into(),
@@ -453,11 +454,14 @@ async fn contacts_and_tasks_are_undone_through_the_dav_servers() {
         },
     )
     .await;
-    assert_eq!(change_of(&updated), change_of(&completed));
+    assert_ne!(change_of(&updated), change_of(&completed));
     pim.undone(&change_of(&completed), None).await;
     let back = pim.task(parent.id.as_str()).await.unwrap();
-    assert_eq!(back.fields.title, "Ship release");
+    assert_eq!(back.fields.title, "Ship release now");
     assert_eq!(back.fields.status, TaskStatus::NeedsAction);
+    pim.undone(&change_of(&updated), None).await;
+    let back = pim.task(parent.id.as_str()).await.unwrap();
+    assert_eq!(back.fields.title, "Ship release");
 
     // A task deleted with its subtask: both return, still related.
     pim.advance(NEXT_CHANGE);

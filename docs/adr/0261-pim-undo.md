@@ -28,7 +28,9 @@ RFC 6638 CalDAV) mails them on every write.
 3. **One write, one change.** A change extends the change before it when the same actor changed the same main item
    within `PIM_CHANGE_MERGE_SECS` (2 s), that change is still the item's newest and not undone, and nobody changed the
    items in between (the digests match). This joins requests that one MCP or plug-in write runs one after another; the
-   audit entry keeps the first handle, which is now the whole write's.
+   audit entry keeps the first handle, which is now the whole write's. Only agents and plug-ins extend
+   (`NewPimChange.extends`): the local user's and a remote session's saves are each their own change, or an event
+   created and deleted (or edited) within the window would vanish on Undo (found at integration).
 4. **Changed since = another digest.** The digest is a SHA-256 of the parsed item without what the store recomputes or
    the sync changes without a change (`sync`, `updated_at`, `read_only`, subtask, group and link lists). An undo whose
    items no longer match is refused with `pim-undo-issue-changed-since`; it never overwrites a newer version.

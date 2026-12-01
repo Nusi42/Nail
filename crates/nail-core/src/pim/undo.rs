@@ -338,6 +338,7 @@ impl Service {
             main,
             parts,
             mail_sent,
+            extends: crate::mail_actions::is_agent_actor(actor),
         };
         let now = self.pim_now();
         let recorded = self

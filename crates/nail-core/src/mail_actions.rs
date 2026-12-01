@@ -90,12 +90,22 @@ pub(crate) fn remote_actor(session: &impl std::fmt::Display) -> String {
     format!("remote:{session}")
 }
 
+/// The actor prefix of an MCP client.
+const MCP_ACTOR_PREFIX: &str = "mcp:";
+/// The actor prefix of a plug-in.
+const PLUGIN_ACTOR_PREFIX: &str = "plugin:";
+
 /// The batch actor of an MCP client or a plug-in.
 pub(crate) fn agent_actor(actor: &ActionActor) -> String {
     match actor {
-        ActionActor::McpClient { client_id } => format!("mcp:{client_id}"),
-        ActionActor::Plugin { plugin_id } => format!("plugin:{plugin_id}"),
+        ActionActor::McpClient { client_id } => format!("{MCP_ACTOR_PREFIX}{client_id}"),
+        ActionActor::Plugin { plugin_id } => format!("{PLUGIN_ACTOR_PREFIX}{plugin_id}"),
     }
+}
+
+/// Whether `actor` is an MCP client's or a plug-in's ([`agent_actor`]).
+pub(crate) fn is_agent_actor(actor: &str) -> bool {
+    actor.starts_with(MCP_ACTOR_PREFIX) || actor.starts_with(PLUGIN_ACTOR_PREFIX)
 }
 
 /// Whose batches `actor` may undo (`only_of` of the store's undo): its
@@ -1289,6 +1299,8 @@ mod tests {
         assert_eq!(remote_actor(&"s1"), "remote:s1");
         assert_eq!(agent_actor(&ActionActor::mcp_client("c1")), "mcp:c1");
         assert_eq!(agent_actor(&ActionActor::plugin("p.x")), "plugin:p.x");
+        assert!(is_agent_actor("mcp:c1") && is_agent_actor("plugin:p.x"));
+        assert!(!is_agent_actor(USER_ACTOR) && !is_agent_actor(&remote_actor(&"s1")));
         assert_eq!(FolderRole::Trash.as_str(), "trash");
         assert_eq!(FolderRole::Archive.as_str(), "archive");
     }

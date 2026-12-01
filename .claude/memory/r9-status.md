@@ -37,6 +37,10 @@ release notes "Nail 0.8.14":**
   `NAIL_UPDATE_SNAPSHOTS=1 cargo test -p nail-config --test integration` (default-layout / default-theme JSON,
   theme schema), then `NAIL_UPDATE_SNAPSHOTS=1 cargo test -p nail-api` (ts-vectors `menus.json`). Packages that
   may not touch the fixtures leave Vitest tests reading the stale default layout green (menus.test.tsx).
+- Only agents and plug-ins extend a PIM change with a quick second write (`NewPimChange.extends`,
+  `mail_actions::is_agent_actor`); when the user's create and delete within 2 s were joined, Undo made the event
+  vanish (found by `r9-p3-pim-undo.spec.ts`, which had never run against the core before integration).
+- Package e2e specs written against the mock only fail at integration: run every new spec against the real core.
 - `widgets/Toolbar.tsx` measures each item with its margins (`itemRoom`); without them a separator's margins made
   the reader toolbar overflow by a few pixels once the shell divider was gone.
 - A split with `resizable=#false` draws no divider: panes beside it are a few pixels wider, which moves visual
