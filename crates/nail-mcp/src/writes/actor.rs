@@ -36,7 +36,8 @@ use nail_store::{McpAuditRecord, Store};
 pub use super::pim::PimDelete;
 use super::plan::Plan;
 use super::{
-    Ctx, WriteOutcome, WriteSettings, audit_detail, audit_outcome, mail, pim, with_confirmation,
+    Ctx, WriteOutcome, WriteSettings, audit_detail, audit_outcome, audit_undo, mail, pim,
+    with_confirmation,
 };
 use crate::access::Access;
 use crate::data::McpData;
@@ -134,7 +135,7 @@ fn failure(failure: Failure) -> ApiError {
 
 /// The audit name of an actor's write: `plugin:<id> <operation>`.
 pub fn actor_audit_name(by: &ActionAttribution, operation: &str) -> String {
-    format!("{}:{} {operation}", by.actor.kind_str(), by.actor.id_str())
+    by.actor.audit_name(operation)
 }
 
 impl<D: McpData> ActorWrites<D> {
@@ -271,9 +272,11 @@ impl<D: McpData> ActorWrites<D> {
         plan: Option<&Plan>,
         result: Result<&McpWriteResult, &ApiError>,
     ) {
+        let mut undo = None;
         let (outcome, detail) = match (plan, result) {
             (Some(plan), Ok(done)) => {
                 let written = WriteOutcome::Result(done.clone());
+                undo = audit_undo(plan, &written);
                 (audit_outcome(&written), Some(audit_detail(plan, &written)))
             }
             (Some(plan), Err(err))
@@ -296,15 +299,9 @@ impl<D: McpData> ActorWrites<D> {
             name: actor_audit_name(by, operation),
             outcome,
             detail,
+            undo,
         };
-        if let Err(err) = self
-            .shared
-            .store
-            .call(move |s| s.append_mcp_audit(&record))
-            .await
-        {
-            tracing::warn!(%err, "cannot write the audit entry of an actor's write");
-        }
+        self.shared.append_audit(record).await;
     }
 
     async fn plan(&self, access: &Access, name: &str, write: ActorWrite) -> Result<Plan, Failure> {

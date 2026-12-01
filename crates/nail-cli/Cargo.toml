@@ -9,6 +9,8 @@ publish.workspace = true
 
 [dependencies]
 nail-api.workspace = true
+# The git commit and date of the build for About Nail (R9).
+nail-build-info.workspace = true
 nail-config.workspace = true
 nail-core = { workspace = true, features = ["demo"] }
 nail-server.workspace = true
@@ -27,6 +29,9 @@ tempfile.workspace = true
 tokio-tungstenite.workspace = true
 futures-util.workspace = true
 url.workspace = true
+
+[build-dependencies]
+nail-build-info.workspace = true
 
 [dev-dependencies]
 pretty_assertions.workspace = true

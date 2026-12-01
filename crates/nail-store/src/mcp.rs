@@ -6,15 +6,22 @@
 //! plain hash is enough (no password hashing needed). Client ids are
 //! `mcp-<n>`.
 
+use nail_api::agents::ActionActor;
 use nail_api::mcp::{
     McpAuditEntry, McpCallKind, McpClient, McpGrant, McpOutcome, McpRateLimits, McpScope,
 };
-use nail_api::{AccountId, FolderId, McpClientId};
+use nail_api::{AccountId, FolderId, McpClientId, PluginId};
 use rusqlite::{OptionalExtension, Row, Transaction, params};
 use sha2::{Digest, Sha256};
 
 use crate::error::{Error, Result};
 use crate::store::Store;
+use crate::undo::{AuditUndo, audit_state};
+
+/// Schema v27 (R9, ADR 0259): what an audited write recorded about its
+/// undo ([`AuditUndo`] as JSON; `NULL` for reads, refusals and entries
+/// from before R9).
+pub(crate) const V27: &str = "ALTER TABLE mcp_audit ADD COLUMN undo TEXT;";
 
 /// The stored form of a bearer token: lowercase hex SHA-256.
 pub fn hash_mcp_token(token: &str) -> String {
@@ -169,6 +176,23 @@ pub struct McpAuditRecord {
     pub outcome: McpOutcome,
     /// Diagnostic detail.
     pub detail: Option<String>,
+    /// A write's undo (R9): the batch or change it recorded, or why it has
+    /// none; `None` for reads and refused calls.
+    pub undo: Option<AuditUndo>,
+}
+
+/// Which audit entries [`Store::mcp_audit_page`] lists.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct McpAuditQuery {
+    /// Entries of this client; `None` = of all clients.
+    pub client: Option<McpClientId>,
+    /// Only the writes of this plug-in (audit names starting with
+    /// [`ActionActor::audit_prefix`]).
+    pub plugin: Option<PluginId>,
+    /// Only entries with a smaller id; `None` = the newest.
+    pub before: Option<u64>,
+    /// Maximum number of entries.
+    pub limit: u32,
 }
 
 /// A client that is not revoked ([`Error::Conflict`] for a revoked one).
@@ -374,10 +398,16 @@ impl Store {
         let client = record.client_id.as_ref().map(parse_client_id).transpose()?;
         let kind = enum_str(record.kind)?;
         let outcome = enum_str(record.outcome)?;
+        let undo = record
+            .undo
+            .as_ref()
+            .map(serde_json::to_string)
+            .transpose()?;
         self.with_conn(|conn| {
             conn.execute(
-                "INSERT INTO mcp_audit (client_id, client_name, at, kind, name, outcome, detail)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                "INSERT INTO mcp_audit (client_id, client_name, at, kind, name, outcome, detail,
+                                        undo)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
                 params![
                     client,
                     record.client_name,
@@ -385,7 +415,8 @@ impl Store {
                     kind,
                     record.name,
                     outcome,
-                    record.detail
+                    record.detail,
+                    undo
                 ],
             )?;
             Ok(u64::try_from(conn.last_insert_rowid()).unwrap_or_default())
@@ -393,37 +424,69 @@ impl Store {
     }
 
     /// A page of the audit log, newest first: entries of one client (or
-    /// all) with an id below `before` (or the newest).
+    /// all) with an id below `before` (or the newest); the undo states as
+    /// of now ([`Self::mcp_audit_page`]).
     pub fn list_mcp_audit(
         &self,
         client: Option<&McpClientId>,
         before: Option<u64>,
         limit: u32,
     ) -> Result<Vec<McpAuditEntry>> {
-        let client = client.map(parse_client_id).transpose()?;
-        let before = before.map(|b| i64::try_from(b).unwrap_or(i64::MAX));
+        let query = McpAuditQuery {
+            client: client.cloned(),
+            plugin: None,
+            before,
+            limit,
+        };
+        self.mcp_audit_page(&query, nail_util::time::unix_now())
+    }
+
+    /// A page of the audit log, newest first, with each write's undo state
+    /// at `now` (Unix seconds; R9).
+    pub fn mcp_audit_page(&self, query: &McpAuditQuery, now: i64) -> Result<Vec<McpAuditEntry>> {
+        let client = query.client.as_ref().map(parse_client_id).transpose()?;
+        let before = query.before.map(|b| i64::try_from(b).unwrap_or(i64::MAX));
+        let prefix = query
+            .plugin
+            .as_ref()
+            .map(|p| ActionActor::plugin(p.clone()).audit_prefix());
         self.with_conn(|conn| {
             let mut stmt = conn.prepare_cached(&format!(
                 "SELECT id, client_id, client_name, strftime({RFC3339}, at, 'unixepoch'),
-                        kind, name, outcome, detail
+                        kind, name, outcome, detail, undo
                  FROM mcp_audit
                  WHERE (?1 IS NULL OR client_id = ?1) AND (?2 IS NULL OR id < ?2)
+                   AND (?4 IS NULL OR substr(name, 1, length(?4)) = ?4)
                  ORDER BY id DESC LIMIT ?3"
             ))?;
-            let rows = stmt.query_map(params![client, before, limit], |r| {
-                Ok(McpAuditEntry {
-                    id: r.get::<_, i64>(0)?.try_into().unwrap_or_default(),
-                    client_id: r.get::<_, Option<i64>>(1)?.map(client_id),
-                    client_name: r.get(2)?,
-                    at: r.get(3)?,
-                    kind: enum_from(4, r.get(4)?)?,
-                    name: r.get(5)?,
-                    outcome: enum_from(6, r.get(6)?)?,
-                    detail: r.get(7)?,
-                    localized: None,
-                })
+            let rows = stmt.query_map(params![client, before, query.limit, prefix], |r| {
+                Ok((
+                    McpAuditEntry {
+                        id: r.get::<_, i64>(0)?.try_into().unwrap_or_default(),
+                        client_id: r.get::<_, Option<i64>>(1)?.map(client_id),
+                        client_name: r.get(2)?,
+                        at: r.get(3)?,
+                        kind: enum_from(4, r.get(4)?)?,
+                        name: r.get(5)?,
+                        outcome: enum_from(6, r.get(6)?)?,
+                        detail: r.get(7)?,
+                        localized: None,
+                        undo: None,
+                    },
+                    r.get::<_, Option<String>>(8)?,
+                ))
             })?;
-            Ok(rows.collect::<rusqlite::Result<_>>()?)
+            let rows = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+            let mut entries = Vec::with_capacity(rows.len());
+            for (mut entry, undo) in rows {
+                // Unreadable JSON (a newer build's form) shows no undo.
+                let undo = undo.and_then(|u| serde_json::from_str::<AuditUndo>(&u).ok());
+                if let Some(undo) = undo {
+                    entry.undo = Some(audit_state(conn, undo, now)?);
+                }
+                entries.push(entry);
+            }
+            Ok(entries)
         })
     }
 
@@ -557,6 +620,7 @@ mod tests {
                         McpOutcome::Allowed
                     },
                     detail: (i == 4).then(|| "missing scope read".into()),
+                    undo: None,
                 })
                 .unwrap();
         }
@@ -574,6 +638,78 @@ mod tests {
         assert_eq!(own.len(), 3);
         assert_eq!(store.purge_mcp_audit(2).unwrap(), 2);
         assert_eq!(store.list_mcp_audit(None, None, 10).unwrap().len(), 3);
+    }
+
+    #[test]
+    fn audit_entries_keep_their_undo_and_filter_by_plugin() {
+        use nail_api::undo::{ChangeUndo, NotUndoableReason, UndoHandle};
+        let store = Store::open_in_memory().unwrap();
+        let plugin = ActionActor::plugin("org.example.sorter");
+        let other = ActionActor::plugin("org.example.sorter2");
+        let handle = UndoHandle::Mail {
+            batch_id: "batch-1".into(),
+        };
+        let record = |name: String, undo: Option<AuditUndo>| McpAuditRecord {
+            client_id: None,
+            client_name: "Sorter".into(),
+            at: 1000,
+            kind: McpCallKind::Tool,
+            name,
+            outcome: McpOutcome::Allowed,
+            detail: None,
+            undo,
+        };
+        store
+            .with_conn(|conn| {
+                conn.execute(
+                    "INSERT INTO mail_batches (actor, kind, created_at, message_count)
+                     VALUES ('plugin:org.example.sorter', 'archive', 1000, 2)",
+                    [],
+                )?;
+                Ok(())
+            })
+            .unwrap();
+        for (name, undo) in [
+            (
+                plugin.audit_name("mail.organize"),
+                Some(AuditUndo::Handle(handle.clone())),
+            ),
+            (
+                plugin.audit_name("mail.send"),
+                Some(AuditUndo::NotUndoable(NotUndoableReason::MailSent)),
+            ),
+            (other.audit_name("mail.organize"), None),
+            ("tools/list".to_owned(), None),
+        ] {
+            store.append_mcp_audit(&record(name, undo)).unwrap();
+        }
+        let query = McpAuditQuery {
+            plugin: Some("org.example.sorter".into()),
+            limit: 10,
+            ..McpAuditQuery::default()
+        };
+        let page = store.mcp_audit_page(&query, 1500).unwrap();
+        assert_eq!(
+            page.iter().map(|e| e.undo.clone()).collect::<Vec<_>>(),
+            [
+                Some(ChangeUndo::NotUndoable {
+                    reason: NotUndoableReason::MailSent
+                }),
+                Some(ChangeUndo::Undoable {
+                    handle: handle.clone(),
+                    until: "1970-01-01T01:16:40Z".into(),
+                }),
+            ]
+        );
+        let later = store.mcp_audit_page(&query, 5000).unwrap();
+        assert_eq!(later[1].undo, Some(ChangeUndo::Expired { handle }));
+        let all = McpAuditQuery {
+            limit: 10,
+            ..McpAuditQuery::default()
+        };
+        let all = store.mcp_audit_page(&all, 1500).unwrap();
+        assert_eq!(all.len(), 4);
+        assert_eq!(all[0].undo, None);
     }
 
     #[test]

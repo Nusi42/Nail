@@ -4351,6 +4351,7 @@ dependencies = [
  "clap",
  "futures-util",
  "nail-api",
+ "nail-build-info",
  "nail-core",
  "nail-mapi",
  "nail-proxy",
@@ -4422,6 +4423,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "nail-build-info"
+version = "0.8.13"
+
+[[package]]
 name = "nail-cli"
 version = "0.8.13"
 dependencies = [
@@ -4429,6 +4434,7 @@ dependencies = [
  "clap",
  "futures-util",
  "nail-api",
+ "nail-build-info",
  "nail-config",
  "nail-core",
  "nail-mcp",

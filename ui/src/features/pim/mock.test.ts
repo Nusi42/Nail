@@ -184,7 +184,7 @@ describe("recurrence expansion (mock)", () => {
 describe("pim mock", () => {
   it("routes exactly its requests", () => {
     expect(new Set(PIM_REQUESTS).size).toBe(PIM_REQUESTS.length);
-    expect(PIM_REQUESTS).toHaveLength(57);
+    expect(PIM_REQUESTS).toHaveLength(58);
     expect(isPimRequest({ type: "ListPimSources" })).toBe(true);
     expect(isPimRequest({ type: "Ping" })).toBe(false);
   });
@@ -412,6 +412,7 @@ describe("pim mock", () => {
       CompleteTask: { type: "CompleteTask", task_id: "tk-groceries", completed: true },
       MoveTask: { type: "MoveTask", task_id: "tk-groceries", calendar_id: "cal-work" },
       DeleteTask: { type: "DeleteTask", task_id: "nope", with_subtasks: false },
+      UndoPimChange: { type: "UndoPimChange", change_id: "change-1", send_update: null },
       TaskFromMessage: { type: "TaskFromMessage", message_id: t.data.messages[0]?.id ?? "" },
       SearchPim: { type: "SearchPim", query: "review", kinds: [], limit: 10 },
       PreviewPimImport: {

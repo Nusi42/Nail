@@ -127,6 +127,7 @@
 #[macro_use]
 mod labels;
 
+pub mod about;
 pub mod accounts;
 pub mod agents;
 pub mod appearance;
@@ -182,6 +183,7 @@ pub mod triage;
 pub mod ts_constants;
 pub mod ts_vectors;
 pub mod ui_state;
+pub mod undo;
 pub mod views;
 pub mod windows;
 
@@ -232,7 +234,7 @@ pub use ids::{
     PluginDialogId, PluginId, ReminderId, RemoteDeviceId, RemoteSessionId, RemoteUserId, RuleId,
     RuleRunId, SavedSearchId, SendVetoId, TaskId, ThreadId,
 };
-pub use ids::{JobId, MailBatchId, PinPromptId, PrintJobId};
+pub use ids::{JobId, MailBatchId, PimChangeId, PinPromptId, PrintJobId};
 pub use launch::{LaunchRequest, MailtoLink};
 pub use links::LinkOutcome;
 pub use localized::{LocalizedMessage, MessageArg};
@@ -312,6 +314,8 @@ pub fn export_typescript(out_dir: &Path) -> Result<Vec<String>, ts_rs::ExportErr
     // P3 (ADR 0164): the UI shows the reach of a conversation and the issues.
     ConversationReach::export_all(&cfg)?;
     mail_actions::MailActionIssue::export_all(&cfg)?;
+    // R9 (ADR 0259): the issue of a refused PIM undo (the error's id).
+    undo::PimUndoIssue::export_all(&cfg)?;
     // M2a types reachable only through optional fields, or not at all.
     security::AuthVerdict::export_all(&cfg)?;
     SecurityStatus::export_all(&cfg)?;

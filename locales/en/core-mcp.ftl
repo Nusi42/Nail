@@ -81,3 +81,5 @@ mcp-tool-audit-rate-limited = Refused: the client called too often ({ $limit }).
 
 # $actor = the client's name, $summary = what it wants to do.
 mcp-tool-bridge-confirmation-pending = { $actor } is waiting for your confirmation: { $summary } Nail runs without its window, so answer in your MCP client if it asks you, or the request expires.
+
+## R9 (ADR 0259): the undo of agent and plug-in mail writes

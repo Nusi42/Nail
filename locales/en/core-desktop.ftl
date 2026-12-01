@@ -84,3 +84,11 @@ desktop-open-settings-failed = Nail could not open Settings → Default apps.
 
 link-unsupported = Nail does not open links of this kind.
 link-open-failed = Nail could not open the link in your browser.
+
+## About Nail (BuildChannel, AboutHost; R9, ADR 0259)
+
+about-channel-stable = Release
+about-channel-prerelease = Pre-release
+about-channel-development = { install-kind-development }
+about-host-desktop = { settings-section-desktop }
+about-host-server = Web

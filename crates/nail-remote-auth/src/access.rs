@@ -136,6 +136,8 @@ pub fn required_access(request: &Request) -> RequestAccess {
         ),
         Request::ResolveMailTargets { .. } => ("ResolveMailTargets", Scope(S::Read)),
         Request::UndoMailAction { .. } => ("UndoMailAction", Scope(S::Organize)),
+        // R9 (ADR 0259): a calendar, contact or task change.
+        Request::UndoPimChange { .. } => ("UndoPimChange", Scope(S::Pim)),
 
         // --- Threads and search ---
         Request::ListThreads { .. } => ("ListThreads", Scope(S::Read)),
@@ -518,6 +520,8 @@ pub fn required_access(request: &Request) -> RequestAccess {
         // --- M4b desktop (ADR 0087): installation, updater, tray, default
         // apps and first run belong to the desktop that runs them ---
         Request::GetInstallation => ("GetInstallation", DesktopOnly),
+        // R9: About Nail, in web mode too (desktop-only facts left out).
+        Request::GetAbout => ("GetAbout", Session),
         Request::GetUpdateStatus => ("GetUpdateStatus", DesktopOnly),
         Request::SetUpdateSettings { .. } => ("SetUpdateSettings", DesktopOnly),
         Request::CheckForUpdates => ("CheckForUpdates", DesktopOnly),

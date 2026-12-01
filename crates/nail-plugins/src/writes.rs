@@ -906,6 +906,7 @@ pub fn result_json(result: &McpWriteResult) -> Value {
             created,
             draft_id,
             confirmation_id,
+            ..
         } => {
             let mut v = json!({ "status": "done", "opIds": op_ids, "created": created });
             if let Some(id) = draft_id {
@@ -1337,6 +1338,7 @@ mod tests {
             created: vec!["t1".into()],
             draft_id: None,
             confirmation_id: Some("c1".into()),
+            undo: None,
         };
         assert_eq!(
             result_json(&done),
@@ -1347,6 +1349,7 @@ mod tests {
             created: vec![],
             draft_id: Some("draft-3".into()),
             confirmation_id: None,
+            undo: None,
         };
         assert_eq!(result_json(&saved)["draftId"], "draft-3");
         assert_eq!(

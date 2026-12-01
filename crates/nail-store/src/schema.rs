@@ -409,6 +409,12 @@ pub(crate) const MIGRATIONS: &[Migration] = &[
     },
     // Schema v26 (R8, ADR 0251): unsure junk verdicts.
     Migration::sql(crate::triage::V26),
+    // Schema v27 (R9, ADR 0259): the undo of an MCP or plug-in write on its
+    // audit entry.
+    Migration::sql(crate::mcp::V27),
+    // Schema v28 (R9, ADR 0259): calendar, contact and task changes with
+    // their inverse, for undo.
+    Migration::sql(crate::pim::changes::V28),
 ];
 
 /// The schema version this build creates and understands.
@@ -597,6 +603,7 @@ mod tests {
                 "notify_overrides",
                 "op_queue",
                 "outbox",
+                "pim_changes",
                 "pim_collections",
                 "pim_contact_emails",
                 "pim_contact_links",

@@ -114,9 +114,11 @@ use crate::triage::{
 };
 use crate::windows::{PopOut, PopOutChange, WindowState, WindowStates};
 // M4c (ADR 0094).
+use crate::about::AboutFacts;
 use crate::backup::{BackupContents, BackupManifest, RestorePlan};
 use crate::desktop::PathPick;
 use crate::diagnostics::{DiagnosticsBundle, DiagnosticsManifest, DiagnosticsOptions};
+use crate::ids::PimChangeId;
 use crate::ids::{JobId, PinPromptId, PrintJobId};
 use crate::palette::RecentActions;
 use crate::portability::{
@@ -126,6 +128,7 @@ use crate::portability::{
 use crate::print::{PdfFile, PrintJob, PrintOptions, PrintTarget};
 use crate::recovery::RecoveryKeyStatus;
 use crate::security::CryptoTechnology;
+use crate::undo::{AgentMailChange, PimUndo, PimUndoResult};
 // M5a (ADR 0102).
 use crate::appearance::{Appearance, SystemAppearance, ThemePreferences};
 // M5d (ADR 0131).
@@ -379,6 +382,23 @@ pub enum Request {
     UndoMailAction {
         /// The batch ([`crate::mail_actions::MailActionResult::batch_id`]).
         batch_id: MailBatchId,
+    },
+    /// Undo a calendar, contact or task change (R9, ADR 0259;
+    /// [`crate::undo::PimUndo::change_id`]): writes the item's previous
+    /// version back through the operation queue, or deletes the item the
+    /// change created. Answered with [`Response::PimChangeUndone`] — an
+    /// [`PimUndoResult::Ask`] when mail went out with the change and
+    /// `send_update` is `null`; `not_found` with `pim-undo-issue-expired`,
+    /// `conflict` with `pim-undo-issue-undone-already` / `-changed-since` /
+    /// `-not-undoable`.
+    UndoPimChange {
+        /// The change.
+        change_id: PimChangeId,
+        /// For a change whose mail went out: send the attendees an update
+        /// (or a cancellation) with the undo (`true`) or not (`false`);
+        /// `null` = ask ([`PimUndoResult::Ask`]).
+        #[serde(default)]
+        send_update: Option<bool>,
     },
 
     // --- Threads and search ---
@@ -774,6 +794,10 @@ pub enum Request {
         /// Entries of this client; `null` = of all clients.
         #[serde(default)]
         client_id: Option<McpClientId>,
+        /// Only the writes of this plug-in (the plug-in activity view, R9);
+        /// `null` = no such filter.
+        #[serde(default)]
+        plugin_id: Option<PluginId>,
         /// Only entries with a smaller id (paging); `null` = the newest.
         #[serde(default)]
         before: Option<u64>,
@@ -2681,6 +2705,10 @@ pub enum Request {
     /// architecture, update policy, MAPI component). Answered with
     /// [`Response::Installation`].
     GetInstallation,
+    /// What "About Nail" shows (R9, ADR 0259): the build, the host, the
+    /// desktop facts when the desktop app serves the UI. Answered in web
+    /// mode too, with [`Response::About`].
+    GetAbout,
     /// The updater's settings and state. Answered with
     /// [`Response::UpdateStatus`].
     GetUpdateStatus,
@@ -3541,6 +3569,11 @@ pub enum Response {
         /// What was done, the batch to undo and the touched messages.
         result: MailActionResult,
     },
+    /// Answer to [`Request::UndoPimChange`] (R9).
+    PimChangeUndone {
+        /// Done, or what to ask first.
+        result: PimUndoResult,
+    },
     /// Answer to [`Request::ResolveMailTargets`] (P3).
     MailTargets {
         /// The messages the action would touch.
@@ -4061,6 +4094,10 @@ pub enum Response {
     PimDeleted {
         /// The queued operations (empty for local items).
         op_ids: Vec<OpId>,
+        /// The change's undo (R9); absent when it cannot be undone.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        undo: Option<PimUndo>,
     },
     /// Answer to [`Request::ListEventInstances`].
     EventInstances {
@@ -4085,6 +4122,10 @@ pub enum Response {
         split: Option<Box<CalendarEvent>>,
         /// The queued operations.
         op_ids: Vec<OpId>,
+        /// The change's undo (R9); absent when it cannot be undone.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        undo: Option<PimUndo>,
     },
     /// Answer to [`Request::EventFromMessage`].
     EventSuggested {
@@ -4146,6 +4187,10 @@ pub enum Response {
         contact: Box<Contact>,
         /// The queued operations.
         op_ids: Vec<OpId>,
+        /// The change's undo (R9); absent when it cannot be undone.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        undo: Option<PimUndo>,
     },
     /// Answer to [`Request::SearchContacts`].
     ContactMatches {
@@ -4196,6 +4241,10 @@ pub enum Response {
         task: Box<Task>,
         /// The queued operations.
         op_ids: Vec<OpId>,
+        /// The change's undo (R9); absent when it cannot be undone.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        undo: Option<PimUndo>,
     },
     /// Answer to [`Request::TaskFromMessage`].
     TaskSuggested {
@@ -4387,6 +4436,11 @@ pub enum Response {
     Installation {
         /// The facts.
         info: Box<InstallationInfo>,
+    },
+    /// Answer to [`Request::GetAbout`] (R9).
+    About {
+        /// The facts.
+        facts: Box<AboutFacts>,
     },
     /// Answer to [`Request::GetUpdateStatus`], [`Request::SetUpdateSettings`],
     /// [`Request::CheckForUpdates`] and [`Request::DownloadUpdate`].
@@ -5038,6 +5092,14 @@ pub enum Event {
         by: Box<ActionAttribution>,
         /// The edit.
         edit: ComposerEdit,
+    },
+    /// An MCP client or plug-in changed mail as one undoable batch (R9,
+    /// ADR 0259): the mail window's notice with Undo
+    /// ([`Request::UndoMailAction`]). Not sent for the user's own actions
+    /// (the UI has their answer).
+    AgentChangedMail {
+        /// Who did what, and the batch.
+        change: Box<AgentMailChange>,
     },
     /// A plug-in's jobs, hooks or CPU use changed; the plug-in manager
     /// refetches [`Request::GetPluginActivity`].
@@ -6029,10 +6091,34 @@ mod tests {
     fn m3a_responses_and_events_serialize() {
         let deleted = Response::PimDeleted {
             op_ids: vec!["op-1".into()],
+            undo: None,
         };
         assert_eq!(
             serde_json::to_value(&deleted).unwrap(),
             json!({"type": "PimDeleted", "op_ids": ["op-1"]})
+        );
+        // R9: the change to undo.
+        let undoable = Response::PimDeleted {
+            op_ids: vec![],
+            undo: Some(PimUndo {
+                change_id: "change-2".into(),
+                until: "2026-12-01T10:00:00Z".into(),
+            }),
+        };
+        assert_eq!(
+            serde_json::to_value(&undoable).unwrap(),
+            json!({"type": "PimDeleted", "op_ids": [], "undo": {
+                "change_id": "change-2", "until": "2026-12-01T10:00:00Z"}})
+        );
+        let undo: Request =
+            serde_json::from_value(json!({"type": "UndoPimChange", "change_id": "change-2"}))
+                .unwrap();
+        assert_eq!(
+            undo,
+            Request::UndoPimChange {
+                change_id: "change-2".into(),
+                send_update: None,
+            }
         );
         let changed = Event::EventsChanged {
             calendar_ids: vec!["c1".into()],

@@ -1,0 +1,13 @@
+[package]
+name = "nail-build-info"
+description = "The build's git commit and date for \"About Nail\": read by the binaries' build scripts (local git, no network), embedded with a macro"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

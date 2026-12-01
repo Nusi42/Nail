@@ -224,7 +224,8 @@ async fn run_headless(
     token: String,
 ) -> anyhow::Result<()> {
     let catalog = messages::catalog();
-    let options = ServiceOptions::new(&dirs.data, &dirs.config);
+    let mut options = ServiceOptions::new(&dirs.data, &dirs.config);
+    options.build = nail_build_info::build_info!();
     let service = Service::open(options).localized(|| {
         LocalizedMessage::new("cli-cannot-open-data-dir")
             .arg("dir", dirs.data.display().to_string())

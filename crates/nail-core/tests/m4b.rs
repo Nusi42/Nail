@@ -201,6 +201,41 @@ async fn without_the_desktop_only_the_first_run_is_served() {
     assert_eq!(again, state);
 }
 
+/// R9 (ADR 0259): About Nail is answered with and without the desktop
+/// shell; its desktop facts only with it.
+#[tokio::test]
+async fn about_nail_names_the_build_with_and_without_the_desktop() {
+    use nail_api::about::{AboutHost, BuildChannel, BuildInfo, NAIL_LICENCE};
+    async fn about(service: &Service) -> nail_api::about::AboutFacts {
+        match service.handle(Request::GetAbout).await {
+            Response::About { facts } => *facts,
+            other => panic!("{other:?}"),
+        }
+    }
+    let (served, _d, _c) = nail_core::testing::TempService::quiet_with(&[], |o| {
+        o.build = BuildInfo::new(
+            "0.8.14",
+            Some("0123456789abcdef"),
+            Some("2026-12-01T09:00:00Z"),
+            false,
+        );
+    })
+    .into_parts();
+    let facts = about(&served).await;
+    assert_eq!(facts.host, AboutHost::Server);
+    assert_eq!(facts.build.commit.as_deref(), Some("0123456789abcdef"));
+    assert_eq!(facts.build.channel, BuildChannel::Stable);
+    assert_eq!(facts.installation, None);
+    assert_eq!(facts.licence, NAIL_LICENCE);
+    assert!(facts.data_dir.is_some());
+
+    let (desktop, _d2, _c2) = desktop_service(Some(FakeHost::with(nsis())));
+    let facts = about(&desktop).await;
+    assert_eq!(facts.host, AboutHost::Desktop);
+    assert_eq!(facts.installation, Some(nsis()));
+    assert_eq!(facts.build, BuildInfo::unknown());
+}
+
 /// ADR 0202: the desktop app's features (start with the system, default
 /// apps, Simple MAPI) are reported only with a desktop host, and only where
 /// the system has them.

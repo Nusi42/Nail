@@ -82,6 +82,7 @@ import type { OutboxId } from "./OutboxId";
 import type { PairingId } from "./PairingId";
 import type { PasskeyId } from "./PasskeyId";
 import type { PathPick } from "./PathPick";
+import type { PimChangeId } from "./PimChangeId";
 import type { PimImportSource } from "./PimImportSource";
 import type { PimItemKind } from "./PimItemKind";
 import type { PimItemRef } from "./PimItemRef";
@@ -312,7 +313,17 @@ action: MailAction, } | { "type": "UndoMailAction",
 /**
  * The batch ([`crate::mail_actions::MailActionResult::batch_id`]).
  */
-batch_id: MailBatchId, } | { "type": "ListThreads", 
+batch_id: MailBatchId, } | { "type": "UndoPimChange", 
+/**
+ * The change.
+ */
+change_id: PimChangeId, 
+/**
+ * For a change whose mail went out: send the attendees an update
+ * (or a cancellation) with the undo (`true`) or not (`false`);
+ * `null` = ask ([`PimUndoResult::Ask`]).
+ */
+send_update: boolean | null, } | { "type": "ListThreads", 
 /**
  * The folder (real or virtual).
  */
@@ -607,6 +618,11 @@ client_id: McpClientId, } | { "type": "ListMcpAudit",
  * Entries of this client; `null` = of all clients.
  */
 client_id: McpClientId | null, 
+/**
+ * Only the writes of this plug-in (the plug-in activity view, R9);
+ * `null` = no such filter.
+ */
+plugin_id: PluginId | null, 
 /**
  * Only entries with a smaller id (paging); `null` = the newest.
  */
@@ -2160,7 +2176,7 @@ client_id: string | null, } | { "type": "OverrideSendVeto",
 /**
  * The veto ([`Response::SendVetoed`]).
  */
-veto_id: SendVetoId, } | { "type": "GetInstallation" } | { "type": "GetUpdateStatus" } | { "type": "SetUpdateSettings", 
+veto_id: SendVetoId, } | { "type": "GetInstallation" } | { "type": "GetAbout" } | { "type": "GetUpdateStatus" } | { "type": "SetUpdateSettings", 
 /**
  * The new settings.
  */

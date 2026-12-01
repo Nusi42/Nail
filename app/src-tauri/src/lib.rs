@@ -179,6 +179,7 @@ impl AppArgs {
             "--config-dir",
         )?;
         let mut options = ServiceOptions::new(data_dir, config_dir);
+        options.build = nail_build_info::build_info!();
         options.locale.clone_from(&self.locale);
         // OAuth2 sign-ins open the system browser.
         options.open_browser = true;

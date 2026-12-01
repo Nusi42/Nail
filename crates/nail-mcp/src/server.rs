@@ -199,7 +199,7 @@ impl<D: McpData> Shared<D> {
         outcome: McpOutcome,
         detail: Option<String>,
     ) {
-        let record = McpAuditRecord {
+        self.append_audit(McpAuditRecord {
             client_id: client.map(|c| c.id.clone()),
             client_name: client.map(|c| c.name.clone()).unwrap_or_default(),
             at: now(),
@@ -207,7 +207,14 @@ impl<D: McpData> Shared<D> {
             name: name.to_owned(),
             outcome,
             detail,
-        };
+            undo: None,
+        })
+        .await;
+    }
+
+    /// Appends `record` to the audit log; failures are logged, never
+    /// returned.
+    pub(crate) async fn append_audit(&self, record: McpAuditRecord) {
         if let Err(err) = self.store.call(move |s| s.append_mcp_audit(&record)).await {
             tracing::warn!(%err, "cannot write the MCP audit log");
         }

@@ -6,14 +6,15 @@
  * kept), names are unique among active clients, revoked clients keep their
  * audit entries, every change emits `McpClientsChanged`.
  */
-import type {
-  McpAuditEntry,
-  McpClient,
-  McpGrant,
-  McpServerInfo,
-  McpSettings,
-  Request,
-  Response,
+import {
+  PLUGIN_AUDIT_NAME_PREFIX,
+  type McpAuditEntry,
+  type McpClient,
+  type McpGrant,
+  type McpServerInfo,
+  type McpSettings,
+  type Request,
+  type Response,
 } from "../../api/generated";
 import { errorResponse, type MockCore } from "../../api/mockMail";
 
@@ -213,8 +214,13 @@ export function answerMcp(core: MockCore, request: McpRequest): Response {
     case "ListMcpAudit": {
       const limit = Math.min(Math.max(request.limit, 1), 500);
       const before = request.before;
+      // R9: a plug-in's writes (`plugin:<id> <operation>`).
+      const plugin = request.plugin_id;
       const entries = s.audit
         .filter((e) => request.client_id === null || e.client_id === request.client_id)
+        .filter(
+          (e) => plugin === null || e.name.startsWith(`${PLUGIN_AUDIT_NAME_PREFIX}${plugin} `),
+        )
         .filter((e) => before === null || e.id < before)
         .sort((a, b) => b.id - a.id)
         .slice(0, limit);

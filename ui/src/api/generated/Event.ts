@@ -4,6 +4,7 @@ import type { AccountStatus } from "./AccountStatus";
 import type { ActionActor } from "./ActionActor";
 import type { ActionAttribution } from "./ActionAttribution";
 import type { AddressBookId } from "./AddressBookId";
+import type { AgentMailChange } from "./AgentMailChange";
 import type { Appearance } from "./Appearance";
 import type { CalendarId } from "./CalendarId";
 import type { ComposerEdit } from "./ComposerEdit";
@@ -356,7 +357,11 @@ by: ActionAttribution,
 /**
  * The edit.
  */
-edit: ComposerEdit, } | { "type": "PluginActivityChanged", 
+edit: ComposerEdit, } | { "type": "AgentChangedMail", 
+/**
+ * Who did what, and the batch.
+ */
+change: AgentMailChange, } | { "type": "PluginActivityChanged", 
 /**
  * The plug-in.
  */

@@ -364,8 +364,35 @@ describe("mcp mock and helpers", () => {
     });
     expect(events.filter((e) => e === "McpClientsChanged")).toHaveLength(3);
 
-    const page = answerMcp(core, { type: "ListMcpAudit", client_id: null, before: 3, limit: 1 });
+    const page = answerMcp(core, {
+      type: "ListMcpAudit",
+      client_id: null,
+      plugin_id: null,
+      before: 3,
+      limit: 1,
+    });
     expect(page).toMatchObject({ entries: [{ id: 2 }] });
+    // R9: a plug-in's writes only.
+    core.data.features.mcp.audit.push({
+      ...structuredClone(must(core.data.features.mcp.audit[0])),
+      id: 99,
+      client_id: null,
+      name: "plugin:org.example.sorter mail.organize",
+      undo: {
+        state: "undoable",
+        handle: { kind: "mail", batch_id: "batch-1" },
+        until: "2026-09-28T10:00:00Z",
+      },
+    });
+    const plugin = answerMcp(core, {
+      type: "ListMcpAudit",
+      client_id: null,
+      plugin_id: "org.example.sorter",
+      before: null,
+      limit: 10,
+    });
+    expect(plugin).toMatchObject({ entries: [{ id: 99, undo: { state: "undoable" } }] });
+    expect(plugin.type === "McpAudit" && plugin.entries).toHaveLength(1);
     expect(answerMcp(core, { type: "GetMcpServerInfo" })).toMatchObject({
       info: { running: true },
     });

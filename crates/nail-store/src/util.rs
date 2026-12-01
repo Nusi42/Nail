@@ -8,6 +8,16 @@ pub(crate) const SQL_NOW: &str = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
 /// (`strftime({SQL_RFC3339}, column, 'unixepoch')`).
 pub(crate) const SQL_RFC3339: &str = "'%Y-%m-%dT%H:%M:%SZ'";
 
+/// The row id `n` of an API id `<prefix><n>` (`batch-3`, `change-7`): a
+/// positive decimal without sign or spaces; `None` for anything else.
+pub(crate) fn parse_row_id(id: &str, prefix: &str) -> Option<i64> {
+    let n = id.strip_prefix(prefix)?;
+    if n.is_empty() || !n.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    n.parse().ok().filter(|n| *n > 0)
+}
+
 /// Escapes `%`, `_` and `\` for a `LIKE … ESCAPE '\'` pattern.
 pub(crate) fn escape_like(text: &str) -> String {
     let mut out = String::with_capacity(text.len());

@@ -80,6 +80,7 @@ pub(super) async fn handle(service: &Service, request: Request) -> Result<Respon
         }
         Request::DeleteCalendar { calendar_id } => Response::PimDeleted {
             op_ids: service.delete_collection(calendar_id.0, true).await?,
+            undo: None,
         },
         Request::ListAddressBooks { source_id } => Response::AddressBooks {
             address_books: service.list_address_books(source_id).await?,
@@ -108,6 +109,7 @@ pub(super) async fn handle(service: &Service, request: Request) -> Result<Respon
         }
         Request::DeleteAddressBook { address_book_id } => Response::PimDeleted {
             op_ids: service.delete_collection(address_book_id.0, false).await?,
+            undo: None,
         },
         Request::ResolvePimConflict { item, keep } => {
             service.resolve_pim_conflict(item, keep).await?;

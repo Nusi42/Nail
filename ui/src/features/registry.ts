@@ -47,6 +47,7 @@ import * as sync from "./sync";
 import * as system from "./system";
 import * as toolbarEditor from "./toolbar-editor";
 import * as triage from "./triage";
+import * as undo from "./undo";
 import * as windows from "./windows";
 import type { MenuSource, MenuSourceRegistry } from "./menus/sources";
 import type { Feature } from "./types";
@@ -101,6 +102,8 @@ export const features: Readonly<Record<string, Feature>> = {
   folders,
   // R1 (ADR 0219): live search (WR2).
   search,
+  // R9 (ADR 0259): undo for agents, plug-ins and calendar edits.
+  undo,
 };
 
 /** The merged registries. */

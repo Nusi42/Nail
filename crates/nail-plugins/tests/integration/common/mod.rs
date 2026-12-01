@@ -390,6 +390,7 @@ impl PluginServices for Fake {
                     created: vec!["new-1".into()],
                     draft_id: None,
                     confirmation_id: None,
+                    undo: None,
                 }));
         ready(result)
     }

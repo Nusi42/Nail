@@ -589,6 +589,7 @@ impl McpData for FakeData {
                     event: Box::new(event("e-new", calendar_id.as_str(), *fields, recurrence)),
                     split: None,
                     op_ids: op(),
+                    undo: None,
                 },
                 Request::UpdateEvent {
                     event_id,
@@ -599,6 +600,7 @@ impl McpData for FakeData {
                     event: Box::new(event(event_id.as_str(), "cal-work", *fields, recurrence)),
                     split: None,
                     op_ids: op(),
+                    undo: None,
                 },
                 Request::SendInvitations { .. } | Request::RespondToInvitation { .. } => {
                     Response::Scheduled {
@@ -617,10 +619,12 @@ impl McpData for FakeData {
                 } => Response::ContactSaved {
                     contact: Box::new(contact("c-new", address_book_id.as_str(), *fields)),
                     op_ids: op(),
+                    undo: None,
                 },
                 Request::UpdateContact { contact_id, fields } => Response::ContactSaved {
                     contact: Box::new(contact(contact_id.as_str(), "ab-work", *fields)),
                     op_ids: op(),
+                    undo: None,
                 },
                 Request::CreateTask {
                     calendar_id,
@@ -629,12 +633,14 @@ impl McpData for FakeData {
                 } => Response::TaskSaved {
                     task: Box::new(task("task-new", calendar_id.as_str(), *fields)),
                     op_ids: op(),
+                    undo: None,
                 },
                 Request::UpdateTask {
                     task_id, fields, ..
                 } => Response::TaskSaved {
                     task: Box::new(task(task_id.as_str(), "tasks-work", *fields)),
                     op_ids: op(),
+                    undo: None,
                 },
                 Request::CompleteTask { task_id, completed } => {
                     let mut fields = nail_api::pim::TaskFields::titled("Follow up");
@@ -644,6 +650,7 @@ impl McpData for FakeData {
                     Response::TaskSaved {
                         task: Box::new(task(task_id.as_str(), "tasks-work", fields)),
                         op_ids: op(),
+                        undo: None,
                     }
                 }
                 Request::RunRules { rule_ids, .. } => Response::RulesRan {

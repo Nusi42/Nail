@@ -277,6 +277,12 @@ pub struct McpAuditEntry {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub localized: Option<LocalizedMessage>,
+    /// A write's undo and its state (R9, ADR 0259): the mail batch or PIM
+    /// change it recorded, or why it has none; absent for reads, refused
+    /// calls and entries from before R9.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub undo: Option<crate::undo::ChangeUndo>,
 }
 
 /// MCP server settings (M2c), kept in the store.

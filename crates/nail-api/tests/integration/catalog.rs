@@ -369,6 +369,20 @@ fn contract_message_ids_exist_in_english() {
         nail_api::mail_actions::MailActionKind,
         nail_api::mail_actions::MailActionIssue,
     );
+    // R9 (ADR 0259): undo for agents, plug-ins and calendars (core-undo.ftl)
+    // and About Nail (core-desktop.ftl).
+    labels!(
+        nail_api::undo::NotUndoableReason,
+        nail_api::undo::PimUndoQuestion,
+        nail_api::undo::PimUndoIssue,
+        nail_api::about::BuildChannel,
+        nail_api::about::AboutHost,
+    );
+    wanted.extend(
+        nail_api::mail_actions::MailActionKind::ALL
+            .iter()
+            .map(|k| nail_api::undo::agent_mail_summary_id(*k)),
+    );
     // ADR 0196: folder management (core-folders.ftl).
     labels!(nail_api::folders::FolderIssue);
     // ADR 0190: the connection log and error details (core-connlog.ftl).
@@ -432,6 +446,8 @@ fn german_catalogs_are_the_same_files() {
         "appearance.ftl",
         "core-shell.ftl",
         "shell.ftl",
+        "core-undo.ftl",
+        "undo.ftl",
         "settings.ftl",
     ] {
         assert!(files("en").contains(file), "{file}");

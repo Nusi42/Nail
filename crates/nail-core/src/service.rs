@@ -174,6 +174,10 @@ pub struct ServiceOptions {
     /// updater, Run key, dev endpoint, default apps; ADR 0087). `None`
     /// (`nail serve`, tests): those requests answer `unsupported`.
     pub desktop: Option<Arc<dyn nail_api::DesktopHost>>,
+    /// The running build (R9, `GetAbout`): the binary passes its own
+    /// (`nail_build_info::build_info!`, with the git commit and date);
+    /// the default knows only the version.
+    pub build: nail_api::about::BuildInfo,
     /// PKCS#11 modules to use instead of the settings' module files (M4c):
     /// tests and demos pass the soft token; `None` = load the configured
     /// DLLs.
@@ -205,6 +209,7 @@ impl std::fmt::Debug for ServiceOptions {
             .field("loopback_feeds", &self.loopback_feeds)
             .field("exchange", &self.exchange)
             .field("desktop", &self.desktop.is_some())
+            .field("build", &self.build)
             .field(
                 "smartcard_modules",
                 &self.smartcard_modules.as_ref().map(Vec::len),
@@ -237,6 +242,7 @@ impl ServiceOptions {
             loopback_feeds: false,
             exchange: crate::exchange::ExchangeHooks::default(),
             desktop: None,
+            build: nail_api::about::BuildInfo::unknown(),
             smartcard_modules: None,
             system_appearance: None,
         }
@@ -324,6 +330,8 @@ pub(crate) struct Inner {
     pub(crate) smartcard: crate::smartcard::SmartcardCtl,
     /// The desktop shell's side of the M4b requests (ADR 0087).
     pub(crate) desktop: Option<Arc<dyn nail_api::DesktopHost>>,
+    /// The running build and the data folder (R9, `GetAbout`).
+    pub(crate) about: crate::desktop::AboutBase,
     watcher: Mutex<Option<ConfigWatcher>>,
     /// Follow Windows: the subscription to the OS light / dark state (M5a;
     /// `None` without a source). While it is set, the UI's
@@ -541,6 +549,10 @@ impl Service {
                     options.smartcard_modules.clone(),
                 ),
                 desktop: options.desktop.clone(),
+                about: crate::desktop::AboutBase {
+                    build: options.build.clone(),
+                    data_dir: options.data_dir.clone(),
+                },
                 watcher: Mutex::new(None),
                 appearance_watch: Mutex::new(None),
                 session_appearance: Mutex::new(std::collections::HashMap::new()),
@@ -1098,6 +1110,15 @@ impl Service {
                     .undo_mail_action(&batch_id, crate::mail_actions::USER_ACTOR)
                     .await?,
             },
+            // R9 (ADR 0259): no save records a change yet, so every change
+            // id is unknown: answered like an expired one.
+            Request::UndoPimChange { change_id, .. } => {
+                return Err(ApiError::not_found(format!("change {change_id}"))
+                    .with_localized(nail_api::LocalizedMessage::new(
+                        nail_api::undo::PimUndoIssue::Expired.message_id(),
+                    ))
+                    .into());
+            }
             Request::ListThreads {
                 folder_id,
                 offset,
@@ -1404,6 +1425,10 @@ impl Service {
             request @ (nail_api::desktop_requests!()) => {
                 crate::desktop::handle(self, request).await?
             }
+            // R9 (ADR 0259): About Nail, also without the desktop shell.
+            Request::GetAbout => Response::About {
+                facts: Box::new(crate::desktop::about_facts(self)),
+            },
             // M4c (ADR 0094): the palette's recent actions and print jobs are
             // served; smartcard settings are stored; imports / exports /
             // backups / diagnostics, the recovery key and smartcard use

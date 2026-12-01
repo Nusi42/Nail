@@ -546,6 +546,7 @@ async fn plugin_writes_jobs_and_tools_run_through_the_core() {
         .service
         .handle(Request::ListMcpAudit {
             client_id: None,
+            plugin_id: None,
             before: None,
             limit: 100,
         })

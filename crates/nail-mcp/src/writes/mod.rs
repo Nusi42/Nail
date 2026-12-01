@@ -48,7 +48,9 @@ use nail_api::mcp::tools::{
     is_idempotency_key,
 };
 use nail_api::mcp::{McpCallKind, McpClient, McpOutcome};
+use nail_api::undo::NotUndoableReason;
 use nail_api::{ApiError, ConfirmationId, ErrorCode, LocalizedMessage, McpClientId};
+use nail_store::{AuditUndo, McpAuditRecord};
 use rmcp::ErrorData;
 use rmcp::model::{
     BooleanSchema, CallToolRequestParams, CallToolResponse, CallToolResult, ElicitRequest,
@@ -243,6 +245,19 @@ pub(crate) fn audit_detail(plan: &Plan, outcome: &WriteOutcome) -> String {
     format!("{}{value}", crate::messages::WRITE_DETAIL_PREFIX)
 }
 
+/// What a write's audit entry records about its undo (R9, ADR 0259): the
+/// batch or change it recorded, or why a finished write has none; `None`
+/// for writes that did not run.
+pub(crate) fn audit_undo(plan: &Plan, outcome: &WriteOutcome) -> Option<AuditUndo> {
+    match outcome {
+        WriteOutcome::Result(McpWriteResult::Done { undo, .. }) => Some(match undo {
+            Some(handle) => AuditUndo::Handle(handle.clone()),
+            None => AuditUndo::NotUndoable(NotUndoableReason::of_kind(plan.kind)),
+        }),
+        _ => None,
+    }
+}
+
 pub(crate) fn audit_outcome(outcome: &WriteOutcome) -> McpOutcome {
     match outcome {
         WriteOutcome::Result(McpWriteResult::Done { .. }) => McpOutcome::Allowed,
@@ -293,12 +308,14 @@ fn with_confirmation(result: McpWriteResult, id: &ConfirmationId) -> McpWriteRes
             op_ids,
             created,
             draft_id,
+            undo,
             ..
         } => McpWriteResult::Done {
             op_ids,
             created,
             draft_id,
             confirmation_id: Some(id.as_str().to_owned()),
+            undo,
         },
         other => other,
     }
@@ -360,6 +377,7 @@ impl<D: McpData> Shared<D> {
                     created: done.created,
                     draft_id: done.draft_id,
                     confirmation_id: None,
+                    undo: done.undo,
                 },
             }),
             Err(Failure::Api(err)) => WriteOutcome::Failed(err),
@@ -395,13 +413,16 @@ impl<D: McpData> Shared<D> {
                 tracing::warn!(%err, "cannot remember an MCP idempotency key");
             }
         }
-        self.audit(
-            Some(client),
-            McpCallKind::Tool,
-            tool,
-            audit_outcome(outcome),
-            Some(audit_detail(plan, outcome)),
-        )
+        self.append_audit(McpAuditRecord {
+            client_id: Some(client.id.clone()),
+            client_name: client.name.clone(),
+            at: now(),
+            kind: McpCallKind::Tool,
+            name: tool.to_owned(),
+            outcome: audit_outcome(outcome),
+            detail: Some(audit_detail(plan, outcome)),
+            undo: audit_undo(plan, outcome),
+        })
         .await;
     }
 
@@ -1047,6 +1068,39 @@ mod tests {
     }
 
     #[test]
+    fn finished_writes_record_their_undo_or_why_there_is_none() {
+        use nail_api::undo::UndoHandle;
+        let done = |undo: Option<UndoHandle>| {
+            WriteOutcome::Result(McpWriteResult::Done {
+                op_ids: vec![],
+                created: vec![],
+                draft_id: None,
+                confirmation_id: None,
+                undo,
+            })
+        };
+        let handle = UndoHandle::Mail {
+            batch_id: "batch-1".into(),
+        };
+        let mut plan = plan();
+        assert_eq!(
+            audit_undo(&plan, &done(Some(handle.clone()))),
+            Some(AuditUndo::Handle(handle))
+        );
+        plan.kind = ActionKind::Send;
+        assert_eq!(
+            audit_undo(&plan, &done(None)),
+            Some(AuditUndo::NotUndoable(NotUndoableReason::MailSent))
+        );
+        let denied = WriteOutcome::Result(McpWriteResult::Denied {
+            confirmation_id: "1".into(),
+        });
+        assert_eq!(audit_undo(&plan, &denied), None);
+        let failed = WriteOutcome::Failed(ApiError::internal("x"));
+        assert_eq!(audit_undo(&plan, &failed), None);
+    }
+
+    #[test]
     fn audit_details_carry_no_mailbox_content() {
         let detail = audit_detail(
             &plan(),
@@ -1055,6 +1109,7 @@ mod tests {
                 created: vec![],
                 draft_id: None,
                 confirmation_id: Some("7".into()),
+                undo: None,
             }),
         );
         assert!(detail.starts_with(crate::messages::WRITE_DETAIL_PREFIX));
@@ -1092,6 +1147,7 @@ mod tests {
             created: vec!["d1".into()],
             draft_id: None,
             confirmation_id: None,
+            undo: None,
         }));
         assert_ne!(done.is_error, Some(true));
         assert_eq!(
@@ -1100,7 +1156,8 @@ mod tests {
                     op_ids: vec![],
                     created: vec![],
                     draft_id: None,
-                    confirmation_id: None
+                    confirmation_id: None,
+                    undo: None,
                 },
                 &"9".into()
             ),
@@ -1108,7 +1165,8 @@ mod tests {
                 op_ids: vec![],
                 created: vec![],
                 draft_id: None,
-                confirmation_id: Some("9".into())
+                confirmation_id: Some("9".into()),
+                undo: None,
             }
         );
         assert_eq!(

@@ -13,7 +13,7 @@
  * import of uploaded text. Writes answer with queued operation ids and the
  * "replay" reports `PimOpStatus` plus a change event, like the PIM queue.
  */
-import { MAX_EVENT_TEXT } from "../../api/generated";
+import { MAX_EVENT_TEXT, PIM_UNDO_ISSUE_MESSAGE_IDS } from "../../api/generated";
 import type {
   AddressBook,
   Calendar,
@@ -127,6 +127,9 @@ export const PIM_REQUESTS = [
   "CompleteTask",
   "MoveTask",
   "DeleteTask",
+  // R9 (ADR 0259): undo of a change; like the core, no save records one yet,
+  // so every change is unknown (answered like an expired one).
+  "UndoPimChange",
   "TaskFromMessage",
   "SearchPim",
   "PreviewPimImport",
@@ -1589,6 +1592,13 @@ export function answerPim(core: MockCore, request: PimRequest): Response {
       ]);
       return { type: "PimDeleted", op_ids };
     }
+    case "UndoPimChange":
+      return {
+        type: "Error",
+        code: "not_found",
+        message: `change ${request.change_id} not found`,
+        localized: { id: PIM_UNDO_ISSUE_MESSAGE_IDS.expired },
+      };
     case "TaskFromMessage": {
       const message = core.data.messages.find((m) => m.id === request.message_id);
       if (!message) return notFound(`message ${request.message_id}`);

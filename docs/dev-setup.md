@@ -110,6 +110,11 @@ installers) goes to the checkout's gitignored `.nail-build/`
 
 ## Install and build
 
+`nail-cli` and the desktop app embed the build's git commit and its date for
+About Nail (`crates/nail-build-info`, read from the local git at build time).
+Outside a git checkout set `NAIL_BUILD_COMMIT` and `NAIL_BUILD_DATE` (RFC 3339)
+to name them; without either About shows them as unknown.
+
 ```sh
 npm ci                       # JS dependencies for ui/, e2e/ and packages/*
 npm run build                # ui/dist (the Tauri shell embeds it; nail serve serves it)

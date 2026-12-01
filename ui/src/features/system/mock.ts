@@ -23,7 +23,10 @@
  * request — never a sent message.
  */
 import {
+  NAIL_LICENCE,
+  NAIL_SOURCE_URL,
   UPDATE_DISABLED_REASON_MESSAGE_IDS,
+  type AboutFacts,
   type Address,
   type DefaultAppsStatus,
   type DesktopSettings,
@@ -45,6 +48,8 @@ import { DEFAULT_APP_TARGETS, canCheck, canDownload, canInstall, compareVersions
 
 /** The requests this feature answers. */
 export const SYSTEM_REQUESTS = [
+  // R9 (ADR 0259): About Nail, answered in web mode too.
+  "GetAbout",
   "GetInstallation",
   "GetUpdateStatus",
   "SetUpdateSettings",
@@ -275,8 +280,33 @@ function settingsUri(installation: InstallationInfo): string {
   }
 }
 
+/** The mock build: a development build of the installation's version. */
+export const MOCK_BUILD_COMMIT = "0123456789abcdef0123456789abcdef01234567";
+
+/** "About Nail" as the core answers it: the desktop facts only with a host. */
+export function aboutFactsOf(state: SystemMockState): AboutFacts {
+  return {
+    build: {
+      version: state.installation.version,
+      commit: MOCK_BUILD_COMMIT,
+      date: "2026-12-01T09:00:00Z",
+      channel: "development",
+    },
+    host: state.desktop ? "desktop" : "server",
+    os: null,
+    data_dir: "C:\\Users\\ada\\AppData\\Roaming\\Nail",
+    installation: state.desktop ? structuredClone(state.installation) : null,
+    components: [],
+    licence: NAIL_LICENCE,
+    source_url: NAIL_SOURCE_URL,
+  };
+}
+
 export function answerSystem(core: MockCore, request: SystemRequest): Response {
   const state = core.data.features.system;
+  if (request.type === "GetAbout") {
+    return { type: "About", facts: aboutFactsOf(state) };
+  }
   if (request.type === "GetFirstRun") {
     return { type: "FirstRun", state: structuredClone(state.firstRun) };
   }

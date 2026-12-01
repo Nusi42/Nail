@@ -863,6 +863,11 @@ pub enum McpWriteResult {
         /// The confirmation the user approved, if one was needed.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         confirmation_id: Option<String>,
+        /// What the write recorded to undo it, for its MCP audit entry (R9,
+        /// ADR 0259). Never serialized: agents and plug-ins get the same
+        /// result shape as before (there is no undo tool; the user undoes).
+        #[serde(skip)]
+        undo: Option<crate::undo::UndoHandle>,
     },
     /// The user denied it; nothing changed.
     Denied {
@@ -1083,7 +1088,10 @@ mod tests {
                 op_ids: vec!["op-1".into()],
                 created: vec![],
                 draft_id: None,
-                confirmation_id: None
+                confirmation_id: None,
+                undo: Some(crate::undo::UndoHandle::Mail {
+                    batch_id: "batch-1".into()
+                }),
             })
             .unwrap(),
             json!({"status": "done", "op_ids": ["op-1"]})

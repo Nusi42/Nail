@@ -688,3 +688,5 @@ pim-settings-sources = Subscriptions and servers
 pim-settings-import = { common-import }
 pim-settings-import-hint = Add events, tasks and contacts from .ics and .vcf files.
 pim-settings-keywords = calendar contacts tasks address book subscription webcal ics vcf caldav carddav colour reminders import
+
+## R9 (ADR 0259): the Undo notices of calendar, contact and task changes

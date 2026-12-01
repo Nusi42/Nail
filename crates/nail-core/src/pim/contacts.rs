@@ -54,6 +54,7 @@ pub(super) async fn handle(service: &Service, request: Request) -> Result<Respon
             Response::ContactSaved {
                 contact: Box::new(contact),
                 op_ids: ops,
+                undo: None,
             }
         }
         Request::UpdateContact { contact_id, fields } => {
@@ -61,6 +62,7 @@ pub(super) async fn handle(service: &Service, request: Request) -> Result<Respon
             Response::ContactSaved {
                 contact: Box::new(contact),
                 op_ids: ops,
+                undo: None,
             }
         }
         Request::DeleteContacts { contact_ids } => {
@@ -78,7 +80,10 @@ pub(super) async fn handle(service: &Service, request: Request) -> Result<Respon
                     .await?;
                 ops.extend(op_ids(&write.op_ids));
             }
-            Response::PimDeleted { op_ids: ops }
+            Response::PimDeleted {
+                op_ids: ops,
+                undo: None,
+            }
         }
         Request::MoveContact {
             contact_id,
@@ -101,6 +106,7 @@ pub(super) async fn handle(service: &Service, request: Request) -> Result<Respon
             Response::ContactSaved {
                 contact: Box::new(service.contact(&contact_id).await?),
                 op_ids: ops,
+                undo: None,
             }
         }
         Request::SearchContacts {
@@ -130,6 +136,7 @@ pub(super) async fn handle(service: &Service, request: Request) -> Result<Respon
             Response::ContactSaved {
                 contact: Box::new(contact),
                 op_ids: ops,
+                undo: None,
             }
         }
         Request::UnlinkContact { contact_id } => {
@@ -229,6 +236,7 @@ pub(super) async fn handle(service: &Service, request: Request) -> Result<Respon
                 .await?;
             Response::PimDeleted {
                 op_ids: op_ids(&write.op_ids),
+                undo: None,
             }
         }
         other => {

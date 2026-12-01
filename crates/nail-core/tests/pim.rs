@@ -93,6 +93,25 @@ async fn import(
     *result
 }
 
+/// R9 (ADR 0259): an unknown change answers like an expired one.
+#[tokio::test]
+async fn an_unknown_change_cannot_be_undone() {
+    let (service, _d, _c) = TempService::quiet().into_parts();
+    let response = service
+        .handle(Request::UndoPimChange {
+            change_id: "change-1".into(),
+            send_update: None,
+        })
+        .await;
+    assert_eq!(
+        nail_core::testing::error_of(response),
+        (
+            ErrorCode::NotFound,
+            Some(nail_api::undo::PimUndoIssue::Expired.message_id())
+        )
+    );
+}
+
 #[tokio::test]
 async fn local_defaults_exist() {
     let (service, _d, _c) = TempService::quiet().into_parts();

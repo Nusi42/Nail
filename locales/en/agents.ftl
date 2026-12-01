@@ -91,3 +91,5 @@ agents-policy-ask = Ask first
 agents-policy-allow = Without asking
 agents-policy-default = (default)
 agents-policy-always-asks = Always asks
+
+## R9 (ADR 0259): undo of confirmed agent writes

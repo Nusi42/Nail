@@ -123,3 +123,5 @@ system-first-run-done = Get started
 
 system-program-draft-label = Message from another program
 system-program-draft-unknown = Another program prepared this message. Check it, then press Send.
+
+## R9 (ADR 0259): the About window and Settings → General → About

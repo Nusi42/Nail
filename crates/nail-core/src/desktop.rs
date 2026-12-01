@@ -266,6 +266,39 @@ fn status_response(status: UpdateStatus) -> Response {
     }
 }
 
+/// What `GetAbout` knows of the running core (R9, ADR 0259).
+#[derive(Debug, Clone)]
+pub(crate) struct AboutBase {
+    /// The running build ([`crate::ServiceOptions::build`]).
+    pub(crate) build: nail_api::about::BuildInfo,
+    /// The data folder.
+    pub(crate) data_dir: std::path::PathBuf,
+}
+
+/// The facts of "About Nail": the build, the host, the desktop shell's
+/// facts when it runs. Remote UI sessions get them without the folders
+/// ([`crate::remote_access`]).
+pub(crate) fn about_facts(service: &Service) -> nail_api::about::AboutFacts {
+    use nail_api::about::{AboutFacts, AboutHost, NAIL_LICENCE, NAIL_SOURCE_URL};
+    let about = &service.inner.about;
+    let desktop = service.inner.desktop.as_ref();
+    AboutFacts {
+        build: about.build.clone(),
+        host: if desktop.is_some() {
+            AboutHost::Desktop
+        } else {
+            AboutHost::Server
+        },
+        os: None,
+        data_dir: (!about.data_dir.as_os_str().is_empty())
+            .then(|| about.data_dir.display().to_string()),
+        installation: desktop.map(|host| host.installation()),
+        components: Vec::new(),
+        licence: NAIL_LICENCE.to_owned(),
+        source_url: NAIL_SOURCE_URL.to_owned(),
+    }
+}
+
 /// Handles one of this module's requests.
 pub(crate) async fn handle(service: &Service, request: Request) -> Result<Response> {
     match request {

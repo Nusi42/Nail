@@ -280,6 +280,18 @@ impl ActionActor {
         }
     }
 
+    /// The MCP audit name of this actor's `operation`
+    /// (`plugin:<id> <operation>`; it starts with [`Self::audit_prefix`]).
+    pub fn audit_name(&self, operation: &str) -> String {
+        format!("{}{operation}", self.audit_prefix())
+    }
+
+    /// How the MCP audit names of this actor's writes start
+    /// (`plugin:<id> `; [`crate::Request::ListMcpAudit`]'s `plugin_id`).
+    pub fn audit_prefix(&self) -> String {
+        format!("{}:{} ", self.kind_str(), self.id_str())
+    }
+
     /// Rebuilds an actor from [`Self::kind_str`] and [`Self::id_str`].
     pub fn from_parts(kind: &str, id: &str) -> Option<Self> {
         match kind {

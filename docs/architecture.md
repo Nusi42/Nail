@@ -578,6 +578,9 @@ crates/nail-util       Q2 (ADRs 0171, 0173): shared helpers without dependencies
                        named (case-insensitive pair lookups), percent, redact, sieve_lex (the Sieve lexer), file_name
                        (safe file names: safe_name cut at the end for exports, safe_attachment_name keeping the
                        extension for opened attachments and Simple MAPI copies; ADR 0211)
+crates/nail-build-info R9 (ADR 0259): the build's git commit and its date for About Nail; emit() for the binaries'
+                       build scripts (local git, NAIL_BUILD_COMMIT / NAIL_BUILD_DATE override), build_info!() builds
+                       nail_api::about::BuildInfo (ServiceOptions::build) in nail-cli and the desktop app
 crates/nail-net        Q2 (ADR 0173): shared plumbing of the protocol clients and mock servers, features http / io /
                        deflate / tls / xml: streams, TLS, line framing, HTTP client / retry / errors, one ApiClient for
                        Gmail and Graph, the poll timer, the XML tree, ports and status codes
@@ -1850,3 +1853,18 @@ The contract, integration and review notes of each wave, in short; the ADRs name
   `ts_constants.rs`; the plug-in SDK's `PluginTaskReminder` (`packages/plugin-api/src/api.ts`, checked by the test
   host). `UiStateChanged` goes through `applyUiStateEvent` (`ui/src/state/uiState.ts`), which leaves a key alone
   while this client's write of it is on its way; the newest write's answer sets it.
+
+### R9
+
+- Contract (ADR 0259): `nail_api::undo` (`UndoHandle`, `ChangeUndo` on `McpAuditEntry.undo`, `NotUndoableReason`,
+  `PimUndo` on `EventSaved` / `ContactSaved` / `TaskSaved` / `PimDeleted`, `UndoPimChange` with
+  `PimUndoResult` / `PimUndoQuestion` / `PimUndoIssue`, `PIM_UNDO_SECS` = `MAIL_UNDO_SECS`, `AgentMailChange` for
+  `Event::AgentChangedMail`); `nail_api::about` (`GetAbout` → `AboutFacts`, `BuildInfo`, `BuildChannel`). The
+  audit's undo: `nail-mcp` `writes/plan.rs` `Executed::note_undo` → `McpWriteResult::Done.undo` (never
+  serialized) → `writes/mod.rs` `audit_undo` → `McpAuditRecord.undo` (`nail_store::AuditUndo`, column
+  `mcp_audit.undo`, schema v27); `Store::mcp_audit_page` (`McpAuditQuery`: client, plug-in, page) shows each
+  state from `mail_batches` / `pim_changes` (`crates/nail-store/src/undo.rs`). `pim_changes` (schema v28,
+  `crates/nail-store/src/pim/changes.rs`, ids `change-<n>`). About: `nail-core` `desktop.rs` `about_facts`
+  (remote sessions without folders, `remote_access.rs`), `crates/nail-build-info`. UI: slot `features/undo/`,
+  texts `undo.ftl` / `core-undo.ftl`; mocks `system/mock.ts` `aboutFactsOf`, `pim/mock.ts` `UndoPimChange`,
+  `mcp/mock.ts` (`plugin_id`).

@@ -121,7 +121,13 @@ export function useMcpAudit(clientId: McpClientId | null) {
     queryFn: async ({ pageParam }): Promise<McpAuditEntry[]> =>
       (
         await client.request(
-          { type: "ListMcpAudit", client_id: clientId, before: pageParam, limit: AUDIT_PAGE },
+          {
+            type: "ListMcpAudit",
+            client_id: clientId,
+            plugin_id: null,
+            before: pageParam,
+            limit: AUDIT_PAGE,
+          },
           "McpAudit",
         )
       ).entries,

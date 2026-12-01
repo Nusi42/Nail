@@ -278,6 +278,11 @@ fn mail(c: Constants) -> Result<Constants, serde_json::Error> {
         &mail_actions::MAIL_UNDO_SECS,
     )?
     .add(
+        "PIM_UNDO_SECS",
+        "How long a calendar, contact or task change can be undone, in seconds (the mail window, `MAIL_UNDO_SECS`).",
+        &crate::undo::PIM_UNDO_SECS,
+    )?
+    .add(
         "PLUGIN_ACTION_PREFIX",
         "Prefix of plug-in action ids in `layout.kdl`.",
         &plugins::PLUGIN_ACTION_PREFIX,
@@ -1285,12 +1290,28 @@ fn calendar(c: Constants) -> Result<Constants, serde_json::Error> {
 /// The Fluent ids of agent and plug-in writes (`nail_api::agents`; the
 /// rules are plug-in constants, [`plugin_writes`]).
 fn agents(c: Constants) -> Result<Constants, serde_json::Error> {
-    use crate::agents::{ActionKind, ConfirmationState};
+    use crate::agents::{ActionActor, ActionKind, ConfirmationState};
     c.enum_message_ids("ActionKind", &ActionKind::ALL, ActionKind::message_id)?
         .enum_table(
             "ConfirmationState",
             &ConfirmationState::ALL,
             ConfirmationState::message_id,
+        )?
+        .add(
+            "PLUGIN_AUDIT_NAME_PREFIX",
+            "How the MCP audit names of a plug-in's writes start, followed by the plug-in id and a space (`ActionActor::audit_prefix`; `ListMcpAudit`'s `plugin_id`).",
+            &ActionActor::plugin("").audit_prefix().trim_end(),
+        )?
+        // R9 (ADR 0259): About Nail's links.
+        .add(
+            "NAIL_LICENCE",
+            "Nail's licence (SPDX; the workspace's `license`).",
+            &crate::about::NAIL_LICENCE,
+        )?
+        .add(
+            "NAIL_SOURCE_URL",
+            "Where Nail's source code is published (the workspace's `repository`).",
+            &crate::about::NAIL_SOURCE_URL,
         )
 }
 
@@ -1510,10 +1531,15 @@ fn enums(c: Constants) -> Result<Constants, serde_json::Error> {
 
 fn labeled_enums(c: Constants) -> Result<Constants, serde_json::Error> {
     use crate::{
-        appearance, backup, diagnostics, editing, mail_actions, palette, portability, print,
-        recovery, smartcard, ui_state, views, windows,
+        about, appearance, backup, diagnostics, editing, mail_actions, palette, portability, print,
+        recovery, smartcard, ui_state, undo, views, windows,
     };
-    c.labeled::<appearance::ThemeKind>()?
+    c.labeled::<about::BuildChannel>()?
+        .labeled::<about::AboutHost>()?
+        .labeled::<undo::NotUndoableReason>()?
+        .labeled::<undo::PimUndoQuestion>()?
+        .labeled::<undo::PimUndoIssue>()?
+        .labeled::<appearance::ThemeKind>()?
         .labeled::<appearance::ThemeSource>()?
         .labeled::<appearance::Density>()?
         .labeled::<appearance::ColorScheme>()?

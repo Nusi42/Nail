@@ -71,3 +71,5 @@ pim-address-book-collected = Collected
 pim-calendar-default-name = My calendar
 pim-task-list-default-name = My tasks
 pim-address-book-default-name = My contacts
+
+## R9 (ADR 0259): recorded calendar, contact and task changes and their undo

@@ -8,6 +8,27 @@ decisions behind each change are in [`docs/adr/`](docs/adr/).
 
 ## [Unreleased]
 
+### Added — undo for agents and calendars, About window, contract (ADR 0259)
+
+- The undo of an agent's or plug-in's write on its MCP audit entry
+  (`McpAuditEntry.undo`: the mail batch or calendar, contact or task change,
+  undoable until when, done, expired, or why there is none);
+  `ListMcpAudit.plugin_id` lists one plug-in's writes. The local user may
+  undo any actor's mail batch with `UndoMailAction`.
+- `PimUndo` (change id, undoable until) on `EventSaved`, `ContactSaved`,
+  `TaskSaved` and `PimDeleted`; `UndoPimChange` with the question to ask
+  when mail went out with the change (`PimUndoResult`, `PimUndoQuestion`,
+  `PimUndoIssue`); `PIM_UNDO_SECS` is the mail actions' undo window.
+- The event `AgentChangedMail` for the mail window's notice of an agent's
+  or plug-in's change.
+- `GetAbout` (`AboutFacts`): the build's version, git commit and date and
+  channel, the host, the desktop facts when the desktop app runs; answered
+  in web mode too. The binaries embed the commit and date at build time
+  (`nail-build-info`, local git; `NAIL_BUILD_COMMIT` / `NAIL_BUILD_DATE`
+  override them).
+- Schema v27 (the undo of an audited write) and v28 (recorded calendar,
+  contact and task changes).
+
 ## [0.8.13] — 2026-12-01
 
 ## [0.8.12] — 2026-11-25

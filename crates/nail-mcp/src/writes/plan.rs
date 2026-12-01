@@ -15,6 +15,7 @@ use nail_api::agents::{
 use nail_api::compose::Draft;
 use nail_api::pim::{EditScope, EventFields, PimTime, Recurrence};
 use nail_api::plugins::ComposerEdit;
+use nail_api::undo::{PimUndo, UndoHandle};
 use nail_api::{
     AccountId, Address, ApiError, CalendarId, DraftId, Event, LocalizedMessage, MessageId, Request,
     Response,
@@ -141,6 +142,36 @@ pub(crate) struct Executed {
     pub draft_id: Option<String>,
     /// A plug-in's before-send check stopped it (`<plug-in>: <reason>`).
     pub vetoed: Option<Vec<String>>,
+    /// What the write recorded to undo it (R9, ADR 0259): the first mail
+    /// batch or PIM change its requests answered with.
+    pub undo: Option<UndoHandle>,
+}
+
+impl Executed {
+    /// Notes the mail batch or PIM change one request's answer recorded,
+    /// unless an earlier request of the write recorded one (a write records
+    /// one undo; R9, ADR 0259).
+    fn note_undo(&mut self, response: &Response) {
+        let pim = |undo: &Option<PimUndo>| {
+            undo.as_ref().map(|u| UndoHandle::Pim {
+                change_id: u.change_id.clone(),
+            })
+        };
+        let handle = match response {
+            Response::MailActionQueued { result } => result
+                .batch_id
+                .clone()
+                .map(|batch_id| UndoHandle::Mail { batch_id }),
+            Response::EventSaved { undo, .. }
+            | Response::ContactSaved { undo, .. }
+            | Response::TaskSaved { undo, .. }
+            | Response::PimDeleted { undo, .. } => pim(undo),
+            _ => None,
+        };
+        if let Some(handle) = handle {
+            self.undo.get_or_insert(handle);
+        }
+    }
 }
 
 /// An invalid argument (a tool error the agent can fix).
@@ -264,9 +295,12 @@ impl<D: McpData> Shared<D> {
 
     /// Notes what one request's answer did.
     fn collect(response: &Response, creates: bool, done: &mut Executed) -> Result<(), Failure> {
+        done.note_undo(response);
         match response {
-            Response::Queued { op_ids: ids } => done.op_ids.extend(op_ids(ids)),
-            // P3: a mail action's batch (the agent's to undo).
+            Response::Queued { op_ids: ids } | Response::PimDeleted { op_ids: ids, .. } => {
+                done.op_ids.extend(op_ids(ids));
+            }
+            // P3: a mail action's batch; R9: the user undoes it.
             Response::MailActionQueued { result } => done.op_ids.extend(op_ids(&result.op_ids)),
             Response::Done | Response::Scheduled { .. } => {}
             Response::DraftSaved { draft_id } => {
@@ -288,6 +322,7 @@ impl<D: McpData> Shared<D> {
                 event,
                 split,
                 op_ids: ids,
+                ..
             } => {
                 done.op_ids.extend(op_ids(ids));
                 if creates {
@@ -301,13 +336,16 @@ impl<D: McpData> Shared<D> {
             Response::ContactSaved {
                 contact,
                 op_ids: ids,
+                ..
             } => {
                 done.op_ids.extend(op_ids(ids));
                 if creates {
                     done.created.push(contact.id.as_str().to_owned());
                 }
             }
-            Response::TaskSaved { task, op_ids: ids } => {
+            Response::TaskSaved {
+                task, op_ids: ids, ..
+            } => {
                 done.op_ids.extend(op_ids(ids));
                 if creates {
                     done.created.push(task.id.as_str().to_owned());
@@ -571,6 +609,50 @@ mod tests {
         );
         let work: AccountId = "work".into();
         assert_eq!(accounts([&work, &work]).len(), 1);
+    }
+
+    #[test]
+    fn a_write_keeps_the_first_undo_its_requests_recorded() {
+        use nail_api::mail_actions::{MailActionKind, MailActionResult};
+        let mut done = Executed::default();
+        done.note_undo(&Response::Queued { op_ids: vec![] });
+        assert_eq!(done.undo, None);
+        let pim = |id: &str| Response::PimDeleted {
+            op_ids: vec![],
+            undo: Some(PimUndo {
+                change_id: id.into(),
+                until: "2026-12-01T10:00:00Z".into(),
+            }),
+        };
+        done.note_undo(&pim("change-1"));
+        done.note_undo(&pim("change-2"));
+        assert_eq!(
+            done.undo,
+            Some(UndoHandle::Pim {
+                change_id: "change-1".into()
+            })
+        );
+        let mut mail = Executed::default();
+        let queued = |batch_id: Option<&str>| Response::MailActionQueued {
+            result: MailActionResult {
+                batch_id: batch_id.map(Into::into),
+                op_ids: vec![],
+                kind: MailActionKind::Archive,
+                message_ids: vec![],
+                conversations: 0,
+                undo_until: None,
+                left_out: 0,
+            },
+        };
+        mail.note_undo(&queued(None));
+        assert_eq!(mail.undo, None);
+        mail.note_undo(&queued(Some("batch-4")));
+        assert_eq!(
+            mail.undo,
+            Some(UndoHandle::Mail {
+                batch_id: "batch-4".into()
+            })
+        );
     }
 
     #[test]

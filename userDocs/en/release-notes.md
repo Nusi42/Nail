@@ -3,6 +3,16 @@
 What changed in each version of Nail, newest first. Earlier milestones (the
 preview versions) are summarized in the project's `CHANGELOG.md`.
 
+## Nail 0.8.14 (`0.8.14`)
+
+What AI agents and plug-ins change in your mail, calendar, contacts and
+tasks can be undone, and so can your own calendar, contact and task edits.
+A new About window, and clearer buttons in the rail.
+
+### New in 0.8.14
+
+### Fixed in 0.8.14
+
 ## Nail 0.8.13 (`0.8.13`)
 
 Agents connected over MCP can pick and change the sending identity of a

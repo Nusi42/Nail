@@ -114,13 +114,18 @@ pub async fn handle(
         }
         Request::ListMcpAudit {
             client_id,
+            plugin_id,
             before,
             limit,
         } => {
-            let limit = limit.clamp(1, MAX_AUDIT_PAGE);
-            let mut entries = store
-                .call(move |s| s.list_mcp_audit(client_id.as_ref(), before, limit))
-                .await?;
+            let query = nail_store::McpAuditQuery {
+                client: client_id,
+                plugin: plugin_id,
+                before,
+                limit: limit.clamp(1, MAX_AUDIT_PAGE),
+            };
+            let at = now();
+            let mut entries = store.call(move |s| s.mcp_audit_page(&query, at)).await?;
             // The store keeps the English detail; the UI gets its text.
             for entry in &mut entries {
                 if entry.localized.is_none() {
@@ -261,6 +266,7 @@ mod tests {
                 name: "get_message".into(),
                 outcome: McpOutcome::Allowed,
                 detail: None,
+                undo: None,
             })
             .unwrap();
         let Response::McpAudit { entries } = handle(
@@ -268,6 +274,7 @@ mod tests {
             None,
             Request::ListMcpAudit {
                 client_id: Some(client.id.clone()),
+                plugin_id: None,
                 before: None,
                 limit: 0,
             },
@@ -290,6 +297,7 @@ mod tests {
                 name: "connect".into(),
                 outcome: McpOutcome::Denied,
                 detail: Some(crate::messages::DETAIL_REFUSED_TOKEN.into()),
+                undo: None,
             })
             .unwrap();
         let Response::McpAudit { entries } = handle(
@@ -297,6 +305,7 @@ mod tests {
             None,
             Request::ListMcpAudit {
                 client_id: None,
+                plugin_id: None,
                 before: None,
                 limit: 10,
             },

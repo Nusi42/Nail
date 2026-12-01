@@ -279,3 +279,5 @@ plugin-veto-title =
 plugin-veto-intro = The message was not sent. Check the reason, then keep editing or send it anyway.
 plugin-veto-plugin = Plug-in “{ $plugin }”:
 plugin-veto-expired = This was too long ago. Send the message again to check it once more.
+
+## R9 (ADR 0259): the Undo of the plug-in activity view

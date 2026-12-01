@@ -240,6 +240,17 @@ impl Service {
             Request::SuggestValues { .. } if !full(&access) => {
                 Response::ValueSuggestions { values: Vec::new() }
             }
+            // R9: About Nail without the machine's folders and the desktop
+            // shell's facts (the remote UI is web mode).
+            Request::GetAbout => {
+                let mut facts = crate::desktop::about_facts(self);
+                facts.host = nail_api::about::AboutHost::Server;
+                facts.data_dir = None;
+                facts.installation = None;
+                Response::About {
+                    facts: Box::new(facts),
+                }
+            }
             other => self.handle(other).await,
         };
         self.narrow_remote_response(&access, response).await
@@ -261,6 +272,7 @@ impl Service {
         match request {
             // Nothing named, or the answer is narrowed afterwards.
             Request::Ping
+            | Request::GetAbout
             | Request::GetConfig
             | Request::ListAccounts
             | Request::ListIdentities { account_id: None }
@@ -475,6 +487,8 @@ impl Service {
             // session's actor; another actor's batch answers like an
             // expired one).
             Request::UndoMailAction { .. } => Ok(()),
+            // R9: the same for calendar, contact and task changes.
+            Request::UndoPimChange { .. } => Ok(()),
             Request::AllowRemoteContent { message_id, .. } => {
                 self.check_messages(access, std::slice::from_ref(message_id))
                     .await
@@ -1504,6 +1518,9 @@ impl Service {
             | Event::SyncErrorsChanged { account_id } => access.allows_account(account_id),
             // ADR 0190: the connection log is for administrators.
             Event::ConnectionLogChanged { .. } => admin,
+            // R9: the notice offers an undo only the local user may run
+            // (a session undoes its own batches only).
+            Event::AgentChangedMail { .. } => false,
             Event::AccountStatus { status } => access.allows_account(&status.account_id),
             Event::OpStatus { status } => access.allows_account(&status.account_id),
             Event::SendStatus { outbox_id, .. } | Event::SendProgress { outbox_id, .. } => {

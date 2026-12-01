@@ -36,3 +36,5 @@ shell-view-unavailable = { $view } cannot be shown: its window is missing in lay
 # The menu the avatar opens (R8): the accounts, account settings, add an account.
 shell-account-menu = { common-accounts }
 shell-account-menu-all = { common-all-accounts }
+
+## R9 (ADR 0259): the rail's states, its tooltips and the account menu

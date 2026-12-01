@@ -135,3 +135,5 @@ mcp-client-pending =
         [one] { $name } is waiting for your confirmation.
        *[other] { $name } is waiting for { $count } confirmations.
     }
+
+## R9 (ADR 0259): the Undo column of the activity log

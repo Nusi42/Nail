@@ -1,6 +1,6 @@
 import { QueryClient } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Event as NailEvent, UpdateStatus } from "../../api/generated";
+import { NAIL_LICENCE, type Event as NailEvent, type UpdateStatus } from "../../api/generated";
 import { MockTransport } from "../../api/mock";
 import { appRegistry } from "../registry";
 import type { FeatureEventContext } from "../types";
@@ -178,10 +178,19 @@ describe("system mock", () => {
     expect(await t.send({ type: "CompleteFirstRun" })).toMatchObject({
       state: { completed: true, completed_version: "1.0.0" },
     });
+    expect(await t.send({ type: "GetAbout" })).toMatchObject({
+      type: "About",
+      facts: { host: "desktop", installation: { kind: "nsis" }, licence: NAIL_LICENCE },
+    });
     t.data.features.system.desktop = false;
     expect(await t.send({ type: "GetInstallation" })).toMatchObject({
       code: "unsupported",
       localized: { id: "desktop-unavailable" },
+    });
+    // R9: About Nail in web mode, without the desktop facts.
+    expect(await t.send({ type: "GetAbout" })).toMatchObject({
+      type: "About",
+      facts: { host: "server", installation: null, build: { version: "1.0.0" } },
     });
     expect(await t.send({ type: "GetFirstRun" })).toMatchObject({ state: { completed: true } });
   });

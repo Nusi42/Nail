@@ -4173,4 +4173,16 @@ theme "default" mode="system" {
     part "dialog.note" { font-size "$font-size.sm"; color "$color.fg-muted"; }
     part "settings-save-bar" { border-top "$border.thin"; background-color "$color.bg-raised"; }
     part "settings-save-bar.text" { font-weight "$font-weight.medium"; }
+
+    // ---- R9 (ADR 0259): undo for agents, plug-ins and calendar edits ----
+    // The Undo column of the MCP activity log and the plug-in activity view,
+    // the mail window's notice of an agent's change, the Undo notices of
+    // calendar, contact and task changes (ui/src/features/undo and the
+    // features that show them). Their parts go here.
+    // ---- end of R9 undo ----
+
+    // ---- R9 (ADR 0259): About Nail, the rail's states, the action cursor ----
+    // New parts of the About window, the rail and the account menu go here;
+    // the rail's existing parts are changed where they are.
+    // ---- end of R9 About and rail ----
 }

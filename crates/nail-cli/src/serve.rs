@@ -135,6 +135,7 @@ pub(crate) async fn run(args: ServeArgs) -> anyhow::Result<()> {
     tracing::info!(data = %data_dir.display(), config = %config_dir.display(), ui = ?ui_dir, "starting");
 
     let mut options = ServiceOptions::new(&data_dir, &config_dir);
+    options.build = nail_build_info::build_info!();
     options.locale = args.locale;
     options.watch_config = !args.no_watch;
     browser_mode(&mut options, args.seed);

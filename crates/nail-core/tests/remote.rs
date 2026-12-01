@@ -267,6 +267,18 @@ async fn remote_sessions_are_authorized_and_narrowed() {
         Response::Accounts { accounts } => assert!(!accounts.is_empty(), "{accounts:?}"),
         other => panic!("{other:?}"),
     }
+    // R9: About Nail without the machine's folders (web mode).
+    match service.handle_remote(&ctx, Request::GetAbout).await {
+        Response::About { facts } => {
+            assert_eq!(facts.host, nail_api::about::AboutHost::Server);
+            assert_eq!((facts.data_dir, facts.installation), (None, None));
+        }
+        other => panic!("{other:?}"),
+    }
+    match service.handle(Request::GetAbout).await {
+        Response::About { facts } => assert!(facts.data_dir.is_some()),
+        other => panic!("{other:?}"),
+    }
     match service
         .handle_remote(
             &ctx,

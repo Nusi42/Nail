@@ -33,6 +33,7 @@
 //! * [`time`] — calendar times as cache seconds.
 //! * [`freebusy`] — busy periods of the user's calendars (M3b WP83).
 
+pub mod changes;
 pub mod collections;
 pub mod contacts;
 pub mod freebusy;

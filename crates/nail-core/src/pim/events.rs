@@ -52,6 +52,7 @@ pub(super) async fn handle(service: &Service, request: Request) -> Result<Respon
                 event: Box::new(event),
                 split: None,
                 op_ids: ops,
+                undo: None,
             }
         }
         Request::UpdateEvent {
@@ -68,6 +69,7 @@ pub(super) async fn handle(service: &Service, request: Request) -> Result<Respon
                 event: Box::new(event),
                 split: split.map(Box::new),
                 op_ids: ops,
+                undo: None,
             }
         }
         Request::DeleteEvent {
@@ -76,6 +78,7 @@ pub(super) async fn handle(service: &Service, request: Request) -> Result<Respon
             recurrence_id,
         } => Response::PimDeleted {
             op_ids: service.delete_event(event_id, scope, recurrence_id).await?,
+            undo: None,
         },
         Request::MoveEvent {
             event_id,
@@ -86,6 +89,7 @@ pub(super) async fn handle(service: &Service, request: Request) -> Result<Respon
                 event: Box::new(event),
                 split: None,
                 op_ids: ops,
+                undo: None,
             }
         }
         Request::FindFreeTime {
@@ -163,6 +167,7 @@ pub(super) async fn handle(service: &Service, request: Request) -> Result<Respon
             Response::TaskSaved {
                 task: Box::new(task),
                 op_ids: ops,
+                undo: None,
             }
         }
         Request::UpdateTask {
@@ -174,6 +179,7 @@ pub(super) async fn handle(service: &Service, request: Request) -> Result<Respon
             Response::TaskSaved {
                 task: Box::new(task),
                 op_ids: ops,
+                undo: None,
             }
         }
         Request::CompleteTask { task_id, completed } => {
@@ -181,6 +187,7 @@ pub(super) async fn handle(service: &Service, request: Request) -> Result<Respon
             Response::TaskSaved {
                 task: Box::new(task),
                 op_ids: ops,
+                undo: None,
             }
         }
         Request::MoveTask {
@@ -191,6 +198,7 @@ pub(super) async fn handle(service: &Service, request: Request) -> Result<Respon
             Response::TaskSaved {
                 task: Box::new(task),
                 op_ids: ops,
+                undo: None,
             }
         }
         Request::DeleteTask {
@@ -198,6 +206,7 @@ pub(super) async fn handle(service: &Service, request: Request) -> Result<Respon
             with_subtasks,
         } => Response::PimDeleted {
             op_ids: service.delete_task(task_id, with_subtasks).await?,
+            undo: None,
         },
         other => {
             return Err(

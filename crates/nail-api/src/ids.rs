@@ -278,6 +278,12 @@ string_id!(
     /// the core.
     MailBatchId
 );
+string_id!(
+    /// Identifies one recorded calendar, contact or task change with its
+    /// undo (R9, ADR 0259; [`crate::undo::PimUndo::change_id`]). Opaque,
+    /// made by the core.
+    PimChangeId
+);
 
 impl PimSourceId {
     /// Id of the built-in local source (local calendars, task lists and
