@@ -841,12 +841,14 @@ pub struct EditOpenDraftArgs {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "kebab-case")]
 pub enum McpWriteResult {
-    /// Done (queued in the operation queue; undoable).
+    /// Done (queued in the operation queue).
     Done {
         /// The queued operations.
         #[serde(default)]
         op_ids: Vec<String>,
-        /// Ids of what was created (draft, event, contact, task, rule).
+        /// Ids of what was created (draft, event, contact, task, rule; the
+        /// new series an `update_event` of the following occurrences split
+        /// off).
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         created: Vec<String>,
         /// `create_draft` / `update_draft`: the draft's id (`draft-N`). It

@@ -508,14 +508,14 @@ pub(crate) async fn update_event<D: McpData>(
         return Err(forbidden(format!("event {}", a.event_id)));
     }
     let (scope, recurrence_id) = scoped(a.scope, a.occurrence.as_deref(), &event)?;
+    // An occurrence's edit starts from what it shows (its own times, not
+    // the series start); the core takes the fields as given.
     let before = match (&recurrence_id, scope) {
-        (Some(id), EditScope::This) => event
-            .overrides
-            .iter()
-            .find(|o| &o.recurrence_id == id)
-            .map_or_else(|| event.fields.clone(), |o| o.fields.clone()),
-        _ => event.fields.clone(),
-    };
+        (Some(id), EditScope::This) => nail_ical::edit::occurrence_fields(&event, id),
+        (Some(id), EditScope::ThisAndFollowing) => nail_ical::edit::series_fields_at(&event, id),
+        _ => Ok(event.fields.clone()),
+    }
+    .map_err(|_| invalid("invalid occurrence"))?;
     let mut fields = before.clone();
     if let Some(title) = &a.title {
         if title.trim().is_empty() {

@@ -285,11 +285,17 @@ impl<D: McpData> Shared<D> {
                 );
             }
             Response::EventSaved {
-                event, op_ids: ids, ..
+                event,
+                split,
+                op_ids: ids,
             } => {
                 done.op_ids.extend(op_ids(ids));
                 if creates {
                     done.created.push(event.id.as_str().to_owned());
+                }
+                // A `this-and-following` edit's new series.
+                if let Some(split) = split {
+                    done.created.push(split.id.as_str().to_owned());
                 }
             }
             Response::ContactSaved {

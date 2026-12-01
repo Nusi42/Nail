@@ -178,6 +178,46 @@ fn until_before(target: NaiveDateTime, start: &PimTime) -> Option<PimTime> {
     })
 }
 
+/// The series' fields moved to the occurrence at `target` (in the frame
+/// of the series start): the start there, the end keeping the length.
+fn shifted_fields(series: &EventFields, target: NaiveDateTime) -> EventFields {
+    let new_start = time::like(target, &series.start);
+    let span = crate::expand::Span::between(&series.start, &series.end, Tz::UTC);
+    let mut fields = series.clone();
+    fields.end = span.end(&new_start, &series.end, Tz::UTC);
+    fields.start = new_start;
+    fields
+}
+
+/// The fields of the series moved to the occurrence `recurrence_id`: what
+/// a `this-and-following` edit starts from (the series' title, place and
+/// people at the occurrence's time). Not checked against the rule.
+pub fn series_fields_at(
+    event: &CalendarEvent,
+    recurrence_id: &PimTime,
+) -> Result<EventFields, EditError> {
+    let target = frame(recurrence_id, &event.fields.start)?;
+    Ok(shifted_fields(&event.fields, target))
+}
+
+/// The fields one occurrence shows: its override's, else the series'
+/// moved to it ([`series_fields_at`]); what a `this` edit starts from.
+pub fn occurrence_fields(
+    event: &CalendarEvent,
+    recurrence_id: &PimTime,
+) -> Result<EventFields, EditError> {
+    let start = &event.fields.start;
+    let target = frame(recurrence_id, start)?;
+    Ok(event
+        .overrides
+        .iter()
+        .find(|o| time::to_frame(&o.recurrence_id, start) == Some(target))
+        .map_or_else(
+            || shifted_fields(&event.fields, target),
+            |o| o.fields.clone(),
+        ))
+}
+
 /// `this-and-following` on delete: the series ends before the
 /// occurrence. Returns how many occurrences each rule had generated
 /// before it (for [`split_series`]).
@@ -262,11 +302,7 @@ pub fn split_series(
     let target = frame(recurrence_id, &start)?;
     let generated = end_before(event, recurrence_id)?;
     let old = recurrence(&original)?;
-    let new_start = time::like(target, &start);
-    let span = crate::expand::Span::between(&start, &original.fields.end, Tz::UTC);
-    let mut fields = original.fields.clone();
-    fields.end = span.end(&new_start, &original.fields.end, Tz::UTC);
-    fields.start = new_start;
+    let fields = shifted_fields(&original.fields, target);
     let rules = old
         .rules
         .iter()
@@ -496,6 +532,40 @@ mod tests {
         delete_occurrence(&mut event, &berlin("2026-10-06T09:00:00")).unwrap();
         assert!(event.overrides.is_empty(), "{:?}", event.overrides);
         assert_eq!(starts(&event).len(), 2);
+    }
+
+    #[test]
+    fn occurrences_start_from_their_own_time() {
+        let mut event = series("FREQ=DAILY;COUNT=4");
+        event.fields.location = Some("Room 1".into());
+        // A UTC recurrence id lands in the series' zone, the length kept.
+        let third = occurrence_fields(&event, &PimTime::utc("2026-10-07T07:00:00")).unwrap();
+        assert_eq!(third.start, berlin("2026-10-07T09:00:00"));
+        assert_eq!(third.end, berlin("2026-10-07T09:15:00"));
+        assert_eq!(third.location.as_deref(), Some("Room 1"));
+        assert_eq!(
+            series_fields_at(&event, &berlin("2026-10-07T09:00:00")).unwrap(),
+            third
+        );
+        // An overridden occurrence shows its override; the series' fields
+        // at it stay the series'.
+        let mut changed = third.clone();
+        changed.title = "Changed".into();
+        override_occurrence(&mut event, &berlin("2026-10-07T09:00:00"), changed.clone()).unwrap();
+        assert_eq!(
+            occurrence_fields(&event, &berlin("2026-10-07T09:00:00")).unwrap(),
+            changed
+        );
+        assert_eq!(
+            series_fields_at(&event, &berlin("2026-10-07T09:00:00"))
+                .unwrap()
+                .title,
+            "Standup"
+        );
+        assert_eq!(
+            occurrence_fields(&event, &PimTime::date("not a date")),
+            Err(EditError::MalformedTime)
+        );
     }
 
     #[test]

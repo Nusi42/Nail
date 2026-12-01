@@ -223,7 +223,9 @@ fn write_definitions() -> Vec<Tool> {
         write(
             "update_event",
             "Change an event, one occurrence or an occurrence and the following ones (calendar \
-             grant). send_updates mails the attendees (send grant, confirmed by the user).",
+             grant); fields left out keep what that occurrence shows. Changing the following \
+             ones splits off a new series, whose id is in `created`. send_updates mails the \
+             attendees (send grant, confirmed by the user).",
             schema_for_type::<UpdateEventArgs>(),
             false,
             true,

@@ -10,6 +10,7 @@
 
 #[expect(dead_code, reason = "each test crate uses part of the shared helpers")]
 mod common;
+use common::itip::{GRACE, Imip, deliver, imip, invitation};
 use common::{Multi, eventually, messages_in, ok, until_some};
 
 use std::time::Duration;
@@ -38,20 +39,6 @@ async fn setup() -> Fixture {
     })
     .await;
     f
-}
-
-/// Delivers a mail to the work inbox and waits until Nail has it.
-async fn deliver(f: &Fixture, raw: &str, subject: &str) -> MessageSummary {
-    f.demo
-        .control("imap-deliver", &json!({ "raw": raw }))
-        .unwrap();
-    until_some(&format!("{subject:?} arrives"), || async {
-        messages_in(&f.service, MULTI_WORK_ID, FolderRole::Inbox)
-            .await
-            .into_iter()
-            .find(|m| m.subject == subject)
-    })
-    .await
 }
 
 async fn card(f: &Fixture, message: &MessageSummary) -> Invitation {
@@ -83,63 +70,6 @@ fn scheduled(response: Response) -> SchedulingResult {
         Response::Scheduled { result } => *result,
         other => panic!("{other:?}"),
     }
-}
-
-/// The parts of an iMIP mail ([`imip`]).
-struct Imip<'a> {
-    from: &'a str,
-    to: &'a str,
-    subject: &'a str,
-    message_id: &'a str,
-    method: &'a str,
-    uid: &'a str,
-    sequence: u32,
-    stamp: &'a str,
-    body: &'a str,
-}
-
-/// An iMIP mail.
-fn imip(mail: &Imip<'_>) -> String {
-    let Imip {
-        from,
-        to,
-        subject,
-        message_id,
-        method,
-        uid,
-        sequence,
-        stamp,
-        body,
-    } = mail;
-    format!(
-        "From: {from}\r\nTo: {to}\r\nSubject: {subject}\r\nDate: Thu, 01 Oct 2026 08:00:00 +0000\r\n\
-         Message-ID: <{message_id}>\r\nMIME-Version: 1.0\r\n\
-         Content-Type: text/calendar; method={method}; charset=utf-8\r\n\r\n\
-         BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Test//EN\r\nMETHOD:{method}\r\nBEGIN:VEVENT\r\n\
-         UID:{uid}\r\nDTSTAMP:{stamp}\r\nSEQUENCE:{sequence}\r\n{body}END:VEVENT\r\nEND:VCALENDAR\r\n"
-    )
-}
-
-const GRACE: &str = "Grace Hopper <grace@example.org>";
-
-fn invitation(uid: &str, sequence: u32, title: &str, start: &str, stamp: &str) -> String {
-    imip(&Imip {
-        from: GRACE,
-        to: MULTI_WORK_EMAIL,
-        subject: title,
-        message_id: &format!("{uid}-{sequence}"),
-        method: "REQUEST",
-        uid,
-        sequence,
-        stamp,
-        body: &format!(
-            "DTSTART:{start}\r\nDTEND:{}\r\nSUMMARY:{title}\r\nLOCATION:Room 1\r\n\
-             ORGANIZER;CN=Grace Hopper:mailto:grace@example.org\r\n\
-             ATTENDEE;CN=Ada;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:{MULTI_WORK_EMAIL}\r\n\
-             ATTENDEE;CN=Grace Hopper;PARTSTAT=ACCEPTED:mailto:grace@example.org\r\n",
-            start.replace("T09", "T10")
-        ),
-    })
 }
 
 #[tokio::test(flavor = "multi_thread")]

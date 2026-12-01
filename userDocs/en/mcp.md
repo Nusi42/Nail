@@ -14,7 +14,7 @@ you allowed it.
 - You choose **permissions** and **accounts** per client, and you can hide
   single folders.
 - Agents can only **change** something with a writing permission, and
-  every change goes through the same undo history as your own. Deleting
+  every change goes through the same operation queue as your own. Deleting
   always asks you in Nail; sending, invitations and filter rules ask
   unless you allow them for that client ([confirmations](#confirmations)).
 - Every call an agent makes appears in the **activity log**, including
@@ -224,9 +224,16 @@ open another message.
 | `test_rule` | Filter rules | Changes nothing |
 | `run_rules` | Filter rules + Organize mail (+ Send mail or Delete mail permanently when a rule forwards, replies or deletes for good) | As the rules' strongest action: always when a rule deletes, yes when it sends unless you allow it, else no unless you make it ask |
 
-- **Everything is undoable.** Changes go through Nail's operation queue,
-  like your own: they appear in the undo history, sync to your servers the
-  same way, and are written to the activity log with what changed.
+- **Like your own changes.** Changes go through Nail's operation queue,
+  like your own: they sync to your servers the same way and are written to
+  the activity log with what changed. A calendar, contact or task change
+  has no undo: change it back in Nail.
+- **Repeating events.** `update_event` changes the whole series, one
+  occurrence (`this`, named by its original start) or an occurrence and
+  the following ones (`this-and-following`). What the agent leaves out
+  stays as that occurrence shows it, so renaming one occurrence keeps its
+  time. Changing the following ones splits the series in two; the result
+  names the new series.
 - **Whole conversations.** `update_messages` and `delete_messages` also take
   `conversations` (a thread id and the folder it is listed in) and act on
   them the way Nail's own conversation rows do; the confirmation names how
