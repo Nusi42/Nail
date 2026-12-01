@@ -5,6 +5,12 @@
 //! source its grant reaches (as for reads, ADR 0058); read-only ones
 //! answer `forbidden`. Mail to attendees (invitations, updates, answers)
 //! is the `invite` kind and needs the `send` scope.
+//!
+//! Every write is recorded by the core as one calendar, contact or task
+//! change the user can undo for an hour (R9, ADR 0259): the first change a
+//! write's requests answer with goes onto its audit entry, and requests a
+//! write runs one after another on the same item (a task changed, then
+//! completed) join that change. An answer to an invitation is not undone.
 
 use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
 use nail_api::agents::{ActionKind, ActionTargetKind};

@@ -25,6 +25,8 @@
 //! * [`search`] — the PIM search index (in memory, rebuilt from the store).
 //! * [`zone_watch`] — noticing a change of the computer's time zone (the
 //!   reminders are planned again).
+//! * [`undo`] — every create, update, move or delete of an event, task or
+//!   contact recorded as one change, and `UndoPimChange` (R9, ADR 0259).
 
 mod calendar_view;
 mod contacts;
@@ -36,6 +38,7 @@ mod import;
 mod reminders;
 mod search;
 mod sources;
+mod undo;
 mod zone_watch;
 
 use std::collections::HashMap;
@@ -87,9 +90,39 @@ impl PimCtl {
     }
 }
 
-/// Answers one PIM request.
+/// Answers one PIM request of the local user.
 pub(crate) async fn handle(service: &Service, request: Request) -> Result<Response> {
+    handle_as(service, request, crate::mail_actions::USER_ACTOR).await
+}
+
+/// Answers one PIM request as `actor` (as `mail_batches.actor`: the user,
+/// a remote session, an MCP client or a plug-in): its writes are recorded
+/// as that actor's changes, and `UndoPimChange` undoes only that actor's
+/// own unless it is the local user (R9).
+pub(crate) async fn handle_as(
+    service: &Service,
+    request: Request,
+    actor: &str,
+) -> Result<Response> {
     service.ensure_local_pim().await?;
+    // Boxed: an undo and a recorded write run saves, deletes and
+    // scheduling below a deep stack of futures.
+    match request {
+        Request::UndoPimChange {
+            change_id,
+            send_update,
+        } => Ok(Response::PimChangeUndone {
+            result: Box::pin(undo::undo_change(service, &change_id, send_update, actor)).await?,
+        }),
+        request if undo::records(&request) => {
+            Box::pin(undo::recorded(service, request, actor)).await
+        }
+        request => dispatch(service, request).await,
+    }
+}
+
+/// Answers one PIM request (no recording).
+async fn dispatch(service: &Service, request: Request) -> Result<Response> {
     match request {
         nail_api::pim_source_requests!() => sources::handle(service, request).await,
         nail_api::pim_event_task_requests!() => events::handle(service, request).await,

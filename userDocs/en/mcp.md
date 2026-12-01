@@ -238,6 +238,16 @@ open another message.
   the hour, or for a permanent delete, there is no **Undo**; the activity
   log says why. Only you undo: agents have no undo tool, and one agent
   cannot undo another's changes.
+- **Undoing calendar, contact and task changes.** Every event, contact or
+  task an agent creates, changes or deletes is recorded like your own edits
+  (see [Undoing a change](calendar-contacts-tasks.md#undoing-a-change)):
+  the activity log names it and offers **Undo** for an hour. Only you undo
+  it, in Nail; the agent's result looks as before and agents have no undo
+  tool. An item changed again since is not overwritten. When invitations
+  went out with the change, Nail asks whether to send the attendees an
+  update (or a cancellation for a meeting the agent created) before it
+  undoes anything. An answer to an invitation (`respond_to_invite`) cannot
+  be taken back.
 - **Other undos.** A rule run can be undone in the Rules window, and a
   message an agent sends waits in the Outbox for your undo-send delay,
   where you can stop it. A draft an agent wrote you edit or delete

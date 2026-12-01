@@ -1678,8 +1678,8 @@ impl Service {
         Ok((copy, identity, others))
     }
 
-    /// `SendInvitations`.
-    async fn send_invitations(
+    /// `SendInvitations` (also an undo's update to the attendees, R9).
+    pub(crate) async fn send_invitations(
         &self,
         event_id: &EventId,
         recurrence_id: Option<&PimTime>,
@@ -1713,6 +1713,10 @@ impl Service {
                 earlier,
             )
             .await?;
+        if !sent.is_empty() {
+            // R9: undoing the change these invitations are about asks first.
+            self.note_change_mail(event_id.as_str()).await;
+        }
         self.cards_changed(Some(&uid), None).await;
         Ok(SchedulingResult {
             event: Some(Box::new(copy.event)),
@@ -1723,8 +1727,8 @@ impl Service {
         })
     }
 
-    /// `CancelMeeting`.
-    async fn cancel_meeting(
+    /// `CancelMeeting` (also an undo's cancellation, R9).
+    pub(crate) async fn cancel_meeting(
         &self,
         event_id: &EventId,
         scope: CancelScope,

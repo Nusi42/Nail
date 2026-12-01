@@ -321,16 +321,34 @@ impl Service {
             .map(|o| o.raw))
     }
 
-    /// Saves a user's item and reports its queued operations.
+    /// Saves a user's item and reports its queued operations (a write
+    /// recorded for undo when the request records one, R9).
     pub(crate) async fn save_item(&self, item: PimItem, raw: String) -> Result<PimWrite> {
+        self.touch_item(&item.item_ref(), item.collection_id())
+            .await;
+        self.write_item(item, raw, ItemWrite::Save).await
+    }
+
+    /// Writes an item: a user's save, or an undo's restore of an earlier
+    /// version (R9, also of a deleted item).
+    pub(crate) async fn write_item(
+        &self,
+        item: PimItem,
+        raw: String,
+        how: ItemWrite,
+    ) -> Result<PimWrite> {
         let now = self.pim_now();
         let collection = item.collection_id().to_owned();
         // A meeting written to a CalDAV server whose RFC 6638 scheduling is
         // not known yet: Nail delivers (iMIP), so the server is told to
-        // keep out (never both; M3b review).
+        // keep out (never both; M3b review). So is a server that schedules
+        // when an undo must not tell the attendees (R9).
         let raw = match &item {
             PimItem::Event(event) if !event.fields.attendees.is_empty() => {
                 match self.collection_source(&collection).await {
+                    Ok(_) if how == (ItemWrite::Restore { quiet: true }) => {
+                        super::engine::client_scheduled(&raw, event)
+                    }
                     Ok(source) if super::engine::scheduling_unknown(self, &source).await => {
                         super::engine::client_scheduled(&raw, event)
                     }
@@ -342,7 +360,10 @@ impl Service {
         let write = self
             .inner
             .store
-            .call(move |s| s.save_pim_item(&item, &raw, now))
+            .call(move |s| match how {
+                ItemWrite::Save => s.save_pim_item(&item, &raw, now),
+                ItemWrite::Restore { quiet } => s.restore_pim_item(&item, &raw, now, quiet),
+            })
             .await?;
         let source = self.collection_source(&collection).await?;
         self.report_queued(&source, &write.op_ids);
@@ -350,14 +371,33 @@ impl Service {
         Ok(write)
     }
 
-    /// Deletes a user's item and reports its queued operations.
+    /// Deletes a user's item and reports its queued operations (recorded
+    /// for undo like [`Self::save_item`]).
     pub(crate) async fn delete_item(&self, item: PimItemRef, collection: &str) -> Result<PimWrite> {
+        self.touch_item(&item, collection).await;
+        self.remove_item(item, collection, false).await
+    }
+
+    /// Deletes an item; `quiet` (an undo): its server delete must not mail
+    /// the attendees.
+    pub(crate) async fn remove_item(
+        &self,
+        item: PimItemRef,
+        collection: &str,
+        quiet: bool,
+    ) -> Result<PimWrite> {
         let now = self.pim_now();
         let key = item.clone();
         let write = self
             .inner
             .store
-            .call(move |s| s.delete_pim_item(&key, now))
+            .call(move |s| {
+                if quiet {
+                    s.delete_pim_item_quietly(&key, now)
+                } else {
+                    s.delete_pim_item(&key, now)
+                }
+            })
             .await?;
         let source = self.collection_source(collection).await?;
         self.report_queued(&source, &write.op_ids);
@@ -709,6 +749,7 @@ impl Service {
         from: &str,
         to: &str,
     ) -> Result<Vec<nail_api::OpId>> {
+        self.touch_item(&item, from).await;
         let now = self.pim_now();
         let key = item.clone();
         let target = to.to_owned();
@@ -950,6 +991,19 @@ impl Service {
         ops.extend(op_ids(&write.op_ids));
         Ok(ops)
     }
+}
+
+/// How [`Service::write_item`] writes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ItemWrite {
+    /// A user's save.
+    Save,
+    /// An undo writes an earlier version back; `quiet`: without telling
+    /// the attendees.
+    Restore {
+        /// Keep the attendees out of it.
+        quiet: bool,
+    },
 }
 
 /// Scope `all`: the fields and recurrence are replaced; a new start moves

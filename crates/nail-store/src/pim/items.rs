@@ -684,7 +684,7 @@ fn write_parsed(tx: &Transaction<'_>, object_id: i64, item: &PimItem, now: i64) 
 }
 
 /// Reads the stored item of an object as written (for moves).
-fn load_item(tx: &Transaction<'_>, kind: PimItemKind, id: &str) -> Result<PimItem> {
+pub(crate) fn load_item(tx: &Connection, kind: PimItemKind, id: &str) -> Result<PimItem> {
     let data = |table: &str, column: &'static str| -> Result<String> {
         tx.query_row(
             &format!("SELECT nail_open('{table}.data', data) FROM {table} WHERE id = ?1"),

@@ -291,6 +291,32 @@ When you open one occurrence of a repeating event, choose what to change:
 
 The delete button follows the same choice.
 
+## Undoing a change
+
+Every event, contact and task you create, change, move or delete can be
+undone for an hour: the notice that appears after saving or deleting has
+**Undo**. One save is one change, also when it touched several items (one
+occurrence, a series split in two, a task with its subtasks, several
+contacts deleted at once); **Undo** puts all of them back as they were.
+
+- The earlier version goes back through the same queue as your own edits,
+  so it reaches your CalDAV, CardDAV or Exchange server the same way. An
+  item you created is deleted again; a deleted one comes back, also when
+  the server has deleted it already.
+- If the item was changed again since — by you, on another device or by
+  someone else on the server — Nail does not overwrite the newer version:
+  the undo is refused and says so.
+- Invitations, updates and cancellations that went out cannot be taken
+  back. Undoing a change whose mail went out asks first: send the attendees
+  an update with the earlier version (or a cancellation, when you undo
+  creating the meeting), or change only your calendar and leave them alone.
+  Nail never mails them without asking. Answers to invitations are not
+  undone here.
+- Changes an AI agent or a plug-in made are undone the same way, from
+  **Settings → MCP clients** (the activity log) or the plug-in's activity
+  (see [Connecting AI agents](mcp.md#what-agents-can-change)).
+- The undo still works after you restart Nail, until the hour is over.
+
 ## Reminders
 
 When a reminder is due, Nail shows it in a small box at the bottom of the

@@ -16,9 +16,11 @@
 //!   `write_pim` creates / replaces / deletes items (a stale change key is
 //!   a conflict: the server wins, the local version is kept as a conflict
 //!   copy); meetings the user organizes are sent to the attendees by the
-//!   server (`MeetingSend::ToAll`), and an attendee's answer goes through
-//!   the meeting API (`respond_to_meeting`) — never iMIP. EWS writes use
-//!   UTC wall times (EWS wants Windows zone ids).
+//!   server (`MeetingSend::ToAll`) — except the writes of an undo the user
+//!   chose to keep from them (R9, ADR 0259: a quiet operation) — and an
+//!   attendee's answer goes through the meeting API (`respond_to_meeting`)
+//!   — never iMIP. EWS writes use UTC wall times (EWS wants Windows zone
+//!   ids).
 
 use std::collections::HashSet;
 
@@ -91,6 +93,32 @@ fn own_addresses(account: &AccountConfig) -> Vec<String> {
         }
     }
     out
+}
+
+/// Whether the user organizes `event` as a meeting (it has attendees and
+/// the organizer, if named, is one of `own`): Exchange mails its attendees
+/// whenever it is written or deleted.
+fn organizes(event: &CalendarEvent, own: &[String]) -> bool {
+    !event.fields.attendees.is_empty()
+        && event
+            .fields
+            .organizer
+            .as_ref()
+            .is_none_or(|o| own.contains(&o.email.to_ascii_lowercase()))
+}
+
+/// Whether writing or deleting `event` in a collection of `source` mails
+/// its attendees on its own: a meeting the user organizes in an Exchange
+/// calendar (R9: a recorded change then has its mail sent, and an undo
+/// asks before it tells them).
+pub(crate) fn server_mails_attendees(
+    service: &Service,
+    source: &PimSourceId,
+    event: &CalendarEvent,
+) -> bool {
+    nail_api::exchange::exchange_pim_source_account(source)
+        .and_then(|account| service.inner.accounts.config().account(&account).cloned())
+        .is_some_and(|account| organizes(event, &own_addresses(&account)))
 }
 
 /// One pass: replay the source's PIM queue, list collections, sync items.
@@ -916,12 +944,13 @@ impl ExchangeReplayer<'_> {
                     .map(|h| h.split('#').next().unwrap_or(h).to_owned());
                 match item {
                     PimItem::Event(event) => {
+                        let send = self.meeting_send(op, &event).await;
                         self.put_event(
                             mailbox,
                             &collection,
                             &event,
-                            remote.as_deref(),
-                            object.etag.as_deref(),
+                            (remote.as_deref(), object.etag.as_deref()),
+                            send,
                         )
                         .await
                     }
@@ -1002,7 +1031,7 @@ impl ExchangeReplayer<'_> {
                     .as_deref()
                     .and_then(|r| self.parse(r, PimItemKind::Event, collection_id))
                 {
-                    Some(PimItem::Event(event)) if self.organizes(&event) => MeetingSend::ToAll,
+                    Some(PimItem::Event(event)) => self.meeting_send(op, &event).await,
                     _ => MeetingSend::None,
                 };
                 let write = ExchangePimWrite::Delete {
@@ -1028,13 +1057,31 @@ impl ExchangeReplayer<'_> {
     }
 
     fn organizes(&self, event: &CalendarEvent) -> bool {
-        let own = own_addresses(self.account);
-        !event.fields.attendees.is_empty()
-            && event
-                .fields
-                .organizer
-                .as_ref()
-                .is_none_or(|o| own.contains(&o.email.to_ascii_lowercase()))
+        organizes(event, &own_addresses(self.account))
+    }
+
+    /// Whether `op` writes a meeting to its attendees: the user organizes
+    /// it and the write is not an undo the user chose to keep from them
+    /// (R9, `nail_store` `pim_quiet_ops`).
+    async fn meeting_send(&self, op: &QueuedPimOp, event: &CalendarEvent) -> MeetingSend {
+        if !self.organizes(event) {
+            return MeetingSend::None;
+        }
+        let id = op.id;
+        match self
+            .service
+            .inner
+            .store
+            .call(move |s| s.is_quiet_pim_op(id))
+            .await
+        {
+            Ok(true) => MeetingSend::None,
+            Ok(false) => MeetingSend::ToAll,
+            Err(err) => {
+                tracing::warn!(%err, "cannot tell whether a meeting write is quiet; sending");
+                MeetingSend::ToAll
+            }
+        }
     }
 
     async fn put_event(
@@ -1042,8 +1089,8 @@ impl ExchangeReplayer<'_> {
         mailbox: Option<&str>,
         collection: &ExchangePimCollectionRecord,
         event: &CalendarEvent,
-        remote: Option<&str>,
-        etag: Option<&str>,
+        (remote, etag): (Option<&str>, Option<&str>),
+        send: MeetingSend,
     ) -> std::result::Result<PimReplayOutcome, String> {
         let own = own_addresses(self.account);
         // An invitation the user answers: the meeting API, not an update —
@@ -1130,11 +1177,6 @@ impl ExchangeReplayer<'_> {
         {
             return Ok(PimReplayOutcome::Fail(reason));
         }
-        let send = if self.organizes(event) {
-            MeetingSend::ToAll
-        } else {
-            MeetingSend::None
-        };
         self.write(
             mailbox,
             collection,
@@ -1375,6 +1417,42 @@ mod tests {
             collection_id(&source, None, &folder(PimFolderKind::Contacts, "x"))
                 .starts_with("exch-book-")
         );
+    }
+
+    #[test]
+    fn only_meetings_the_user_organizes_mail_the_attendees() {
+        let own = vec!["me@example.com".to_owned()];
+        let mut meeting = CalendarEvent {
+            id: "e".into(),
+            calendar_id: "c".into(),
+            uid: "u".into(),
+            fields: nail_api::pim::EventFields::new(
+                "Review",
+                nail_api::pim::PimTime::utc("2026-10-05T09:00:00"),
+                nail_api::pim::PimTime::utc("2026-10-05T10:00:00"),
+            ),
+            recurrence: None,
+            overrides: Vec::new(),
+            sequence: 0,
+            created_at: None,
+            updated_at: None,
+            read_only: false,
+            sync: PimItemSync::Synced,
+        };
+        assert!(!organizes(&meeting, &own), "no attendees");
+        meeting
+            .fields
+            .attendees
+            .push(nail_api::pim::Attendee::new("bob@example.org"));
+        assert!(organizes(&meeting, &own), "no organizer named: the user's");
+        let organizer = |email: &str| nail_api::pim::calendar::Organizer {
+            email: email.into(),
+            name: None,
+        };
+        meeting.fields.organizer = Some(organizer("Me@Example.com"));
+        assert!(organizes(&meeting, &own));
+        meeting.fields.organizer = Some(organizer("bob@example.org"));
+        assert!(!organizes(&meeting, &own), "an invitation the user got");
     }
 
     #[test]

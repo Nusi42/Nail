@@ -3,268 +3,30 @@
 //! and SMTP server), through a real MCP client: the resources and read
 //! tools, every PIM write tool, the ids a write returns staying valid
 //! after the item is written back to the server, reads right after a
-//! write, idempotency keys, grants and confirmations.
+//! write, idempotency keys, grants and confirmations; the user's undo of
+//! an agent's writes from the activity log (R9).
 
 #![cfg(test)]
 
 #[expect(dead_code, reason = "each test crate uses part of the shared helpers")]
 mod common;
+mod pim_fixture;
 use common::itip::{deliver, invitation};
 use common::mcp::{
-    McpTestClient, call_tool as call, confirmed_call, grant, grant_all, mcp_client, read_json,
-    read_refused,
+    call_tool as call, confirmed_call, grant, grant_all, mcp_client, read_json, read_refused,
 };
-use common::{Multi, eventually, messages_in, ok, until_some};
+use common::{eventually, messages_in, ok, until_some};
+use pim_fixture::{Pim, dav_object, dav_objects};
 
-use chrono::{Duration, NaiveDate};
+use chrono::Duration;
 use nail_api::agents::{ActionActor, ActionKind, ActionPolicyMode};
 use nail_api::mcp::McpScope;
+use nail_api::pim::TaskStatus;
 use nail_api::pim::calendar::{CalendarEvent, ParticipationStatus};
-use nail_api::pim::{Contact, PimItemSync, Task, TaskStatus};
-use nail_api::{FolderRole, Request, Response};
-use nail_core::McpRunning;
-use nail_core::demo::{
-    MULTI_CALDAV_ID, MULTI_CARDDAV_ID, MULTI_DAV_OTHER_EMAIL, MULTI_WORK_EMAIL, MULTI_WORK_ID,
-};
+use nail_api::undo::{ChangeUndo, PimUndoQuestion, PimUndoResult, UndoHandle};
+use nail_api::{FolderRole, PimChangeId, Request, Response};
+use nail_core::demo::{MULTI_DAV_OTHER_EMAIL, MULTI_WORK_EMAIL, MULTI_WORK_ID};
 use serde_json::{Value, json};
-
-/// `demo-multi` with its PIM sources synced and the MCP server running.
-struct Pim {
-    f: Multi,
-    running: McpRunning,
-    /// The CalDAV "Personal" calendar (events and tasks).
-    personal: String,
-    /// The CalDAV "Tasks" list.
-    tasks: String,
-    /// The CardDAV "Contacts" address book.
-    book: String,
-    /// The day the demo's calendar content counts from (the day of the
-    /// weekly "Team sync"'s first occurrence).
-    today: NaiveDate,
-}
-
-impl Pim {
-    async fn start() -> Self {
-        let f = Multi::start().await;
-        let (personal, tasks) = until_some("the CalDAV calendars", || async {
-            let Response::Calendars { calendars } = ok(
-                &f.service,
-                Request::ListCalendars {
-                    source_id: Some(MULTI_CALDAV_ID.into()),
-                },
-            )
-            .await
-            else {
-                return None;
-            };
-            let named = |name: &str| {
-                calendars
-                    .iter()
-                    .find(|c| c.settings.name == name)
-                    .map(|c| c.id.as_str().to_owned())
-            };
-            Some((named("Personal")?, named("Tasks")?))
-        })
-        .await;
-        let book = until_some("the CardDAV address book", || async {
-            let Response::AddressBooks { address_books } = ok(
-                &f.service,
-                Request::ListAddressBooks {
-                    source_id: Some(MULTI_CARDDAV_ID.into()),
-                },
-            )
-            .await
-            else {
-                return None;
-            };
-            address_books
-                .into_iter()
-                .next()
-                .map(|b| b.id.as_str().to_owned())
-        })
-        .await;
-        let team_sync = dav_object(&f, "personal", "Team sync");
-        let start = team_sync
-            .lines()
-            .find_map(|l| l.strip_prefix("DTSTART:"))
-            .unwrap();
-        let today = NaiveDate::parse_from_str(&start[..8], "%Y%m%d").unwrap();
-        // The seeded events and contacts are in the core.
-        let pim = Self {
-            running: f.service.start_mcp_server(0, None).await.unwrap(),
-            f,
-            personal,
-            tasks,
-            book,
-            today,
-        };
-        eventually("the seeded events and contacts", || async {
-            pim.event_titled("Quarterly review").await.is_some()
-                && pim.contact_named("Grace Hopper").await.is_some()
-        })
-        .await;
-        pim
-    }
-
-    /// A client with `scopes` on every account (so every PIM source).
-    async fn client(&self, name: &str, scopes: &[McpScope]) -> McpTestClient {
-        mcp_client(
-            &self.f.service,
-            &self.running.url(),
-            name,
-            grant_all(scopes),
-        )
-        .await
-    }
-
-    /// `HH:00` UTC `days` after the demo's today, RFC 3339.
-    fn at(&self, days: i64, hour: u32) -> String {
-        format!("{}T{hour:02}:00:00Z", self.today + Duration::days(days))
-    }
-
-    /// `list_events` of the Personal calendar on the day `days` after the
-    /// demo's today.
-    async fn day(&self, client: &McpTestClient, days: i64) -> Value {
-        call(
-            client,
-            "list_events",
-            json!({"from": self.at(days, 0), "to": self.at(days + 1, 0), "calendar_ids": [self.personal]}),
-        )
-        .await
-    }
-
-    /// The event the core has with `id`.
-    async fn event(&self, id: &str) -> Option<CalendarEvent> {
-        match self
-            .f
-            .service
-            .handle(Request::GetEvent {
-                event_id: id.into(),
-            })
-            .await
-        {
-            Response::PimEvent { event } => Some(*event),
-            _ => None,
-        }
-    }
-
-    /// The event the core shows with `title` in the next weeks.
-    async fn event_titled(&self, title: &str) -> Option<CalendarEvent> {
-        let Response::EventInstances { instances, .. } = ok(
-            &self.f.service,
-            Request::ListEventInstances {
-                from: self.at(-1, 0),
-                to: self.at(90, 0),
-                calendar_ids: None,
-                tz: "UTC".into(),
-            },
-        )
-        .await
-        else {
-            return None;
-        };
-        let id = instances
-            .iter()
-            .find(|i| i.title == title)?
-            .event_id
-            .clone();
-        self.event(id.as_str()).await
-    }
-
-    async fn contact(&self, id: &str) -> Option<Contact> {
-        match self
-            .f
-            .service
-            .handle(Request::GetContact {
-                contact_id: id.into(),
-            })
-            .await
-        {
-            Response::PimContact { contact } => Some(*contact),
-            _ => None,
-        }
-    }
-
-    async fn contact_named(&self, name: &str) -> Option<Contact> {
-        let Response::ContactMatches { matches } = ok(
-            &self.f.service,
-            Request::SearchContacts {
-                query: name.into(),
-                address_book_ids: None,
-                limit: 5,
-            },
-        )
-        .await
-        else {
-            return None;
-        };
-        let id = matches.first()?.contact.id.clone();
-        self.contact(id.as_str()).await
-    }
-
-    async fn task(&self, id: &str) -> Option<Task> {
-        match self
-            .f
-            .service
-            .handle(Request::GetTask { task_id: id.into() })
-            .await
-        {
-            Response::PimTask { task } => Some(*task),
-            _ => None,
-        }
-    }
-
-    /// Waits until the mock server's `collection` has an object with
-    /// `text` and the core marks the item synced (`synced` answers its
-    /// state); returns the object.
-    async fn written_back<F, Fut>(&self, collection: &str, text: &str, synced: F) -> String
-    where
-        F: Fn() -> Fut,
-        Fut: Future<Output = Option<PimItemSync>>,
-    {
-        let object = until_some(&format!("{text:?} on the server"), || async {
-            dav_objects(&self.f, collection)
-                .into_iter()
-                .find(|o| o.contains(text))
-        })
-        .await;
-        eventually(&format!("{text:?} synced"), || async {
-            synced().await == Some(PimItemSync::Synced)
-        })
-        .await;
-        object
-    }
-
-    /// Syncs every PIM source once more (what the next poll does).
-    async fn sync_again(&self) {
-        ok(&self.f.service, Request::SyncPimSources { source_id: None }).await;
-    }
-
-    async fn stop(self) {
-        self.running.shutdown().await;
-        self.f.service.shutdown().await;
-    }
-}
-
-/// The objects of the mock DAV server's `collection` (their data).
-fn dav_objects(f: &Multi, collection: &str) -> Vec<String> {
-    f.control("dav-objects", &json!({ "collection": collection }))
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|o| o["data"].as_str().unwrap().to_owned())
-        .collect()
-}
-
-/// The one object of `collection` that contains `text`.
-fn dav_object(f: &Multi, collection: &str, text: &str) -> String {
-    let found: Vec<String> = dav_objects(f, collection)
-        .into_iter()
-        .filter(|o| o.contains(text))
-        .collect();
-    assert_eq!(found.len(), 1, "one {text:?} in {collection}: {found:?}");
-    found.into_iter().next().unwrap()
-}
 
 /// The one id a write created.
 fn created(result: &Value) -> String {
@@ -1376,6 +1138,171 @@ async fn pim_writes_under_the_ask_policy_wait_for_the_user() {
         titles(&listed),
         [(pim.at(1, 14), "Quarterly review (Q4)".to_owned())]
     );
+
+    drop(agent.cancel().await);
+    pim.stop().await;
+}
+
+/// What the activity log shows about the undo of the newest `tool` call.
+async fn audit_undo(pim: &Pim, tool: &str) -> ChangeUndo {
+    let Response::McpAudit { entries } = ok(
+        &pim.f.service,
+        Request::ListMcpAudit {
+            client_id: None,
+            plugin_id: None,
+            before: None,
+            limit: 50,
+        },
+    )
+    .await
+    else {
+        panic!("no audit")
+    };
+    let entry = entries
+        .into_iter()
+        .find(|e| e.name == tool)
+        .unwrap_or_else(|| panic!("no {tool} call audited"));
+    entry
+        .undo
+        .unwrap_or_else(|| panic!("{tool}: no undo audited"))
+}
+
+/// The change the newest `tool` call recorded, undoable now.
+async fn audited_change(pim: &Pim, tool: &str) -> PimChangeId {
+    match audit_undo(pim, tool).await {
+        ChangeUndo::Undoable {
+            handle: UndoHandle::Pim { change_id },
+            ..
+        } => change_id,
+        other => panic!("{tool}: {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn agent_calendar_contact_and_task_writes_are_undone_by_the_user() {
+    let pim = Pim::start().await;
+    let agent = pim
+        .client(
+            "Agent",
+            &[
+                McpScope::Read,
+                McpScope::Calendar,
+                McpScope::Pim,
+                McpScope::Send,
+            ],
+        )
+        .await;
+
+    // A created event: the agent's result is as before, the activity log
+    // names the change and the user undoes it.
+    let result = call(
+        &agent,
+        "create_event",
+        json!({"calendar_id": pim.personal, "title": "Agent review",
+               "start": pim.at(3, 11), "end": pim.at(3, 12)}),
+    )
+    .await;
+    let id = created(&result);
+    assert!(result.get("undo").is_none(), "{result}");
+    let change = audited_change(&pim, "create_event").await;
+    pim.undone(&change, None).await;
+    assert!(pim.event(&id).await.is_none());
+    assert_eq!(
+        audit_undo(&pim, "create_event").await,
+        ChangeUndo::Done {
+            handle: UndoHandle::Pim { change_id: change }
+        }
+    );
+
+    // One occurrence the agent changed.
+    pim.advance(3);
+    let series = pim.event_titled("Team sync").await.unwrap();
+    let one = call(
+        &agent,
+        "update_event",
+        json!({"event_id": series.id, "scope": "this", "occurrence": pim.at(7, 9),
+               "title": "Team sync (agent)"}),
+    )
+    .await;
+    assert_eq!(one["status"], "done", "{one}");
+    pim.undone(&audited_change(&pim, "update_event").await, None)
+        .await;
+    assert_eq!(
+        pim.event(series.id.as_str()).await.unwrap().overrides,
+        series.overrides
+    );
+
+    // A contact the agent created.
+    pim.advance(3);
+    let contact = created(
+        &call(
+            &agent,
+            "upsert_contact",
+            json!({"address_book_id": pim.book, "full_name": "Agent Contact"}),
+        )
+        .await,
+    );
+    pim.undone(&audited_change(&pim, "upsert_contact").await, None)
+        .await;
+    assert!(pim.contact(&contact).await.is_none());
+
+    // A task changed and completed in one call is one change.
+    pim.advance(3);
+    let task = created(
+        &call(
+            &agent,
+            "upsert_task",
+            json!({"list_id": pim.tasks, "title": "Agent task"}),
+        )
+        .await,
+    );
+    pim.advance(3);
+    let done = call(
+        &agent,
+        "upsert_task",
+        json!({"task_id": task, "title": "Agent task v2", "completed": true}),
+    )
+    .await;
+    assert_eq!(done["status"], "done", "{done}");
+    pim.undone(&audited_change(&pim, "upsert_task").await, None)
+        .await;
+    let back = pim.task(&task).await.unwrap();
+    assert_eq!(back.fields.title, "Agent task");
+    assert_eq!(back.fields.status, TaskStatus::NeedsAction);
+
+    // A meeting whose invitations went out: the user is asked first.
+    pim.advance(3);
+    let (approved, _) = confirmed_call(
+        &pim.f.service,
+        &agent,
+        "create_event",
+        json!({"calendar_id": pim.personal, "title": "Agent planning",
+               "start": pim.at(5, 9), "end": pim.at(5, 10),
+               "attendees": [MULTI_DAV_OTHER_EMAIL], "send_invitations": true}),
+        true,
+    )
+    .await;
+    let meeting = created(&approved);
+    let change = audited_change(&pim, "create_event").await;
+    assert_eq!(
+        pim.undo(&change, None).await,
+        Response::PimChangeUndone {
+            result: PimUndoResult::Ask {
+                question: PimUndoQuestion::SendCancellation
+            }
+        }
+    );
+    let (_, mailed) = pim.undone(&change, Some(true)).await;
+    assert!(mailed);
+    assert!(pim.event(&meeting).await.is_none());
+    eventually("the cancellation is sent", || async {
+        pim.f.smtp_data().iter().any(|m| {
+            m.contains("METHOD:CANCEL")
+                && m.contains("SUMMARY:Agent planning")
+                && m.contains(MULTI_DAV_OTHER_EMAIL)
+        })
+    })
+    .await;
 
     drop(agent.cancel().await);
     pim.stop().await;

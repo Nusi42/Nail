@@ -1110,15 +1110,6 @@ impl Service {
                     .undo_mail_action(&batch_id, crate::mail_actions::USER_ACTOR)
                     .await?,
             },
-            // R9 (ADR 0259): no save records a change yet, so every change
-            // id is unknown: answered like an expired one.
-            Request::UndoPimChange { change_id, .. } => {
-                return Err(ApiError::not_found(format!("change {change_id}"))
-                    .with_localized(nail_api::LocalizedMessage::new(
-                        nail_api::undo::PimUndoIssue::Expired.message_id(),
-                    ))
-                    .into());
-            }
             Request::ListThreads {
                 folder_id,
                 offset,
@@ -1367,7 +1358,9 @@ impl Service {
             | Request::ImportPim { .. }
             | Request::ListReminders { .. }
             | Request::SnoozeReminders { .. }
-            | Request::DismissReminders { .. }) => crate::pim::handle(self, request).await?,
+            | Request::DismissReminders { .. }
+            // R9 (ADR 0259): the undo of a calendar, contact or task change.
+            | Request::UndoPimChange { .. }) => crate::pim::handle(self, request).await?,
             // M3b invitations and scheduling (ADRs 0065, 0070); boxed: the
             // scheduling futures are large.
             request @ (Request::GetInvitation { .. }

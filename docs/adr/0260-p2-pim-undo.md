@@ -1,0 +1,55 @@
+# 0260 — Undo of calendar, contact and task changes
+
+Status: accepted (2026-12-01)
+
+## Context
+
+The R9 contract (ADR 0259) gave every calendar, contact and task save an optional undo (`PimUndo` on `EventSaved`,
+`TaskSaved`, `ContactSaved` and `PimDeleted`), the request `UndoPimChange` with its question when mail went out, and
+the table `pim_changes` (schema v28), which this package owns and may change before the release. What remained open:
+how a write knows which items it touched, how one write that runs as several requests (an agent's task changed and then
+completed, an event and its invitations) becomes one change, how an undo brings back an item whose server delete
+already ran, and how an undo keeps the attendees out of it when the user says so although the server (Exchange,
+RFC 6638 CalDAV) mails them on every write.
+
+## Decision
+
+1. **Recorded at the three write paths.** The write requests (create, update, move and delete of events, tasks and
+   contacts) run with a task-local recording (`nail-core` `pim/undo.rs`). `Service::save_item`, `delete_item` and
+   `move_item`, which every one of them goes through, note each item with its stored version (parsed and raw) before
+   the first write. After the request the touched items, with a digest of what the change left, become one change;
+   the answer names it. Scheduling (answers, cancellations), sync, imports and merges never record. Contact groups are
+   recorded only as part of a change, never on their own.
+2. **Schema v28 as three tables.** `pim_changes` keeps one row per change and names its main item (the request's, the
+   first written for a create) and what was done to it; `pim_change_parts` holds every touched item in write order with
+   its sealed previous version (`before`, `NULL` = created) and `after_digest` (`NULL` = deleted); `pim_quiet_ops` lists
+   queued writes of an undo that must not mail attendees. Changes older than `PIM_UNDO_SECS` are purged with the next
+   record; they survive a restart until then.
+3. **One write, one change.** A change extends the change before it when the same actor changed the same main item
+   within `PIM_CHANGE_MERGE_SECS` (2 s), that change is still the item's newest and not undone, and nobody changed the
+   items in between (the digests match). This joins requests that one MCP or plug-in write runs one after another; the
+   audit entry keeps the first handle, which is now the whole write's.
+4. **Changed since = another digest.** The digest is a SHA-256 of the parsed item without what the store recomputes or
+   the sync changes without a change (`sync`, `updated_at`, `read_only`, subtask, group and link lists). An undo whose
+   items no longer match is refused with `pim-undo-issue-changed-since`; it never overwrites a newer version.
+5. **Undo runs backwards through the queue.** Created items are deleted, earlier versions written back like an edit (an
+   event's `SEQUENCE` above both versions, so attendees take an update as news); a moved item is moved back first. A
+   deleted item comes back with `Store::restore_pim_item`: a server delete not started is dropped (the server still has
+   the item), after one that started the upload makes a new resource.
+6. **Mail, never silently.** A change has its mail sent when `SendInvitations` mailed the event (its newest change) or
+   when the event is a meeting the user organizes in an Exchange calendar (Exchange mails on every write). Such an undo
+   asks first. With `send_update: true`, Nail sends through the scheduling paths: a cancellation for a created meeting
+   (`CancelMeeting`), a cancellation to attendees the change added and an update with the restored version to the
+   others (`SendInvitations`); Exchange mails them itself when the writes replay. With `false` the writes are quiet:
+   CalDAV events are written `SCHEDULE-AGENT=CLIENT`, and the Exchange replayer sends nothing for a quiet operation.
+7. **Who may undo.** The local user undoes any actor's change; another actor only its own (the core's
+   `pim::handle_as`). The MCP and remote-session paths pass their actor once they route PIM requests through it.
+
+## Consequences
+
+- MCP and plug-in writes keep their result shape; the activity log shows the change, done or expired.
+- A quiet undo of a meeting on a CalDAV server that schedules itself cannot stop the server's cancellation when it
+  deletes a created meeting; Nail cannot take a DELETE back.
+- After an Exchange or another server rewrote an item on its round trip, an undo may be refused as changed since —
+  refused rather than overwritten.
+- Two edits of the same item by the user within two seconds are undone together.
