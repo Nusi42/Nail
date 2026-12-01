@@ -73,7 +73,9 @@ describe("the Undo of the MCP activity log", () => {
     expect(pressed).toHaveFocus();
     await user.click(pressed);
     expect(requestsOf(env, "UndoMailAction")).toHaveLength(1);
-    expect(undoCell(archived)).toHaveTextContent(/^UndoUndone/);
+    // One text says it is undone: the result, not the state as well.
+    expect(undoCell(archived)).toHaveTextContent(/^UndoUndone\.$/);
+    expect(pressed).toHaveAccessibleDescription("Undone.");
     const inbox = new Set(inboxMessages(env, 100).map((m) => m.id));
     expect(ids.every((id) => inbox.has(id))).toBe(true);
     await settleQueries(env);

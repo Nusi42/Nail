@@ -63,6 +63,9 @@ export function AuditUndo({ entry, call }: { entry: McpAuditEntry; call: string 
   const state = shownUndoState(undo, now);
   const text = stateText(undo, state, locale);
   const result = outcome === null ? null : outcomeText(outcome);
+  // Undone here: the result ("Undone.", or with the attendees' mail) says
+  // what the state would ("Undone") — one text, not both.
+  const undone = outcome?.kind === "undone";
   const blocked = state !== "undoable" || busy;
   // The button the user just pressed stays focusable (aria-disabled), so
   // the focus stays in the log while it works and after it is done.
@@ -91,12 +94,15 @@ export function AuditUndo({ entry, call }: { entry: McpAuditEntry; call: string 
       >
         {t("common-undo")}
       </button>
-      <span data-part="mcp-audit.undo.state" id={`${id}-state`}>
-        {t(text.id, text.args)}
-      </span>
+      {!undone && (
+        <span data-part="mcp-audit.undo.state" id={`${id}-state`}>
+          {t(text.id, text.args)}
+        </span>
+      )}
       {result !== null && outcome !== null && (
         <span
           data-part="mcp-audit.undo.result"
+          id={undone ? `${id}-state` : undefined}
           data-outcome={outcome.kind}
           role={outcome.kind === "refused" ? "alert" : "status"}
         >

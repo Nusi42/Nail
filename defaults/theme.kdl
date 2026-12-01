@@ -1833,6 +1833,7 @@ theme "default" mode="system" {
     part "mcp-audit.outcome[outcome=\"denied\"]" { color "$color.danger"; }
     part "mcp-audit.outcome[outcome=\"error\"]" { color "$color.danger"; }
     part "mcp-audit.outcome[outcome=\"declined\"]" { color "$color.warning"; }
+    part "mcp-audit.kind" { margin-right "$space.xs"; }
     part "mcp-audit.detail" { color "$color.fg-muted"; }
     part "mcp-audit.error" { color "$color.danger"; }
     part "mcp-audit.empty" { color "$color.fg-muted"; }

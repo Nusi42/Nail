@@ -4732,6 +4732,16 @@
       "source": null
     },
     {
+      "selector": "mcp-audit.kind",
+      "states": [],
+      "conditions": [],
+      "ancestors": [],
+      "declarations": {
+        "margin-right": "var(--nail-space-xs)"
+      },
+      "source": null
+    },
+    {
       "selector": "mcp-audit.detail",
       "states": [],
       "conditions": [],

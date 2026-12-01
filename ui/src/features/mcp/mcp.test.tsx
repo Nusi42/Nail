@@ -179,6 +179,11 @@ describe("mcp-clients", () => {
     expect(requestsOf(env, "ListMcpAudit")).toContainEqual(
       expect.objectContaining({ client_id: "mcp-1", before: null }),
     );
+    // The call's kind and name stand apart ("Tool update_event"), by the
+    // theme's room after the kind.
+    const kind = must(rows[1]?.querySelector<HTMLElement>('[data-part="mcp-audit.kind"]'));
+    expect(kind.nextElementSibling).toHaveAttribute("data-part", "mcp-audit.name");
+    expect(getComputedStyle(kind).marginRight).toMatch(/^var\(--nail-space-/);
 
     // A context read by the agent shows up after the event.
     act(() => {
