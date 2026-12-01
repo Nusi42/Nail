@@ -8,7 +8,7 @@
 - [Rebase, never merge](rebase-not-merge.md) — branches are rebased onto the lead's branch; pre-push refuses merge commits (ADR 0208)
 - [Backlog: real-account tests](backlog-real-account-tests.md) — Google/Exchange real-service tests parked in docs/backlog.md
 - [Zero-warnings policy](zero-warnings-policy.md) — linters/formatters for all files, 0 warnings/0 errors, never disable good lints; expect-with-reason only
-- [Maintainer UI decisions](owner-ui-decisions.md) — no fit-to-width for wide HTML mail (scrollbar is fine); accent override ignored in High contrast (ADR 0161)
+- [Maintainer UI decisions](owner-ui-decisions.md) — no fit-to-width for wide HTML mail; accent override ignored in High contrast (ADR 0161); first-sync invitations not applied
 - [R1 status](r1-status.md) — rules on demand + live search integrated (ADRs 0219-0221); shared ProblemIndicator; layout snapshot pitfalls
 - [R2 status](r2-status.md) — rules window redesign, shared pickers, values from the mail, menu sources integrated (ADRs 0222-0226); one picker / menu button; fixture and golden regeneration pitfalls
 - [R3 status](r3-status.md) — rule list multi-select, combined Exchange badge, pickers everywhere (multi-value, strict), Paper theme (ADRs 0227-0229); theme CSS subset, stale Vitest glob cache
