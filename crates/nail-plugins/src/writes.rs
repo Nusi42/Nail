@@ -460,6 +460,8 @@ struct DraftIn {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct DraftChanges {
     #[serde(default)]
+    identity_id: Option<String>,
+    #[serde(default)]
     to: Option<Vec<String>>,
     #[serde(default)]
     cc: Option<Vec<String>>,
@@ -758,6 +760,7 @@ pub fn parse(op: &str, payload: &Value, blobs: &Blobs) -> Result<PluginWrite, Ap
             text_ok("body", c.body.as_ref())?;
             PluginWrite::UpdateDraft(UpdateDraftArgs {
                 draft_id: id(payload, "draftId")?,
+                identity_id: c.identity_id,
                 to: c.to,
                 cc: c.cc,
                 bcc: c.bcc,
@@ -894,16 +897,20 @@ pub fn parse(op: &str, payload: &Value, blobs: &Blobs) -> Result<PluginWrite, Ap
 }
 
 /// A write's result as the plug-in sees it (camelCase): `{status: "done",
-/// opIds, created, confirmationId?}`, `{status: "denied" | "expired",
+/// opIds, created, draftId?, confirmationId?}`, `{status: "denied" | "expired",
 /// confirmationId}`, `{status: "vetoed", reasons}`.
 pub fn result_json(result: &McpWriteResult) -> Value {
     match result {
         McpWriteResult::Done {
             op_ids,
             created,
+            draft_id,
             confirmation_id,
         } => {
             let mut v = json!({ "status": "done", "opIds": op_ids, "created": created });
+            if let Some(id) = draft_id {
+                v["draftId"] = json!(id);
+            }
             if let Some(id) = confirmation_id {
                 v["confirmationId"] = json!(id);
             }
@@ -1078,10 +1085,14 @@ mod tests {
         }
         let update = p(
             "mail.updateDraft",
-            &json!({"draftId": "d1", "options": {"subject": "New", "format": "html"}}),
+            &json!({"draftId": "d1", "options": {"subject": "New", "format": "html", "identityId": "alt@example.com"}}),
         )
         .unwrap();
         assert_eq!(update.kind(), ActionKind::Draft);
+        let PluginWrite::UpdateDraft(args) = &update else {
+            panic!("not an update")
+        };
+        assert_eq!(args.identity_id.as_deref(), Some("alt@example.com"));
         let send = p("mail.send", &json!({"draftId": "d1"})).unwrap();
         assert_eq!(send.kind(), ActionKind::Send);
         assert!(p("mail.send", &json!({})).is_err());
@@ -1324,12 +1335,20 @@ mod tests {
         let done = McpWriteResult::Done {
             op_ids: vec!["op1".into()],
             created: vec!["t1".into()],
+            draft_id: None,
             confirmation_id: Some("c1".into()),
         };
         assert_eq!(
             result_json(&done),
             json!({"status": "done", "opIds": ["op1"], "created": ["t1"], "confirmationId": "c1"})
         );
+        let saved = McpWriteResult::Done {
+            op_ids: vec![],
+            created: vec![],
+            draft_id: Some("draft-3".into()),
+            confirmation_id: None,
+        };
+        assert_eq!(result_json(&saved)["draftId"], "draft-3");
         assert_eq!(
             result_json(&McpWriteResult::Denied {
                 confirmation_id: "c2".into()

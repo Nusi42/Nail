@@ -2,6 +2,8 @@
 //! polling, the answers the tests read, and the demo-multi fixture. Quiet
 //! services on temporary directories come from `nail_core::testing`.
 
+pub(crate) mod mcp;
+
 use std::future::Future;
 use std::path::Path;
 use std::sync::Arc;

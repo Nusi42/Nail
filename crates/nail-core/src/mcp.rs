@@ -126,7 +126,10 @@ impl CoreAccess for McpCore {
 
     fn handle(&self, request: Request) -> impl Future<Output = Response> + Send {
         let service = self.0.clone();
-        async move { service.handle(request).await }
+        // Boxed: `Service::handle`'s future is large, and the MCP server
+        // polls it below its own deep stack of futures (a debug build
+        // overflowed a 2 MB thread stack in `update_draft`).
+        async move { Box::pin(service.handle(request)).await }
     }
 
     fn store(&self) -> &Store {
@@ -170,7 +173,7 @@ impl CoreAccess for McpCore {
                         Err(err) => ApiError::from(err).into(),
                     }
                 }
-                other => service.handle(other).await,
+                other => Box::pin(service.handle(other)).await,
             }
         }
     }

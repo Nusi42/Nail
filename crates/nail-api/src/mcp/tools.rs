@@ -191,6 +191,27 @@ pub enum McpTextFormat {
     Html,
 }
 
+impl McpTextFormat {
+    /// The composer mode a body in this format is saved in.
+    pub fn mode(self) -> crate::accounts::ComposerMode {
+        use crate::accounts::ComposerMode;
+        match self {
+            Self::Text => ComposerMode::Plain,
+            Self::Markdown => ComposerMode::Markdown,
+            Self::Html => ComposerMode::Html,
+        }
+    }
+
+    /// The format of a body saved in `mode` (the inverse of
+    /// [`McpTextFormat::mode`]).
+    pub fn of_mode(mode: crate::accounts::ComposerMode) -> Self {
+        [Self::Text, Self::Markdown, Self::Html]
+            .into_iter()
+            .find(|f| f.mode() == mode)
+            .unwrap_or_default()
+    }
+}
+
 /// `update_messages`: flag, tag, mark read, move, archive or snooze
 /// messages. Fields left out stay as they are.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -293,9 +314,9 @@ pub struct DraftAttachmentArg {
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct CreateDraftArgs {
-    /// Sending identity (from `nail://accounts`); default: the account's
-    /// default identity (of the replied-to message's account when
-    /// replying).
+    /// Sending identity (an id from the `identities` of `nail://accounts`);
+    /// default: the account's default identity (of the replied-to
+    /// message's account when replying).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub identity_id: Option<String>,
     /// Recipients (`Name <address>` or `address`).
@@ -340,6 +361,11 @@ pub struct UpdateDraftArgs {
     /// The draft: the id `create_draft` returned, or the message id
     /// reads show for a draft (flagged as a draft or in a Drafts folder).
     pub draft_id: String,
+    /// New sending identity (an id from the `identities` of
+    /// `nail://accounts`), of the draft's own account. The body is left as
+    /// it is: a signature in it is not swapped.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub identity_id: Option<String>,
     /// New recipients.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub to: Option<Vec<String>>,
@@ -352,7 +378,10 @@ pub struct UpdateDraftArgs {
     /// New subject.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subject: Option<String>,
-    /// New body.
+    /// New body. It replaces the whole body, including the quoted
+    /// original of a reply or forward and the signature: to keep them,
+    /// read the draft (`get_message` with the draft id) and send its body
+    /// with your changes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub body: Option<String>,
     /// Format of `body` (default: the draft's).
@@ -820,6 +849,12 @@ pub enum McpWriteResult {
         /// Ids of what was created (draft, event, contact, task, rule).
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         created: Vec<String>,
+        /// `create_draft` / `update_draft`: the draft's id (`draft-N`). It
+        /// stays the same across saves, while the message id of the
+        /// draft's copy in the Drafts folder changes with every save; read
+        /// the draft by this id for its current content.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        draft_id: Option<String>,
         /// The confirmation the user approved, if one was needed.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         confirmation_id: Option<String>,
@@ -1015,6 +1050,21 @@ mod tests {
     }
 
     #[test]
+    fn formats_and_modes_map_both_ways() {
+        for format in [
+            McpTextFormat::Text,
+            McpTextFormat::Markdown,
+            McpTextFormat::Html,
+        ] {
+            assert_eq!(McpTextFormat::of_mode(format.mode()), format);
+        }
+        assert_eq!(
+            McpTextFormat::Text.mode(),
+            crate::accounts::ComposerMode::Plain
+        );
+    }
+
+    #[test]
     fn results_and_keys() {
         assert_eq!(
             serde_json::to_value(McpWriteResult::Denied {
@@ -1027,6 +1077,7 @@ mod tests {
             serde_json::to_value(McpWriteResult::Done {
                 op_ids: vec!["op-1".into()],
                 created: vec![],
+                draft_id: None,
                 confirmation_id: None
             })
             .unwrap(),

@@ -126,13 +126,8 @@ impl<D: McpData> Ctx<'_, D> {
     /// granted, and the message it replies to or forwards (whose text it
     /// may quote) is readable.
     async fn writable_draft(&self, id: &DraftId) -> Result<(Draft, AccountId), Failure> {
-        let draft = self.shared.data.draft(id).await?;
-        let account = self.identity_account(&draft.identity_id).await?;
-        let original = draft.original_message();
-        if let Some(original) = original {
-            self.shared.readable_message(self.access, &original).await?;
-        }
-        Ok((draft, account))
+        let (draft, identity) = self.shared.granted_draft(self.access, id).await?;
+        Ok((draft, identity.account_id))
     }
 
     /// The saved draft `id` names: a draft id, or the message id of a
@@ -252,14 +247,6 @@ fn mime_of(filename: &str) -> &'static str {
         "xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         "pptx" => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
         _ => "application/octet-stream",
-    }
-}
-
-fn mode_of(format: McpTextFormat) -> ComposerMode {
-    match format {
-        McpTextFormat::Text => ComposerMode::Plain,
-        McpTextFormat::Markdown => ComposerMode::Markdown,
-        McpTextFormat::Html => ComposerMode::Html,
     }
 }
 
@@ -919,6 +906,15 @@ fn draft_changes<D: McpData>(
     (changes, lines)
 }
 
+/// An identity as a confirmation shows it (`Name <address>`).
+fn identity_text(identity: &nail_api::Identity) -> String {
+    nail_api::Address {
+        name: identity.name.clone(),
+        email: identity.email.clone(),
+    }
+    .to_string()
+}
+
 /// `create_draft`.
 pub(crate) async fn create_draft<D: McpData>(
     ctx: &Ctx<'_, D>,
@@ -979,7 +975,7 @@ pub(crate) async fn create_draft<D: McpData>(
             .map(|i| i.id),
         None => None,
     };
-    let mode = mode_of(a.format);
+    let mode = a.format.mode();
     let response = ctx
         .shared
         .data
@@ -1052,6 +1048,36 @@ pub(crate) async fn update_draft<D: McpData>(
     let (id, before, account) = ctx.named_draft(&a.draft_id).await?;
     let mut draft = before.clone();
     draft.id = Some(id.clone());
+    let identity_change = match &a.identity_id {
+        Some(identity) if identity.as_str() != draft.identity_id.as_str() => {
+            let identity = IdentityId::new(identity.clone());
+            if ctx.identity_account(&identity).await? != account {
+                return Err(invalid(
+                    "the identity belongs to another account: create a new draft there",
+                ));
+            }
+            let identities = ctx.shared.data.identities().await?;
+            let text = |id: &IdentityId| {
+                identities
+                    .iter()
+                    .find(|i| &i.id == id)
+                    .map_or_else(|| id.as_str().to_owned(), identity_text)
+            };
+            let line = change(
+                "action-field-from",
+                Some(text(&draft.identity_id)),
+                Some(text(&identity)),
+            );
+            let audit_line = audit(
+                "identity",
+                Some(draft.identity_id.as_str().to_owned()),
+                Some(identity.as_str().to_owned()),
+            );
+            draft.identity_id = identity;
+            Some((line, audit_line))
+        }
+        _ => None,
+    };
     if let Some(to) = &a.to {
         draft.to = parse_addresses(to)?;
     }
@@ -1066,10 +1092,10 @@ pub(crate) async fn update_draft<D: McpData>(
     }
     match (&a.body, a.format) {
         (Some(body), format) => {
-            let mode = format.map_or(draft.mode, mode_of);
+            let mode = format.map_or(draft.mode, McpTextFormat::mode);
             draft.set_body(mode, body.clone());
         }
-        (None, Some(format)) if mode_of(format) != draft.mode => {
+        (None, Some(format)) if format.mode() != draft.mode => {
             return Err(invalid("changing the format needs the new body"));
         }
         (None, _) => {}
@@ -1085,7 +1111,11 @@ pub(crate) async fn update_draft<D: McpData>(
         draft.attachments.remove(index);
     }
     let uploads = ctx.uploads(&a.add_attachments).await?;
-    let (changes, audit_lines) = draft_changes(ctx, Some(&before), &draft, &uploads);
+    let (mut changes, mut audit_lines) = draft_changes(ctx, Some(&before), &draft, &uploads);
+    if let Some((line, audit_line)) = identity_change {
+        changes.insert(0, line);
+        audit_lines.insert(0, audit_line);
+    }
     if changes.is_empty() {
         return Err(invalid("nothing to change"));
     }
@@ -1259,7 +1289,6 @@ mod tests {
         assert_eq!(draft.markdown, None);
         draft.set_body(ComposerMode::Plain, "hi".into());
         assert_eq!((draft.body(), draft.html.as_deref()), ("hi", None));
-        assert_eq!(mode_of(McpTextFormat::Text), ComposerMode::Plain);
     }
 
     #[test]

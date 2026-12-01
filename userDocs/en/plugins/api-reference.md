@@ -371,6 +371,7 @@ How a write ended (the same answer MCP's write tools give, in camelCase). Writes
 | --- | --- | --- |
 | `opIds` | `string[]` | The queued operations. |
 | `created` | `string[]` | Ids of what was created (draft, event, contact, task). |
+| `draftId?` | `string` | `createDraft` / `updateDraft`: the draft's id, the same across saves. |
 | `confirmationId?` | `string` | The confirmation the user approved, if one was needed. |
 
 **`status: "denied"`**
@@ -482,11 +483,12 @@ Changes of `NailMailApi.updateDraft`; fields left out stay as they are.
 
 | Member | Type | Description |
 | --- | --- | --- |
+| `identityId?` | `IdentityId` | New sending identity, of the draft's own account. The body is left as it is: a signature in it is not swapped. |
 | `to?` | `string[]` | New recipients. |
 | `cc?` | `string[]` | New Cc recipients. |
 | `bcc?` | `string[]` | New Bcc recipients. |
 | `subject?` | `string` | New subject. |
-| `body?` | `string` | New body. |
+| `body?` | `string` | New body. It replaces the whole body, including the quoted original of a reply or forward and the signature. |
 | `format?` | `PluginTextFormat` | Format of `body` (default: the draft's). |
 | `addAttachments?` | `PluginDraftAttachment[]` | Attachments to add. |
 | `removeAttachments?` | `number[]` | Positions of attachments to remove. |

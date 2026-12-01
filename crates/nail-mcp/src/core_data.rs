@@ -401,6 +401,21 @@ impl<C: CoreAccess> McpData for CoreData<C> {
         }
     }
 
+    async fn draft_of_copy(&self, id: &MessageId) -> DataResult<Option<DraftId>> {
+        let id = id.clone();
+        Ok(self
+            .0
+            .store()
+            .call(move |s| {
+                let stored = s.get_message(&id)?;
+                let Some(header_id) = s.message_meta(&id)?.message_id else {
+                    return Ok(None);
+                };
+                s.draft_with_server_copy(&stored.summary.folder_id, &header_id)
+            })
+            .await?)
+    }
+
     async fn draft_for_message(&self, id: &MessageId) -> DataResult<DraftId> {
         let request = Request::EditDraftMessage {
             message_id: id.clone(),

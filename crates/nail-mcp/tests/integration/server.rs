@@ -681,6 +681,14 @@ async fn listen_streams_of_protocol_2026_07_28_get_updates() {
     // Stateless requests work as well.
     let value = text(&read(&client, "nail://accounts").await.unwrap());
     assert_eq!(value["accounts"].as_array().unwrap().len(), 1, "work only");
+    // The identities a draft may send from, the default first.
+    assert_eq!(
+        value["accounts"][0]["identities"],
+        json!([
+            {"id": "me@work.example", "email": "me@work.example", "name": null, "default": true},
+            {"id": "alt@work.example", "email": "alt@work.example", "name": null, "default": false},
+        ])
+    );
 
     let mut subscription = client
         .peer()

@@ -159,6 +159,18 @@ pub trait McpData: Send + Sync + 'static {
     /// A saved draft ([`nail_api::Request::GetDraft`]).
     fn draft(&self, id: &DraftId) -> impl Future<Output = DataResult<Draft>> + Send;
 
+    /// The saved draft whose server copy message `id` is (`None` for any
+    /// other message); unlike [`McpData::draft_for_message`] it never
+    /// imports anything. The default answers `None` (fakes without
+    /// drafts).
+    fn draft_of_copy(
+        &self,
+        id: &MessageId,
+    ) -> impl Future<Output = DataResult<Option<DraftId>>> + Send {
+        let _ = id;
+        std::future::ready(Ok(None))
+    }
+
     /// The saved draft a message of a Drafts folder continues
     /// ([`nail_api::Request::EditDraftMessage`]): Nail's own server copy
     /// answers with its draft, a draft of another client is imported into

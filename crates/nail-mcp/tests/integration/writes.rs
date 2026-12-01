@@ -1055,9 +1055,66 @@ async fn drafts_reply_update_and_edit_the_open_one() {
         json!({"draft_id": "d1", "subject": "New", "body": "<p>Hi</p>", "format": "html"}),
     )
     .await;
+    assert_eq!(value(&r)["draft_id"], "d1", "{r:?}");
     let draft = saved_draft(&env.data, &r);
     assert_eq!(draft.id.as_ref().unwrap().as_str(), "d1");
     assert_eq!(draft.html.as_deref(), Some("<p>Hi</p>"));
+    // The sending identity: one of the draft's account, never another
+    // account's or an unknown one.
+    let r = call(
+        &client,
+        "update_draft",
+        json!({"draft_id": "d1", "identity_id": "me@home.example"}),
+    )
+    .await;
+    assert_eq!(value(&r)["error"], "denied", "{r:?}");
+    let r = call(
+        &client,
+        "update_draft",
+        json!({"draft_id": "d1", "identity_id": "nobody@work.example"}),
+    )
+    .await;
+    assert_eq!(value(&r)["error"], "not_found", "{r:?}");
+    let r = call(
+        &client,
+        "update_draft",
+        json!({"draft_id": "d1", "identity_id": "me@work.example"}),
+    )
+    .await;
+    assert_eq!(
+        value(&r)["error"],
+        "invalid_request",
+        "same identity: nothing to change"
+    );
+    let r = call(
+        &client,
+        "update_draft",
+        json!({"draft_id": "d1", "identity_id": "alt@work.example"}),
+    )
+    .await;
+    let draft = saved_draft(&env.data, &r);
+    assert_eq!(draft.identity_id.as_str(), "alt@work.example");
+    // A draft id reads as the saved draft.
+    let r = call(&client, "get_message", json!({"message_id": "d1"})).await;
+    let read = &value(&r)["data"];
+    assert_eq!(read["draft_id"], "d1", "{r:?}");
+    assert_eq!(read["body"], "Hello Bob");
+    assert_eq!(read["format"], "markdown");
+    assert_eq!(read["to"], json!(["Bob <bob@example.org>"]));
+    let r = call(&client, "get_message", json!({"message_id": "draft-home"})).await;
+    assert_eq!(value(&r)["error"], "denied", "{r:?}");
+    // With both accounts granted, moving a draft to another account is
+    // still refused.
+    let scopes = [McpScope::Read, McpScope::Draft, McpScope::Context];
+    grant(&env.store, &id, &scopes, &["work", "home"]).await;
+    let r = call(
+        &client,
+        "update_draft",
+        json!({"draft_id": "d1", "identity_id": "me@home.example"}),
+    )
+    .await;
+    assert_eq!(value(&r)["error"], "invalid_request", "{r:?}");
+    grant(&env.store, &id, &scopes, &["work"]).await;
     let r = call(
         &client,
         "update_draft",

@@ -388,6 +388,7 @@ impl PluginServices for Fake {
                 .unwrap_or(Ok(McpWriteResult::Done {
                     op_ids: vec!["op-1".into()],
                     created: vec!["new-1".into()],
+                    draft_id: None,
                     confirmation_id: None,
                 }));
         ready(result)

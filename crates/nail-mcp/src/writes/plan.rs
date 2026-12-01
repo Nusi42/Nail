@@ -137,6 +137,8 @@ pub(crate) struct Plan {
 pub(crate) struct Executed {
     pub op_ids: Vec<String>,
     pub created: Vec<String>,
+    /// A saved draft's id (`create_draft`, `update_draft`).
+    pub draft_id: Option<String>,
     /// A plug-in's before-send check stopped it (`<plug-in>: <reason>`).
     pub vetoed: Option<Vec<String>>,
 }
@@ -271,6 +273,7 @@ impl<D: McpData> Shared<D> {
                 if creates {
                     done.created.push(draft_id.as_str().to_owned());
                 }
+                done.draft_id = Some(draft_id.as_str().to_owned());
             }
             Response::SendQueued { entry } => done.created.push(entry.id.as_str().to_owned()),
             Response::SendVetoed { vetoes, .. } => {

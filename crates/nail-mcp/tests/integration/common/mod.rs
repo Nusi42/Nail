@@ -375,13 +375,14 @@ impl McpData for FakeData {
 
     fn identities(&self) -> impl Future<Output = DataResult<Vec<Identity>>> + Send {
         std::future::ready({
-            Ok(["work", "home"]
+            // Work has a second identity (`alt@`), after its default.
+            Ok([("work", "me"), ("work", "alt"), ("home", "me")]
                 .into_iter()
-                .map(|account| {
+                .map(|(account, user)| {
                     serde_json::from_value(serde_json::json!({
-                        "id": format!("me@{account}.example"),
+                        "id": format!("{user}@{account}.example"),
                         "account_id": account,
-                        "email": format!("me@{account}.example"),
+                        "email": format!("{user}@{account}.example"),
                     }))
                     .unwrap()
                 })

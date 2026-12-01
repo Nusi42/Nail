@@ -109,6 +109,11 @@ export type PluginWriteResult =
       opIds: string[];
       /** Ids of what was created (draft, event, contact, task). */
       created: string[];
+      /**
+       * `createDraft` / `updateDraft`: the draft's id, the same across
+       * saves.
+       */
+      draftId?: string;
       /** The confirmation the user approved, if one was needed. */
       confirmationId?: string;
     }
@@ -208,6 +213,11 @@ export interface PluginDraftAttachment {
 
 /** Changes of {@link NailMailApi.updateDraft}; fields left out stay as they are. */
 export interface PluginDraftChanges {
+  /**
+   * New sending identity, of the draft's own account. The body is left as
+   * it is: a signature in it is not swapped.
+   */
+  identityId?: IdentityId;
   /** New recipients. */
   to?: string[];
   /** New Cc recipients. */
@@ -216,7 +226,10 @@ export interface PluginDraftChanges {
   bcc?: string[];
   /** New subject. */
   subject?: string;
-  /** New body. */
+  /**
+   * New body. It replaces the whole body, including the quoted original of
+   * a reply or forward and the signature.
+   */
   body?: string;
   /** Format of `body` (default: the draft's). */
   format?: PluginTextFormat;

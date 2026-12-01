@@ -19,8 +19,8 @@ use std::sync::Arc;
 
 use nail_api::mcp::{McpCallKind, McpClient, McpOutcome, McpScope};
 use nail_api::{
-    AccountId, ApiError, ErrorCode, Event, FolderId, McpClientId, MessageId, MessageSummary,
-    UiContext,
+    AccountId, ApiError, DraftId, ErrorCode, Event, FolderId, McpClientId, MessageId,
+    MessageSummary, UiContext,
 };
 use nail_store::{McpAuditRecord, Store};
 use rmcp::ErrorData;
@@ -44,6 +44,9 @@ use crate::limits::{Limited, RateLimiter, Window};
 use crate::subscriptions::{Hub, SessionGuard};
 use crate::uri::{self, ResourceRef};
 use crate::writes::{WriteSettings, WriteState};
+
+/// What a read of a saved draft's server copy says next to its `draft_id`.
+const DRAFT_COPY_NOTE: &str = "Nail's copy of a saved draft: it gets a new message id with every      save and may show an older state for a moment. Read and change the draft by its draft_id.";
 
 /// The authenticated client of an HTTP request (set by the auth layer in
 /// the request's extensions).
@@ -312,6 +315,7 @@ impl<D: McpData> Shared<D> {
     /// `nail://accounts`
     pub(crate) async fn accounts_json(&self, access: &Access) -> Result<Value, Failure> {
         access.require(McpScope::Read)?;
+        let identities = self.data.identities().await?;
         let accounts: Vec<_> = self
             .data
             .accounts()
@@ -321,6 +325,22 @@ impl<D: McpData> Shared<D> {
             .map(|a| {
                 let mut value = json!(a);
                 value["folders_uri"] = json!(uri::folders(&a.id));
+                // The identities a draft may send from (`create_draft`,
+                // `update_draft`).
+                let default =
+                    nail_api::accounts::default_identity_of(&identities, &a.id).map(|i| &i.id);
+                value["identities"] = identities
+                    .iter()
+                    .filter(|i| i.account_id == a.id)
+                    .map(|i| {
+                        json!({
+                            "id": i.id,
+                            "email": i.email,
+                            "name": i.name,
+                            "default": Some(&i.id) == default,
+                        })
+                    })
+                    .collect();
                 value
             })
             .collect();
@@ -384,8 +404,26 @@ impl<D: McpData> Shared<D> {
         access: &Access,
         id: &MessageId,
     ) -> Result<Value, Failure> {
-        let summary = self.readable_message(access, id).await?;
+        let summary = match self.readable_message(access, id).await {
+            Ok(summary) => summary,
+            // A saved draft's id (`draft-N`, what `create_draft` and
+            // `update_draft` return): the draft as saved now.
+            Err(Failure::Api(err)) if err.code == ErrorCode::NotFound => {
+                return match self.draft_json(access, &DraftId::new(id.as_str())).await {
+                    Err(Failure::Api(e)) if e.code == ErrorCode::NotFound => Err(Failure::Api(err)),
+                    other => other,
+                };
+            }
+            Err(other) => return Err(other),
+        };
         let body = self.data.message_body(id).await?;
+        // Nail's server copy of a saved draft: it is replaced (with a new
+        // message id) after each save and may lag behind the draft.
+        let draft_id = if summary.flags.draft {
+            self.data.draft_of_copy(id).await?
+        } else {
+            None
+        };
         let attachments: Vec<_> = body
             .attachments
             .iter()
@@ -395,7 +433,7 @@ impl<D: McpData> Shared<D> {
                 value
             })
             .collect();
-        Ok(json!({
+        let mut value = json!({
             "id": summary.id,
             "account_id": summary.account_id,
             "folder_id": summary.folder_id,
@@ -410,6 +448,44 @@ impl<D: McpData> Shared<D> {
             "html": body.sanitized_html,
             "attachments": attachments,
             "raw_uri": ResourceRef::Raw(id.clone()).uri(),
+        });
+        if let Some(draft_id) = draft_id {
+            value["draft_id"] = json!(draft_id);
+            value["note"] = json!(DRAFT_COPY_NOTE);
+        }
+        Ok(value)
+    }
+
+    /// `get_message` with a draft id: the saved draft (read grant and
+    /// [`Shared::granted_draft`]).
+    pub(crate) async fn draft_json(&self, access: &Access, id: &DraftId) -> Result<Value, Failure> {
+        access.require(McpScope::Read)?;
+        let (draft, identity) = self.granted_draft(access, id).await?;
+        let address_list = |list: &[nail_api::Address]| -> Vec<String> {
+            list.iter().map(ToString::to_string).collect()
+        };
+        let attachments: Vec<_> = draft
+            .attachments
+            .iter()
+            .enumerate()
+            .map(|(index, a)| {
+                json!({"index": index, "filename": a.filename, "mime": a.mime, "size": a.size})
+            })
+            .collect();
+        Ok(json!({
+            "id": id,
+            "draft_id": id,
+            "account_id": identity.account_id,
+            "identity_id": draft.identity_id,
+            "from": nail_api::Address { name: identity.name, email: identity.email }.to_string(),
+            "to": address_list(&draft.to),
+            "cc": address_list(&draft.cc),
+            "bcc": address_list(&draft.bcc),
+            "subject": draft.subject,
+            "format": nail_api::mcp::tools::McpTextFormat::of_mode(draft.mode),
+            "body": draft.body(),
+            "context": draft.context,
+            "attachments": attachments,
         }))
     }
 
@@ -559,44 +635,47 @@ impl<D: McpData> Shared<D> {
         }))
     }
 
-    /// The open draft for the UI context, if the grant covers it: its
-    /// identity's account must be granted, and the message it replies to,
-    /// forwards or redirects (whose text it may quote) must be readable.
-    /// Otherwise it is named, not shown.
-    async fn readable_draft(
+    /// The open draft for the UI context, if the grant covers it
+    /// ([`Shared::granted_draft`]); otherwise it is named, not shown.
+    async fn readable_draft(&self, access: &Access, id: &DraftId, cursor: Option<u32>) -> Value {
+        match self.granted_draft(access, id).await {
+            Ok((draft, _)) => json!({ "draft": draft, "cursor": cursor }),
+            Err(err) => {
+                tracing::debug!(?err, "open draft not readable");
+                json!({ "id": id, "hidden": true })
+            }
+        }
+    }
+
+    /// A saved draft the grant covers, with its identity: the identity's
+    /// account must be granted, and the message it replies to, forwards or
+    /// redirects (whose text it may quote) must be readable.
+    pub(crate) async fn granted_draft(
         &self,
         access: &Access,
-        id: &nail_api::DraftId,
-        cursor: Option<u32>,
-    ) -> Value {
-        let hidden = json!({ "id": id, "hidden": true });
-        let draft = match self.data.draft(id).await {
-            Ok(draft) => draft,
-            Err(err) => {
-                tracing::debug!(%err, "open draft not readable");
-                return hidden;
-            }
-        };
-        let account = match self.data.identities().await {
-            Ok(identities) => identities
-                .into_iter()
-                .find(|i| i.id == draft.identity_id)
-                .map(|i| i.account_id),
-            Err(err) => {
-                tracing::debug!(%err, "cannot list identities");
-                None
-            }
-        };
-        if !account.is_some_and(|a| access.allows_account(&a)) {
-            return hidden;
+        id: &DraftId,
+    ) -> Result<(nail_api::compose::Draft, nail_api::Identity), Failure> {
+        let draft = self.data.draft(id).await?;
+        let identity = self
+            .data
+            .identities()
+            .await?
+            .into_iter()
+            .find(|i| i.id == draft.identity_id)
+            .ok_or_else(|| {
+                Failure::Api(ApiError::not_found(format!(
+                    "identity {} not found",
+                    draft.identity_id
+                )))
+            })?;
+        // No `read` needed: a draft written for the client is its own.
+        if !access.allows_account(&identity.account_id) {
+            return Err(Denial::Account(identity.account_id).into());
         }
-        let original = draft.original_message();
-        if let Some(original) = original
-            && self.readable_message(access, &original).await.is_err()
-        {
-            return hidden;
+        if let Some(original) = draft.original_message() {
+            self.readable_message(access, &original).await?;
         }
-        json!({ "draft": draft, "cursor": cursor })
+        Ok((draft, identity))
     }
 
     /// Reads one resource.

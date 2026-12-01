@@ -272,10 +272,14 @@ fn idempotency_key(request: &CallToolRequestParams) -> Option<String> {
 fn with_confirmation(result: McpWriteResult, id: &ConfirmationId) -> McpWriteResult {
     match result {
         McpWriteResult::Done {
-            op_ids, created, ..
+            op_ids,
+            created,
+            draft_id,
+            ..
         } => McpWriteResult::Done {
             op_ids,
             created,
+            draft_id,
             confirmation_id: Some(id.as_str().to_owned()),
         },
         other => other,
@@ -336,6 +340,7 @@ impl<D: McpData> Shared<D> {
                 None => McpWriteResult::Done {
                     op_ids: done.op_ids,
                     created: done.created,
+                    draft_id: done.draft_id,
                     confirmation_id: None,
                 },
             }),
@@ -1007,6 +1012,7 @@ mod tests {
             &WriteOutcome::Result(McpWriteResult::Done {
                 op_ids: vec!["op-1".into()],
                 created: vec![],
+                draft_id: None,
                 confirmation_id: Some("7".into()),
             }),
         );
@@ -1043,6 +1049,7 @@ mod tests {
         let done = tool_result(&WriteOutcome::Result(McpWriteResult::Done {
             op_ids: vec![],
             created: vec!["d1".into()],
+            draft_id: None,
             confirmation_id: None,
         }));
         assert_ne!(done.is_error, Some(true));
@@ -1051,6 +1058,7 @@ mod tests {
                 McpWriteResult::Done {
                     op_ids: vec![],
                     created: vec![],
+                    draft_id: None,
                     confirmation_id: None
                 },
                 &"9".into()
@@ -1058,6 +1066,7 @@ mod tests {
             McpWriteResult::Done {
                 op_ids: vec![],
                 created: vec![],
+                draft_id: None,
                 confirmation_id: Some("9".into())
             }
         );

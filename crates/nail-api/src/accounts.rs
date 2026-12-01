@@ -177,8 +177,17 @@ impl AccountConfig {
 
     /// The default identity (the first one).
     pub fn default_identity(&self) -> Option<&Identity> {
-        self.identities.first()
+        default_identity_of(&self.identities, &self.id)
     }
+}
+
+/// The default identity of `account` in a list of identities in config
+/// order (`ListIdentities`): its first one.
+pub fn default_identity_of<'a>(
+    identities: &'a [Identity],
+    account: &AccountId,
+) -> Option<&'a Identity> {
+    identities.iter().find(|i| &i.account_id == account)
 }
 
 /// The incoming side of an account.

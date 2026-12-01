@@ -7,6 +7,7 @@
 
 #[expect(dead_code, reason = "each test crate uses part of the shared helpers")]
 mod common;
+use common::mcp::mcp_client;
 use common::{error, ok};
 use nail_core::testing::TempService;
 
@@ -788,35 +789,6 @@ async fn calendars_and_address_books_are_managed() {
         .await,
         ErrorCode::Forbidden
     );
-}
-
-async fn mcp_client(
-    service: &Service,
-    url: &str,
-    name: &str,
-    grant: nail_api::mcp::McpGrant,
-) -> rmcp::service::RunningService<rmcp::RoleClient, rmcp::model::ClientConfig> {
-    use rmcp::ServiceExt as _;
-    let Response::McpClientCreated { token, .. } = ok(
-        service,
-        Request::CreateMcpClient {
-            name: name.into(),
-            grant,
-        },
-    )
-    .await
-    else {
-        panic!()
-    };
-    let transport = rmcp::transport::StreamableHttpClientTransport::with_client(
-        nail_mcp::bridge::loopback_http_client().unwrap(),
-        rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig::with_uri(url)
-            .auth_header(token),
-    );
-    rmcp::model::ClientConfig::default()
-        .serve(transport)
-        .await
-        .unwrap()
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -168,7 +168,7 @@ Agents see Nail's data as MCP **resources** and **tools**.
 
 | Resource | Content |
 | --- | --- |
-| `nail://accounts` | The accounts the client may read |
+| `nail://accounts` | The accounts the client may read, each with the sending identities a draft can use (the default marked) |
 | `nail://accounts/{account}/folders` | An account's folders with unread and total counts |
 | `nail://folders/{folder}/messages` | The newest messages of a folder (add `?offset=50&limit=50` for more) |
 | `nail://messages/{message}` | One message: headers, text, HTML, flags, tags, attachment list |
@@ -186,7 +186,7 @@ Agents see Nail's data as MCP **resources** and **tools**.
 | Tool | Purpose |
 | --- | --- |
 | `search_messages` | Search with Nail's [search language](search.md), with paging |
-| `get_message` | One message |
+| `get_message` | One message, or a saved draft by its draft id |
 | `get_thread` | One conversation |
 | `list_folders` | An account's folders |
 | `get_ui_context` | What is on screen |
@@ -258,7 +258,13 @@ open another message.
   `send_message`. `update_draft` and `send_message` find a draft by the id
   `create_draft` returned or by the message id the agent sees when it reads
   the Drafts folder, so drafts you wrote in Nail can be changed and sent
-  too. When you have a draft open, `edit_open_draft` inserts or
+  too. Both writing tools answer with the draft id, which stays the same
+  while the draft's copy in the Drafts folder gets a new message id with
+  every save; `get_message` with the draft id shows the draft as saved.
+  `update_draft` can change the sending identity to another one of the
+  same account (the signature in the text stays as it is). A new body
+  replaces the whole text, including a reply's quoted original. When you
+  have a draft open, `edit_open_draft` inserts or
   replaces text in it live (you see it, and can undo it like typing), and
   Nail shows "… is editing your draft".
 - **Plug-ins' checks apply.** When a plug-in's before-send check stops a

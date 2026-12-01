@@ -62,7 +62,8 @@ pub struct SearchArgs {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[schemars(crate = "rmcp::schemars")]
 pub struct MessageArgs {
-    /// Message id (from search results, folders or threads).
+    /// Message id (from search results, folders or threads), or a draft
+    /// id (`draft-N`, from `create_draft` / `update_draft`).
     pub message_id: String,
 }
 
@@ -178,14 +179,18 @@ fn write_definitions() -> Vec<Tool> {
             "create_draft",
             "Save a new draft (draft grant): recipients, subject, a Markdown, HTML or text body, \
              attachments, or a reply to / forward of a message (which needs the read grant for it). \
-             Never sends; use send_message. Returns the draft id in `created`.",
+             Never sends; use send_message. Sending identities are listed in nail://accounts. \
+             Returns the draft id in `created` and `draft_id`; get_message on it shows the draft.",
             schema_for_type::<CreateDraftArgs>(),
             false,
             false,
         ),
         write(
             "update_draft",
-            "Change a saved draft (draft grant): recipients, subject, body, attachments.",
+            "Change a saved draft (draft grant): sending identity (of the draft's account), \
+             recipients, subject, body, attachments. A new body replaces the whole body, \
+             including a reply's quoted original and the signature. Returns the draft id in \
+             `draft_id`: get_message on that id shows the saved draft.",
             schema_for_type::<UpdateDraftArgs>(),
             false,
             false,
@@ -286,7 +291,8 @@ fn read_definitions() -> Vec<Tool> {
         read_only(
             "get_message",
             "One message: headers, text and sanitized HTML body, flags, tags, thread id and \
-             attachment list (read grant; encrypted messages also need the encrypted grant).",
+             attachment list (read grant; encrypted messages also need the encrypted grant). \
+             With a draft id (`draft-N`): the saved draft as it is now.",
             schema_for_type::<MessageArgs>(),
         ),
         read_only(

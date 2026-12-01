@@ -81,6 +81,7 @@ action-field-flagged = { common-flagged }
 action-field-read = Read
 action-field-tags = Tags
 action-field-snoozed-until = Snoozed until
+action-field-from = { common-header-from }
 action-field-to = { common-header-to }
 action-field-cc = { common-cc }
 action-field-bcc = Bcc
