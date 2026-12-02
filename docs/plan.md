@@ -2179,7 +2179,10 @@ still test the raw keyword set (a hand-written `tag "$Junk"` matches; pickers ne
 conditions ignore them too); a future caller of `search_with` that returns summaries must call
 `user_tags::strip_response`; a desktop test hook for `PickPath` and the folder opener so desktop e2e can cover
 Save all and About's Open buttons; a visual screen of the licences window once a release build carries the list;
-notices raised in a window end with the view switch, not when the window closes (revisit on request).
+notices raised in a window end with the view switch, not when the window closes (revisit on request). The README
+media in `docs/media` are re-recorded with the current UI (the safety scene opens Show source from the card menu's
+More submenu since R10); the command palette lists some commands twice under one name (Calendar,
+Calendars and address books), noted in the backlog.
 
 ## 11. Later milestones (outline; each gets a detailed section before it starts)
 

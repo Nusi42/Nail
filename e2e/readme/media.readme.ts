@@ -225,8 +225,12 @@ test("safety: a disguised sender is flagged, the source is one click away", asyn
   await rec.click(card.getByRole("button", { name: "More actions for this message" }), {
     hold: 700,
   });
+  // "Show source" sits in the card menu's More submenu.
+  await rec.click(page.getByRole("menuitem", { name: "More", exact: true }).first(), {
+    hold: 700,
+  });
   const source = page.locator('[data-part="window"][data-window^="message-source:"]');
-  await rec.click(page.getByRole("menu").getByRole("menuitem", { name: "Show source" }), {
+  await rec.click(page.getByRole("menuitem", { name: "Show source" }).first(), {
     settle: () => expect(source).toBeVisible(),
     hold: 2400,
   });
