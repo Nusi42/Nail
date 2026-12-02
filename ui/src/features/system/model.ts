@@ -43,6 +43,12 @@ export const defaultAppMessageId = (target: DefaultAppTarget) =>
   DEFAULT_APP_TARGET_MESSAGE_IDS[target];
 export const defaultAppStateMessageId = (state: DefaultAppState) =>
   DEFAULT_APP_STATE_MESSAGE_IDS[state];
+/**
+ * What a default-app row says (Settings → Default apps, About's "Send to"
+ * row): its state when Nail is registered for it, else "not registered".
+ */
+export const defaultAppStatusMessageId = (registered: boolean, state: DefaultAppState) =>
+  registered ? defaultAppStateMessageId(state) : "system-default-apps-unregistered";
 export const mapiResultMessageId = (result: MapiResult) => MAPI_RESULT_MESSAGE_IDS[result];
 
 /** Whether "Check now" applies (`UpdateState::can_check`). */

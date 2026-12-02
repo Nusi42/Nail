@@ -1,0 +1,134 @@
+{
+  "cases": [
+    {
+      "args": [
+        "$Junk"
+      ],
+      "fn": "isSystemKeyword",
+      "out": true
+    },
+    {
+      "args": [
+        "$junk"
+      ],
+      "fn": "isSystemKeyword",
+      "out": true
+    },
+    {
+      "args": [
+        "$NOTJUNK"
+      ],
+      "fn": "isSystemKeyword",
+      "out": true
+    },
+    {
+      "args": [
+        "Junk"
+      ],
+      "fn": "isSystemKeyword",
+      "out": true
+    },
+    {
+      "args": [
+        "nonjunk"
+      ],
+      "fn": "isSystemKeyword",
+      "out": true
+    },
+    {
+      "args": [
+        "$Phishing"
+      ],
+      "fn": "isSystemKeyword",
+      "out": true
+    },
+    {
+      "args": [
+        "$Forwarded"
+      ],
+      "fn": "isSystemKeyword",
+      "out": true
+    },
+    {
+      "args": [
+        "$MDNSent"
+      ],
+      "fn": "isSystemKeyword",
+      "out": true
+    },
+    {
+      "args": [
+        "$SubmitPending"
+      ],
+      "fn": "isSystemKeyword",
+      "out": true
+    },
+    {
+      "args": [
+        "$Submitted"
+      ],
+      "fn": "isSystemKeyword",
+      "out": true
+    },
+    {
+      "args": [
+        "work"
+      ],
+      "fn": "isSystemKeyword",
+      "out": false
+    },
+    {
+      "args": [
+        "$label1"
+      ],
+      "fn": "isSystemKeyword",
+      "out": false
+    },
+    {
+      "args": [
+        "$Junk "
+      ],
+      "fn": "isSystemKeyword",
+      "out": false
+    },
+    {
+      "args": [
+        ""
+      ],
+      "fn": "isSystemKeyword",
+      "out": false
+    },
+    {
+      "args": [
+        [
+          "work",
+          "$Junk",
+          "Later",
+          "$forwarded",
+          "NonJunk"
+        ]
+      ],
+      "fn": "userTags",
+      "out": [
+        "work",
+        "Later"
+      ]
+    },
+    {
+      "args": [
+        [
+          "$NotJunk"
+        ]
+      ],
+      "fn": "userTags",
+      "out": []
+    },
+    {
+      "args": [
+        []
+      ],
+      "fn": "userTags",
+      "out": []
+    }
+  ]
+}

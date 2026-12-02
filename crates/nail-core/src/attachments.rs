@@ -95,6 +95,12 @@ pub(crate) async fn handle(service: &Service, request: Request) -> Result<Respon
                 })?;
             Ok(Response::Done)
         }
+        // R11 (ADR 0269): implemented by P1; refused until then.
+        Request::SaveAttachments { .. } => Err(ApiError::new(
+            ErrorCode::Unsupported,
+            "saving several attachments is not implemented yet",
+        )
+        .into()),
         other => Err(ApiError::internal(format!(
             "not an attachment request: {}",
             other.wire_type()

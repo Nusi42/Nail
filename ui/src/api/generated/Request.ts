@@ -61,6 +61,7 @@ import type { KeyEncoding } from "./KeyEncoding";
 import type { KeyFilter } from "./KeyFilter";
 import type { KeyId } from "./KeyId";
 import type { KeyLookupSource } from "./KeyLookupSource";
+import type { KnownFolder } from "./KnownFolder";
 import type { LayoutPatch } from "./LayoutPatch";
 import type { ListTarget } from "./ListTarget";
 import type { MailAction } from "./MailAction";
@@ -2180,7 +2181,11 @@ client_id: string | null, } | { "type": "OverrideSendVeto",
 /**
  * The veto ([`Response::SendVetoed`]).
  */
-veto_id: SendVetoId, } | { "type": "GetInstallation" } | { "type": "GetAbout" } | { "type": "GetUpdateStatus" } | { "type": "SetUpdateSettings", 
+veto_id: SendVetoId, } | { "type": "GetInstallation" } | { "type": "GetAbout" } | { "type": "GetThirdPartyLicences" } | { "type": "OpenKnownFolder", 
+/**
+ * Which folder.
+ */
+folder: KnownFolder, } | { "type": "GetUpdateStatus" } | { "type": "SetUpdateSettings", 
 /**
  * The new settings.
  */
@@ -2457,7 +2462,20 @@ path: string,
  * Replace an existing file (atomically). Only set when the user
  * confirmed replacing it in the Save dialog.
  */
-overwrite?: boolean, } | { "type": "OpenAttachment", 
+overwrite?: boolean, } | { "type": "SaveAttachments", 
+/**
+ * The message.
+ */
+message_id: MessageId, 
+/**
+ * The attachments' indexes, in the order to save; left out = every
+ * attachment of the message.
+ */
+indexes?: Array<number>, 
+/**
+ * The folder to write into (absolute).
+ */
+folder: string, } | { "type": "OpenAttachment", 
 /**
  * The message.
  */

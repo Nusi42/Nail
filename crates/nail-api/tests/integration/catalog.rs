@@ -378,6 +378,11 @@ fn contract_message_ids_exist_in_english() {
         nail_api::about::BuildChannel,
         nail_api::about::AboutHost,
     );
+    // R11 (ADR 0269): About's licence list and folders (core-desktop.ftl).
+    labels!(
+        nail_api::about::PackageEcosystem,
+        nail_api::desktop::KnownFolder,
+    );
     wanted.extend(
         nail_api::mail_actions::MailActionKind::ALL
             .iter()

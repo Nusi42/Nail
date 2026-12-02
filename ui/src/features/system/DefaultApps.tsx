@@ -15,9 +15,9 @@ import { useLabel, useT } from "../../i18n/I18nProvider";
 import { optionBool, type WidgetProps } from "../../layout/widgetRegistry";
 import { usePlatformFeature } from "../../state/platform";
 import { useClient } from "../../state/queries";
-import { defaultAppMessageId, defaultAppStateMessageId } from "./model";
+import { defaultAppMessageId, defaultAppStatusMessageId } from "./model";
 import { QueryProblem } from "./QueryProblem";
-import { useDefaultApps, useInstallation } from "./queries";
+import { useDefaultApps } from "./queries";
 
 /** "Choose in Default apps": opens Windows Settings on Nail's page. */
 export function ChooseDefaultAppsButton({ primary = false }: { primary?: boolean }) {
@@ -84,7 +84,7 @@ function Row({
     >
       <span data-part="default-apps.item.name">{label}</span>
       <span data-part="default-apps.item.state">
-        {registered ? t(defaultAppStateMessageId(state)) : t("system-default-apps-unregistered")}
+        {t(defaultAppStatusMessageId(registered, state))}
       </span>
     </li>
   );
@@ -94,9 +94,9 @@ function Row({
 export function DefaultAppsContent({ showMapi = true }: { showMapi?: boolean }) {
   const t = useT();
   const query = useDefaultApps();
-  const installation = useInstallation();
   const data = query.data;
-  const mapiInstalled = installation.data?.mapi_installed ?? true;
+  // R11 (ADR 0269): the registration check itself, not the installer's flag.
+  const mapiInstalled = data?.status.mapi.registered ?? true;
   // ADR 0202: Simple MAPI exists on Windows only.
   const mapi = usePlatformFeature("simple-mapi") && showMapi;
   return (

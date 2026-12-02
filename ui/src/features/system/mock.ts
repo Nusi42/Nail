@@ -18,6 +18,11 @@
  * `desktop: false` everything but the first run answers `unsupported` like
  * `nail serve`.
  *
+ * R11 (ADR 0269): the installation's Simple MAPI facts are the default-app
+ * status's (`installationOf`, one source like the shell's check);
+ * `OpenKnownFolder` records `open-folder:<folder>` in `calls`;
+ * `GetThirdPartyLicences` answers `thirdPartyLicences` in every mode.
+ *
  * `simulateMapiSendMail` plays the Simple MAPI path (`Service::submit_mapi`):
  * a program's "Send to" becomes a saved draft plus a `ComposeDraft` launch
  * request — never a sent message.
@@ -34,6 +39,8 @@ import {
   type FirstRunState,
   type InstallationInfo,
   type MapiResult,
+  type ThirdPartyLicences,
+  type ThirdPartyPackage,
   type Request,
   type Response,
   type UpdateFailure,
@@ -50,6 +57,9 @@ import { DEFAULT_APP_TARGETS, canCheck, canDownload, canInstall, compareVersions
 export const SYSTEM_REQUESTS = [
   // R9 (ADR 0259): About Nail, answered in web mode too.
   "GetAbout",
+  // R11 (ADR 0269): third-party licences (every mode) and known folders.
+  "GetThirdPartyLicences",
+  "OpenKnownFolder",
   "GetInstallation",
   "GetUpdateStatus",
   "SetUpdateSettings",
@@ -82,8 +92,13 @@ export interface SystemMockState {
   /** The machine-wide Run key (MSI `AUTOSTART=1`) starts Nail for everyone. */
   startWithWindowsManaged: boolean;
   defaultApps: DefaultAppsStatus;
+  /** The build's third-party licences (`null` = a build without the list). */
+  thirdPartyLicences: ThirdPartyLicences | null;
   firstRun: FirstRunState;
-  /** Host calls, in order (`check`, `download`, `install`, `open-settings`). */
+  /**
+   * Host calls, in order (`check`, `download`, `install`, `open-settings`,
+   * `open-folder:<folder>`).
+   */
   calls: string[];
   /** The newest release on the simulated update server (`null` = none). */
   release: UpdateInfo | null;
@@ -113,7 +128,8 @@ export function createSystemMockState(): SystemMockState {
       architecture: "x64",
       install_dir: "C:\\Users\\ada\\AppData\\Local\\Programs\\Nail",
       updates_disabled: null,
-      mapi_installed: true,
+      // `installationOf` fills it from `defaultApps.mapi`.
+      mapi: null,
       webview_version: "131.0.2903.70",
     },
     updateSettings: { auto_check: true, auto_download: true },
@@ -135,6 +151,7 @@ export function createSystemMockState(): SystemMockState {
       })),
       mapi: { registered: true, state: "other" },
     },
+    thirdPartyLicences: { packages: structuredClone(MOCK_THIRD_PARTY_PACKAGES) },
     // A returning user: the first-run screen would cover every mock view.
     // Demos and tests set `completed: false` to see it.
     firstRun: {
@@ -257,7 +274,7 @@ function startDownload(core: MockCore, update: UpdateInfo): void {
 }
 
 function error(
-  code: "unsupported" | "forbidden" | "conflict",
+  code: "unsupported" | "forbidden" | "conflict" | "not_found",
   message: string,
   id?: string,
 ): Response {
@@ -288,6 +305,39 @@ export const MOCK_COMPONENTS: AboutFacts["components"] = [
   { name: "Nail database", version: "28" },
 ];
 
+/** A sample of the packages a build lists (`GetThirdPartyLicences`). */
+export const MOCK_THIRD_PARTY_PACKAGES: ThirdPartyPackage[] = [
+  {
+    name: "serde",
+    version: "1.0.219",
+    licence: "MIT OR Apache-2.0",
+    url: "https://github.com/serde-rs/serde",
+    ecosystem: "cargo",
+  },
+  {
+    name: "tokio",
+    version: "1.45.0",
+    licence: "MIT",
+    url: "https://github.com/tokio-rs/tokio",
+    ecosystem: "cargo",
+  },
+  {
+    name: "react",
+    version: "19.1.0",
+    licence: "MIT",
+    url: "https://github.com/facebook/react",
+    ecosystem: "npm",
+  },
+];
+
+/**
+ * The installation facts as the shell reports them: the Simple MAPI
+ * registration is the default-app status's (R11, ADR 0269).
+ */
+export function installationOf(state: SystemMockState): InstallationInfo {
+  return { ...structuredClone(state.installation), mapi: structuredClone(state.defaultApps.mapi) };
+}
+
 /** The mock build: a development build of the installation's version. */
 export const MOCK_BUILD_COMMIT = "0123456789abcdef0123456789abcdef01234567";
 
@@ -303,7 +353,7 @@ export function aboutFactsOf(state: SystemMockState): AboutFacts {
     host: state.desktop ? "desktop" : "server",
     os: MOCK_OS,
     data_dir: "C:\\Users\\ada\\AppData\\Roaming\\Nail",
-    installation: state.desktop ? structuredClone(state.installation) : null,
+    installation: state.desktop ? installationOf(state) : null,
     components: structuredClone(MOCK_COMPONENTS),
     licence: NAIL_LICENCE,
     source_url: NAIL_SOURCE_URL,
@@ -314,6 +364,9 @@ export function answerSystem(core: MockCore, request: SystemRequest): Response {
   const state = core.data.features.system;
   if (request.type === "GetAbout") {
     return { type: "About", facts: aboutFactsOf(state) };
+  }
+  if (request.type === "GetThirdPartyLicences") {
+    return { type: "ThirdPartyLicences", licences: structuredClone(state.thirdPartyLicences) };
   }
   if (request.type === "GetFirstRun") {
     return { type: "FirstRun", state: structuredClone(state.firstRun) };
@@ -342,7 +395,7 @@ export function answerSystem(core: MockCore, request: SystemRequest): Response {
   });
   switch (request.type) {
     case "GetInstallation":
-      return { type: "Installation", info: structuredClone(state.installation) };
+      return { type: "Installation", info: installationOf(state) };
     case "GetUpdateStatus":
       return status();
     case "SetUpdateSettings": {
@@ -401,6 +454,12 @@ export function answerSystem(core: MockCore, request: SystemRequest): Response {
       };
     case "OpenDefaultAppsSettings":
       state.calls.push("open-settings");
+      return { type: "Done" };
+    case "OpenKnownFolder":
+      if (request.folder === "install" && state.installation.install_dir === null) {
+        return error("not_found", "the install folder is not known", "known-folder-missing");
+      }
+      state.calls.push(`open-folder:${request.folder}`);
       return { type: "Done" };
   }
 }

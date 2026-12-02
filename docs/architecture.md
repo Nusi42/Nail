@@ -1942,3 +1942,16 @@ The contract, integration and review notes of each wave, in short; the ADRs name
   `customize.ts` + `menuTitles.ts` (window `menu-editor`; every change one `customize-menu` patch through
   `state/editHistory.ts` `writeLayoutEdit`, which the layout editor and the toolbar customizer share);
   `features/plugins/placementText.ts` (the mock's `PreviewPluginPlacements`) no longer proposes menu items.
+
+### R11
+
+- Contract (ADR 0269): `nail_api::keywords` (`SYSTEM_KEYWORDS`, `is_system_keyword`, `user_tags`; UI port
+  `ui/src/api/keywords.ts`, vectors `keywords.json`): system keywords are filtered where tags are read;
+  `InstallationInfo.mapi` (`MapiClientStatus`, filled live by `app/src-tauri` `host.rs` from
+  `default_apps::mapi_status` where `PlatformFeature::SimpleMapi` exists; About's row via
+  `features/system/model.ts` `defaultAppStatusMessageId`); `Request::OpenKnownFolder` (`desktop::KnownFolder`,
+  `DesktopHost::open_folder`), `Request::SaveAttachments` → `AttachmentsSaved` (`domain::SavedAttachment`,
+  `domain::numbered_file_name`, vectors `attachments.json`), `Request::GetThirdPartyLicences` →
+  `ThirdPartyLicences` (`about::ThirdPartyLicences` / `ThirdPartyPackage` / `PackageEcosystem`, from
+  `ServiceOptions::third_party_licences`). Mocks: `features/system/mock.ts` (`installationOf`,
+  `MOCK_THIRD_PARTY_PACKAGES`), `api/mockAttachments.ts` (`SaveAttachments`).

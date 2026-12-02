@@ -241,6 +241,8 @@ describe("About Nail", () => {
     expect(value("scope")).toBe("For you only");
     expect(value("architecture")).toBe("x64");
     expect(value("webview")).toBe("131.0.2903.70");
+    // R11 (ADR 0269): "Send to" says what Settings → Default apps says.
+    expect(value("mapi")).toBe("Another app is the default");
     expect(value("data-folder")).toContain("Nail");
     expect(value("component:Nail Client API")).toBe("1");
     expect(value("licence")).toBe(NAIL_LICENCE);
@@ -257,10 +259,12 @@ describe("About Nail", () => {
     expect(await screen.findByText("Version 1.0.0 (Development build)")).toBeVisible();
     expect(value("host")).toBe("Web");
     expect(value("os")).toBe(MOCK_OS);
-    for (const key of ["installer", "scope", "architecture", "webview", "install-folder", "mapi"]) {
+    for (const key of ["installer", "scope", "architecture", "webview", "install-folder"]) {
       expect(fact(key)).toHaveAttribute("data-state", "desktop-only");
       expect(value(key)).toBe("Desktop app only");
     }
+    // R11 (ADR 0269): no "Send to" row without the desktop's facts.
+    expect(document.querySelector('[data-fact="mapi"]')).toBeNull();
     // No updater in web mode, but the links and Copy details are there.
     expect(screen.queryByRole("button", { name: "Check now" })).toBeNull();
     expect(screen.getByRole("link", { name: "What’s new" })).toBeVisible();
@@ -466,7 +470,7 @@ describe("default-apps widget", () => {
 
   it("says when Nail or the Send to component is not registered", async () => {
     const env = createEnv();
-    env.transport.data.features.system.installation.mapi_installed = false;
+    env.transport.data.features.system.defaultApps.mapi.registered = false;
     env.transport.data.features.system.defaultApps.registered = false;
     renderWithProviders(<NodeView node={widget("default-apps")} path="t/0" />, env);
     expect(await screen.findByText(/Nail is not listed in Windows Settings/)).toBeVisible();

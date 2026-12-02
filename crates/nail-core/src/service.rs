@@ -178,6 +178,10 @@ pub struct ServiceOptions {
     /// (`nail_build_info::build_info!`, with the git commit and date);
     /// the default knows only the version.
     pub build: nail_api::about::BuildInfo,
+    /// The build's third-party licences (R11, ADR 0269,
+    /// `GetThirdPartyLicences`): the binary passes the list generated at
+    /// build time; `None` (the default, development builds) answers `null`.
+    pub third_party_licences: Option<Arc<nail_api::about::ThirdPartyLicences>>,
     /// PKCS#11 modules to use instead of the settings' module files (M4c):
     /// tests and demos pass the soft token; `None` = load the configured
     /// DLLs.
@@ -211,6 +215,10 @@ impl std::fmt::Debug for ServiceOptions {
             .field("desktop", &self.desktop.is_some())
             .field("build", &self.build)
             .field(
+                "third_party_licences",
+                &self.third_party_licences.as_ref().map(|l| l.packages.len()),
+            )
+            .field(
                 "smartcard_modules",
                 &self.smartcard_modules.as_ref().map(Vec::len),
             )
@@ -243,6 +251,7 @@ impl ServiceOptions {
             exchange: crate::exchange::ExchangeHooks::default(),
             desktop: None,
             build: nail_api::about::BuildInfo::unknown(),
+            third_party_licences: None,
             smartcard_modules: None,
             system_appearance: None,
         }
@@ -552,6 +561,7 @@ impl Service {
                 about: crate::desktop::AboutBase {
                     build: options.build.clone(),
                     data_dir: options.data_dir.clone(),
+                    third_party_licences: options.third_party_licences.clone(),
                 },
                 watcher: Mutex::new(None),
                 appearance_watch: Mutex::new(None),
@@ -1428,6 +1438,8 @@ impl Service {
             Request::GetAbout => Response::About {
                 facts: Box::new(crate::desktop::about_facts(self)),
             },
+            // R11 (ADR 0269): the build's third-party licences.
+            Request::GetThirdPartyLicences => crate::desktop::third_party_licences(self),
             // M4c (ADR 0094): the palette's recent actions and print jobs are
             // served; smartcard settings are stored; imports / exports /
             // backups / diagnostics, the recovery key and smartcard use
@@ -1468,6 +1480,7 @@ impl Service {
             // M5a WP155: attachments of received mail.
             request @ (Request::GetMessageAttachment { .. }
             | Request::SaveAttachment { .. }
+            | Request::SaveAttachments { .. }
             | Request::OpenAttachment { .. }) => crate::attachments::handle(self, request).await?,
             // ADR 0196: folder management.
             request @ (Request::CreateFolder { .. }

@@ -173,12 +173,11 @@ pub fn installation(
                 .zip(exe_dir)
                 .is_some_and(|(dir, exe_dir)| same_dir(&dir, exe_dir))
         });
-    let (kind, scope, install_dir, mapi_installed, msi_disables) = match installed {
+    let (kind, scope, install_dir, msi_disables) = match installed {
         _ if local.portable => (
             InstallKind::Portable,
             None,
             exe_dir.map(|d| d.display().to_string()),
-            false,
             false,
         ),
         Some(hive) => {
@@ -202,9 +201,6 @@ pub fn installation(
                 kind,
                 Some(scope),
                 registry.string(hive, keys::INSTALL_KEY, keys::INSTALL_DIR_VALUE),
-                registry
-                    .flag(hive, keys::INSTALL_KEY, keys::MAPI_VALUE)
-                    .unwrap_or(false),
                 msi_disables,
             )
         }
@@ -212,7 +208,6 @@ pub fn installation(
             InstallKind::Development,
             None,
             exe_dir.map(|d| d.display().to_string()),
-            false,
             false,
         ),
     };
@@ -239,7 +234,10 @@ pub fn installation(
         architecture: WindowsArch::current().unwrap_or(WindowsArch::X64),
         install_dir,
         updates_disabled,
-        mapi_installed,
+        // R11 (ADR 0269): the host fills in the live registration check
+        // (`default_apps::mapi_status`) on every read; the installer's
+        // `Mapi` flag is not a fact about the registration.
+        mapi: None,
         webview_version: local.webview_version.clone(),
     }
 }
@@ -302,7 +300,7 @@ mod tests {
         assert_eq!(info.updates_disabled, None);
         assert_eq!(info.install_dir.as_deref(), Some(&*format!("{DIR}\\")));
         assert_eq!(info.webview_version.as_deref(), Some("130.0"));
-        assert!(!info.mapi_installed);
+        assert_eq!(info.mapi, None, "the host adds the live check");
         // Without a source the build cannot update.
         let info = installation(&reg, &local(DIR), &UpdateSource::default());
         assert_eq!(
@@ -329,7 +327,10 @@ mod tests {
             info.updates_disabled,
             Some(UpdateDisabledReason::MsiManaged)
         );
-        assert!(info.mapi_installed);
+        assert_eq!(
+            info.mapi, None,
+            "the installer's flag is not the registration"
+        );
         // DISABLEUPDATES=0: IT lets the app update itself.
         reg.put(
             Hive::LocalMachine,

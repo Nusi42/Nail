@@ -92,3 +92,14 @@ about-channel-prerelease = Pre-release
 about-channel-development = { install-kind-development }
 about-host-desktop = { settings-section-desktop }
 about-host-server = Web
+
+## About Nail: licences and folders (PackageEcosystem, KnownFolder; R11, ADR 0269)
+
+about-ecosystem-cargo = Rust crate
+about-ecosystem-npm = npm package
+known-folder-install = Install folder
+known-folder-data = Data folder
+known-folder-logs = Log folder
+known-folder-missing = This folder is not known or no longer exists.
+known-folder-open-failed = Nail could not open the folder.
+

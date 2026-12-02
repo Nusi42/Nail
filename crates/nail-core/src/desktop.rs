@@ -275,6 +275,22 @@ pub(crate) struct AboutBase {
     pub(crate) build: nail_api::about::BuildInfo,
     /// The data folder.
     pub(crate) data_dir: std::path::PathBuf,
+    /// The build's third-party licences
+    /// ([`crate::ServiceOptions::third_party_licences`], R11).
+    pub(crate) third_party_licences: Option<Arc<nail_api::about::ThirdPartyLicences>>,
+}
+
+/// The answer of `GetThirdPartyLicences` (R11, ADR 0269): the list the
+/// binary embedded, in every mode.
+pub(crate) fn third_party_licences(service: &Service) -> Response {
+    Response::ThirdPartyLicences {
+        licences: service
+            .inner
+            .about
+            .third_party_licences
+            .as_deref()
+            .map(|licences| Box::new(licences.clone())),
+    }
 }
 
 /// The facts of "About Nail": the build, the host, the desktop shell's
@@ -407,6 +423,19 @@ pub(crate) async fn handle(service: &Service, request: Request) -> Result<Respon
         Request::OpenDefaultAppsSettings => {
             host(service)?.open_default_apps_settings()?;
             Ok(Response::Done)
+        }
+        // R11 (ADR 0269): resolved and opened by P1; until then the
+        // request is refused like a host without it.
+        Request::OpenKnownFolder { folder } => {
+            host(service)?;
+            Err(ApiError::new(
+                ErrorCode::Unsupported,
+                format!(
+                    "opening the {} folder is not implemented yet",
+                    folder.as_str()
+                ),
+            )
+            .into())
         }
         other => Err(
             ApiError::internal(format!("{} is not a desktop request", other.wire_type())).into(),

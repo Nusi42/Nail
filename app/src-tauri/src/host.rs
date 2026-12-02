@@ -19,6 +19,7 @@ use nail_api::desktop::{
     HostUpdateState, InstallationInfo, PathPick, UpdateSettings, default_apps_settings_uri,
 };
 use nail_api::engine::BoxFuture;
+use nail_api::platform::{PlatformFeature, PlatformInfo};
 #[cfg(windows)]
 use nail_api::print::PrintJob;
 use nail_api::windows::{PopOutOpen, window_kind};
@@ -294,7 +295,14 @@ impl DesktopHost for ShellHost {
     }
 
     fn installation(&self) -> InstallationInfo {
-        self.installation.clone()
+        let mut info = self.installation.clone();
+        // R11 (ADR 0269): Simple MAPI as Settings → Default apps reads it,
+        // now (the user may change the default mail program while Nail
+        // runs); nothing where the platform has no Simple MAPI.
+        info.mapi = PlatformInfo::current(true)
+            .has(PlatformFeature::SimpleMapi)
+            .then(|| crate::default_apps::mapi_status(&*self.registry));
+        info
     }
 
     fn update_state(&self) -> HostUpdateState {
@@ -446,7 +454,7 @@ mod tests {
             architecture: WindowsArch::X64,
             install_dir: Some(r"C:\Nail".into()),
             updates_disabled: disabled,
-            mapi_installed: false,
+            mapi: None,
             webview_version: None,
         }
     }
@@ -869,6 +877,46 @@ mod tests {
         assert_eq!(
             pop_outs(f.service.handle(Request::ListPopOuts).await).len(),
             0
+        );
+        f.service.shutdown().await;
+    }
+
+    /// R11 (ADR 0269): About's "Send to" facts are Settings → Default
+    /// apps' check, read live; absent where Simple MAPI does not exist.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn about_reports_the_mapi_registration_of_default_apps() {
+        use crate::registry::{Hive, RegValue};
+        use nail_api::mapi::registry as mapi_keys;
+        let f = fixture(None);
+        let about = async || match f.service.handle(Request::GetAbout).await {
+            Response::About { facts } => facts.installation.unwrap().mapi,
+            other => panic!("{other:?}"),
+        };
+        let default_apps = async || match f.service.handle(Request::GetDefaultApps).await {
+            Response::DefaultApps { status, .. } => status.mapi,
+            other => panic!("{other:?}"),
+        };
+        let has_mapi = PlatformInfo::current(true).has(PlatformFeature::SimpleMapi);
+        assert_eq!(about().await, has_mapi.then_some(default_apps().await));
+        f.registry.put(
+            Hive::LocalMachine,
+            mapi_keys::NAIL_MAIL_CLIENT_KEY,
+            mapi_keys::DLL_PATH_EX_VALUE,
+            RegValue::Str(r"C:\Nail\mapi\x64\NailMapi.dll".into()),
+        );
+        f.registry.put(
+            Hive::CurrentUser,
+            mapi_keys::MAIL_CLIENTS_KEY,
+            "",
+            RegValue::Str(mapi_keys::CLIENT_NAME.into()),
+        );
+        let now = default_apps().await;
+        assert!(now.registered);
+        assert_eq!(now.state, nail_api::desktop::DefaultAppState::Default);
+        assert_eq!(
+            about().await,
+            has_mapi.then_some(now),
+            "read live, not at start"
         );
         f.service.shutdown().await;
     }

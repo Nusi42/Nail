@@ -12,6 +12,7 @@ import {
   versionLine,
   type AboutRowContext,
 } from "./about";
+import { defaultAppStatusMessageId } from "./model";
 
 /** Message ids with their arguments, so the rows can be read without a catalog. */
 const ctx: AboutRowContext = {
@@ -51,12 +52,12 @@ describe("about rows", () => {
       "architecture",
       "webview",
       "install-folder",
-      "mapi",
       "licence",
     ]);
+    // R11 (ADR 0269): no "Send to" row without the desktop's facts.
     const desktopOnly = aboutRows(web, ctx).filter((r) => r.desktopOnly === true);
     expect(desktopOnly.map((r) => r.value)).toEqual(
-      Array.from({ length: 6 }, () => "system-about-desktop-only"),
+      Array.from({ length: 5 }, () => "system-about-desktop-only"),
     );
     // No data folder (a remote session), an unknown system and build.
     expect(row(web, "data-folder")).toBeUndefined();
@@ -105,15 +106,40 @@ describe("about rows", () => {
         install_dir: null,
         webview_version: null,
         updates_disabled: null,
-        mapi_installed: false,
+        mapi: null,
       },
     });
     expect(keys(f)).not.toContain("scope");
     expect(keys(f)).not.toContain("webview");
     expect(keys(f)).not.toContain("install-folder");
     expect(row(f, "architecture")).toMatchObject({ value: "arm64" });
-    expect(row(f, "mapi")?.value).toBe("system-about-mapi-no");
-    expect(aboutRows(f, { ...ctx, mapi: false }).map((r) => r.key)).not.toContain("mapi");
+    // R11 (ADR 0269): unknown registration = no row.
+    expect(keys(f)).not.toContain("mapi");
+  });
+
+  it("says what Settings → Default apps says of Simple MAPI, only where it exists", () => {
+    const desktop = (mapi: NonNullable<AboutFacts["installation"]>["mapi"]) =>
+      facts({
+        host: "desktop",
+        installation: {
+          version: "0.8.16",
+          kind: "nsis",
+          scope: "per-user",
+          architecture: "x64",
+          install_dir: null,
+          webview_version: null,
+          updates_disabled: null,
+          mapi,
+        },
+      });
+    const chosen = desktop({ registered: true, state: "default" });
+    expect(row(chosen, "mapi")?.value).toBe(defaultAppStatusMessageId(true, "default"));
+    const other = desktop({ registered: true, state: "other" });
+    expect(row(other, "mapi")?.value).toBe(defaultAppStatusMessageId(true, "other"));
+    const missing = desktop({ registered: false, state: "other" });
+    expect(row(missing, "mapi")?.value).toBe("system-default-apps-unregistered");
+    // Not on a platform without the simple-mapi feature.
+    expect(aboutRows(chosen, { ...ctx, mapi: false }).map((r) => r.key)).not.toContain("mapi");
   });
 });
 

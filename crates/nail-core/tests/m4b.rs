@@ -141,7 +141,10 @@ fn nsis() -> InstallationInfo {
         architecture: WindowsArch::X64,
         install_dir: None,
         updates_disabled: None,
-        mapi_installed: true,
+        mapi: Some(nail_api::desktop::MapiClientStatus {
+            registered: true,
+            state: DefaultAppState::Default,
+        }),
         webview_version: None,
     }
 }
@@ -238,6 +241,46 @@ async fn about_nail_names_the_build_with_and_without_the_desktop() {
     assert_eq!(facts.host, AboutHost::Desktop);
     assert_eq!(facts.installation, Some(nsis()));
     assert_eq!(facts.build, BuildInfo::unknown());
+}
+
+/// R11 (ADR 0269): the third-party licences are the list the binary
+/// passes, in every mode; a build without one answers `null`. Known folders
+/// need the desktop shell.
+#[tokio::test]
+async fn third_party_licences_and_known_folders() {
+    use nail_api::about::{PackageEcosystem, ThirdPartyLicences, ThirdPartyPackage};
+    use nail_api::desktop::KnownFolder;
+    let list = ThirdPartyLicences {
+        packages: vec![ThirdPartyPackage {
+            name: "serde".into(),
+            version: "1.0.0".into(),
+            licence: Some("MIT OR Apache-2.0".into()),
+            url: Some("https://github.com/serde-rs/serde".into()),
+            ecosystem: PackageEcosystem::Cargo,
+        }],
+    };
+    let (with_list, _d, _c) = nail_core::testing::TempService::quiet_with(&[], |o| {
+        o.third_party_licences = Some(Arc::new(list.clone()));
+    })
+    .into_parts();
+    match with_list.handle(Request::GetThirdPartyLicences).await {
+        Response::ThirdPartyLicences { licences } => assert_eq!(licences.as_deref(), Some(&list)),
+        other => panic!("{other:?}"),
+    }
+    let (development, _d2, _c2) = desktop_service::<FakeHost>(None);
+    assert!(matches!(
+        development.handle(Request::GetThirdPartyLicences).await,
+        Response::ThirdPartyLicences { licences: None }
+    ));
+    let refused = development
+        .handle(Request::OpenKnownFolder {
+            folder: KnownFolder::Data,
+        })
+        .await;
+    assert_eq!(
+        error_of(refused),
+        (ErrorCode::Unsupported, Some("desktop-unavailable".into()))
+    );
 }
 
 /// ADR 0202: the desktop app's features (start with the system, default

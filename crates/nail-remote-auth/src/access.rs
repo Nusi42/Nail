@@ -523,6 +523,10 @@ pub fn required_access(request: &Request) -> RequestAccess {
         Request::GetInstallation => ("GetInstallation", DesktopOnly),
         // R9: About Nail, in web mode too (desktop-only facts left out).
         Request::GetAbout => ("GetAbout", Session),
+        // R11 (ADR 0269): the build's licences hold no user data; the
+        // machine's folders belong to the desktop.
+        Request::GetThirdPartyLicences => ("GetThirdPartyLicences", Session),
+        Request::OpenKnownFolder { .. } => ("OpenKnownFolder", DesktopOnly),
         Request::GetUpdateStatus => ("GetUpdateStatus", DesktopOnly),
         Request::SetUpdateSettings { .. } => ("SetUpdateSettings", DesktopOnly),
         Request::CheckForUpdates => ("CheckForUpdates", DesktopOnly),
@@ -566,6 +570,7 @@ pub fn required_access(request: &Request) -> RequestAccess {
         // M5a WP155: attachment downloads (web) and saves (desktop).
         Request::GetMessageAttachment { .. } => ("GetMessageAttachment", Scope(S::Attachments)),
         Request::SaveAttachment { .. } => ("SaveAttachment", DesktopOnly),
+        Request::SaveAttachments { .. } => ("SaveAttachments", DesktopOnly),
         // ADR 0211: the desktop opens the file; a remote session downloads.
         Request::OpenAttachment { .. } => ("OpenAttachment", DesktopOnly),
         // ADR 0194: "Show source" (the message as received).
@@ -1126,6 +1131,14 @@ mod m4a_tests {
             },
             Request::GetDefaultApps,
             Request::OpenDefaultAppsSettings,
+            Request::OpenKnownFolder {
+                folder: nail_api::desktop::KnownFolder::Data,
+            },
+            Request::SaveAttachments {
+                message_id: nail_api::MessageId::from("m1"),
+                indexes: None,
+                folder: r"C:\Temp".into(),
+            },
             Request::GetFirstRun,
             Request::CompleteFirstRun,
         ] {

@@ -60,7 +60,6 @@ describe("axe: desktop settings", () => {
       kind: "msi",
       scope: "per-machine",
       updates_disabled: "msi-managed",
-      mapi_installed: false,
     });
     const { container } = renderWithProviders(widgets(), env);
     await settleQueries(env, 20);

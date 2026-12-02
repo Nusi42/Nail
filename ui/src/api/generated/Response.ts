@@ -133,6 +133,7 @@ import type { Rule } from "./Rule";
 import type { RuleMatch } from "./RuleMatch";
 import type { RuleRun } from "./RuleRun";
 import type { RuleSieveStatus } from "./RuleSieveStatus";
+import type { SavedAttachment } from "./SavedAttachment";
 import type { SavedSearch } from "./SavedSearch";
 import type { SchedulingResult } from "./SchedulingResult";
 import type { SchedulingSettings } from "./SchedulingSettings";
@@ -151,6 +152,7 @@ import type { SyncErrorRecord } from "./SyncErrorRecord";
 import type { Task } from "./Task";
 import type { TaskFields } from "./TaskFields";
 import type { ThemeDetails } from "./ThemeDetails";
+import type { ThirdPartyLicences } from "./ThirdPartyLicences";
 import type { ThreadSummary } from "./ThreadSummary";
 import type { TotpEnrollment } from "./TotpEnrollment";
 import type { UiContext } from "./UiContext";
@@ -1152,7 +1154,15 @@ info: InstallationInfo, } | { "type": "About",
 /**
  * The facts.
  */
-facts: AboutFacts, } | { "type": "UpdateStatus", 
+facts: AboutFacts, } | { "type": "ThirdPartyLicences", 
+/**
+ * The build's list; `null` when the build carries none.
+ */
+licences: ThirdPartyLicences | null, } | { "type": "AttachmentsSaved", 
+/**
+ * One entry per saved attachment, in the order of the request.
+ */
+files: Array<SavedAttachment>, } | { "type": "UpdateStatus", 
 /**
  * Settings and state.
  */

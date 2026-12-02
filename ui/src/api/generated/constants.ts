@@ -83,6 +83,7 @@ import type { JunkSettings } from "./JunkSettings";
 import type { JunkSource } from "./JunkSource";
 import type { KeyLookupPolicy } from "./KeyLookupPolicy";
 import type { KeyLookupSource } from "./KeyLookupSource";
+import type { KnownFolder } from "./KnownFolder";
 import type { ListFilter } from "./ListFilter";
 import type { MailActionIssue } from "./MailActionIssue";
 import type { MailActionKind } from "./MailActionKind";
@@ -96,6 +97,7 @@ import type { NotUndoableReason } from "./NotUndoableReason";
 import type { NotificationIssue } from "./NotificationIssue";
 import type { NotificationSettings } from "./NotificationSettings";
 import type { NotifyFolders } from "./NotifyFolders";
+import type { PackageEcosystem } from "./PackageEcosystem";
 import type { PageOrientation } from "./PageOrientation";
 import type { PageSize } from "./PageSize";
 import type { PaletteColor } from "./PaletteColor";
@@ -773,6 +775,9 @@ export const JUNK_KEYWORD = "$Junk" as const;
 /** IMAP keyword of messages marked as not junk. */
 export const NOT_JUNK_KEYWORD = "$NotJunk" as const;
 
+/** IMAP system and client keywords: never shown or offered as tags (compared ASCII case-insensitively). */
+export const SYSTEM_KEYWORDS = ["$Junk","$NotJunk","$Phishing","Junk","NonJunk","NotJunk","$Forwarded","$MDNSent","$SubmitPending","$Submitted","$Important","$AutoSent","$CanUnsubscribe","$Unsubscribed","$Muted","$Followed","$Notify","$Imported","$IsTrusted","$Memo","$HasMemo","$HasAttachment","$HasNoAttachment","$Snoozed","$MailFlagBit0","$MailFlagBit1","$MailFlagBit2"] as const satisfies readonly string[];
+
 /** The vacation reply until the user changes it (`VacationSettings::default()`). */
 export const DEFAULT_VACATION = {"enabled":false,"subject":"","body":"","start_date":null,"end_date":null,"days":7,"addresses":[],"from":null,"skip_lists":true} as const satisfies Readonly<VacationSettings>;
 
@@ -1078,6 +1083,18 @@ export const ABOUT_HOST_VALUES = ["desktop","server"] as const satisfies readonl
 
 /** The Fluent id of each `AboutHost`'s label. */
 export const ABOUT_HOST_MESSAGE_IDS = {"desktop":"about-host-desktop","server":"about-host-server"} as const satisfies Readonly<Record<AboutHost, string>>;
+
+/** Every `PackageEcosystem`, in the contract's order. */
+export const PACKAGE_ECOSYSTEM_VALUES = ["cargo","npm"] as const satisfies readonly PackageEcosystem[];
+
+/** The Fluent id of each `PackageEcosystem`'s label. */
+export const PACKAGE_ECOSYSTEM_MESSAGE_IDS = {"cargo":"about-ecosystem-cargo","npm":"about-ecosystem-npm"} as const satisfies Readonly<Record<PackageEcosystem, string>>;
+
+/** Every `KnownFolder`, in the contract's order. */
+export const KNOWN_FOLDER_VALUES = ["install","data","logs"] as const satisfies readonly KnownFolder[];
+
+/** The Fluent id of each `KnownFolder`'s label. */
+export const KNOWN_FOLDER_MESSAGE_IDS = {"data":"known-folder-data","install":"known-folder-install","logs":"known-folder-logs"} as const satisfies Readonly<Record<KnownFolder, string>>;
 
 /** Every `NotUndoableReason`, in the contract's order. */
 export const NOT_UNDOABLE_REASON_VALUES = ["delete-permanently","mail-sent","draft","invite-response","unsupported"] as const satisfies readonly NotUndoableReason[];

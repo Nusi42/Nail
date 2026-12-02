@@ -43,11 +43,12 @@ use crate::customize::{
     ConfigBackup, ConfigFile, ConfigIssue, ConfigMergePreview, LayoutPatch, MergeChoice, MergeTake,
 };
 use crate::desktop::{
-    DefaultAppsStatus, DesktopSettings, FirstRunState, InstallationInfo, UpdateSettings,
-    UpdateStatus,
+    DefaultAppsStatus, DesktopSettings, FirstRunState, InstallationInfo, KnownFolder,
+    UpdateSettings, UpdateStatus,
 };
 use crate::domain::{
-    Account, Address, ConversationMessage, Folder, MessageBody, MessageSummary, ThreadSummary,
+    Account, Address, ConversationMessage, Folder, MessageBody, MessageSummary, SavedAttachment,
+    ThreadSummary,
 };
 use crate::error::{ApiError, ErrorCode};
 use crate::exchange::rules::ExchangeRulesStatus;
@@ -114,7 +115,7 @@ use crate::triage::{
 };
 use crate::windows::{PopOut, PopOutChange, WindowState, WindowStates};
 // M4c (ADR 0094).
-use crate::about::AboutFacts;
+use crate::about::{AboutFacts, ThirdPartyLicences};
 use crate::backup::{BackupContents, BackupManifest, RestorePlan};
 use crate::desktop::PathPick;
 use crate::diagnostics::{DiagnosticsBundle, DiagnosticsManifest, DiagnosticsOptions};
@@ -2726,6 +2727,23 @@ pub enum Request {
     /// desktop facts when the desktop app serves the UI. Answered in web
     /// mode too, with [`Response::About`].
     GetAbout,
+    /// The third-party packages that ship in this build and their licences
+    /// (R11, ADR 0269), generated at build time. Answered in every mode with
+    /// [`Response::ThirdPartyLicences`] (`null` when the build carries no
+    /// list: About then links the release page).
+    GetThirdPartyLicences,
+    /// Show one of Nail's own folders in the system's file manager (R11,
+    /// ADR 0269; desktop only). The core resolves `folder` (the install
+    /// folder of [`InstallationInfo`], the data folder, the log folder) and
+    /// opens only that; no request names a path. Answered with
+    /// [`Response::Done`]; `unsupported` without the desktop shell,
+    /// `not_found` (`known-folder-missing`) when the folder is unknown or
+    /// does not exist, `unavailable` (`known-folder-open-failed`) when the
+    /// system cannot open it.
+    OpenKnownFolder {
+        /// Which folder.
+        folder: KnownFolder,
+    },
     /// The updater's settings and state. Answered with
     /// [`Response::UpdateStatus`].
     GetUpdateStatus,
@@ -3147,6 +3165,27 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         #[ts(as = "Option<bool>", optional)]
         overwrite: bool,
+    },
+    /// Save several attachments of a message into one folder (R11, ADR
+    /// 0269; desktop only: the UI asks for the folder with
+    /// [`Request::PickPath`] `open-folder` first). Each file is named after
+    /// the attachment; a name that already exists in the folder (or twice
+    /// among the attachments) gets a suffix (`name (2).ext`), so nothing is
+    /// ever overwritten. Answered with [`Response::AttachmentsSaved`];
+    /// `not_found` for an unknown message or index, `invalid_request`
+    /// (`attachment-path-not-absolute`) for a relative folder, `not_found`
+    /// (`attachment-folder-missing`) when the folder does not exist. Files
+    /// written before a failure stay.
+    SaveAttachments {
+        /// The message.
+        message_id: MessageId,
+        /// The attachments' indexes, in the order to save; left out = every
+        /// attachment of the message.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        indexes: Option<Vec<u32>>,
+        /// The folder to write into (absolute).
+        folder: String,
     },
     /// Open attachment `index` of a message with the system's handler for
     /// its type (desktop only, ADR 0211): the core writes it into a private
@@ -4463,6 +4502,16 @@ pub enum Response {
     About {
         /// The facts.
         facts: Box<AboutFacts>,
+    },
+    /// Answer to [`Request::GetThirdPartyLicences`] (R11).
+    ThirdPartyLicences {
+        /// The build's list; `null` when the build carries none.
+        licences: Option<Box<ThirdPartyLicences>>,
+    },
+    /// Answer to [`Request::SaveAttachments`] (R11).
+    AttachmentsSaved {
+        /// One entry per saved attachment, in the order of the request.
+        files: Vec<SavedAttachment>,
     },
     /// Answer to [`Request::GetUpdateStatus`], [`Request::SetUpdateSettings`],
     /// [`Request::CheckForUpdates`] and [`Request::DownloadUpdate`].

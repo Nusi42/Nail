@@ -3,6 +3,19 @@
 What changed in each version of Nail, newest first. Earlier milestones (the
 preview versions) are summarized in the project's `CHANGELOG.md`.
 
+## Nail 0.8.16 (`0.8.16`)
+
+Polish after 0.8.15: notices that stay where they belong, no more system
+keywords among your tags, a more accurate About window, and steadier
+behaviour throughout.
+
+### New in 0.8.16
+
+- **About Nail** — the "Send to → Mail recipient" row now says what
+  Settings → Default apps says (whether Nail is registered and chosen as
+  the mail program for other programs), and appears only where Windows
+  offers it — not in the browser, not on Linux or macOS.
+
 ## Nail 0.8.15 (`0.8.15`)
 
 Right-click menus like in other mail programs: run the junk filter when you

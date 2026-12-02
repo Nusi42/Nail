@@ -149,6 +149,7 @@ pub mod gmail;
 pub mod hosts;
 pub mod icons;
 pub mod ids;
+pub mod keywords;
 pub mod launch;
 pub mod links;
 pub mod localized;

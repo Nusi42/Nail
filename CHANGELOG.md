@@ -8,6 +8,31 @@ decisions behind each change are in [`docs/adr/`](docs/adr/).
 
 ## [Unreleased]
 
+### Added — polish, About fixes and stable tests, contract (ADR 0269)
+
+- IMAP system and client keywords (`$Junk`, `$NotJunk`, `Junk`, `NonJunk`,
+  `$Phishing`, `$Forwarded`, `$MDNSent`, `$SubmitPending`, `$Submitted` and
+  the other registered ones) are one list in the core
+  (`nail_api::keywords`, generated for the UI as `SYSTEM_KEYWORDS`); tag
+  reads filter them, so they are never shown or offered as tags.
+- `InstallationInfo.mapi` replaces `mapi_installed`: the Simple MAPI
+  registration as Settings → Default apps checks it (registered DLL,
+  default mail program), read live by the desktop shell; `null` where the
+  platform has no Simple MAPI.
+- `GetThirdPartyLicences` (`ThirdPartyLicences`: name, version, SPDX
+  licence, link, ecosystem of every shipped package; `null` in builds
+  without the list), `OpenKnownFolder { folder: install | data | logs }`
+  (desktop only) and `SaveAttachments { message_id, indexes?, folder }`
+  (`AttachmentsSaved`; a taken name gets a suffix like `name (2).pdf`, nothing is
+  overwritten). The core answers the last two `unsupported` until they
+  land.
+
+### Fixed — About's "Send to" row
+
+- About's "Send to → Mail recipient" row read the installer's flag instead
+  of the registration and showed in web mode; it now matches Settings →
+  Default apps and shows only where Simple MAPI exists.
+
 ## [0.8.15] — 2026-12-02
 
 ### Added — right-click menus, junk filter on demand, contract (ADR 0264)

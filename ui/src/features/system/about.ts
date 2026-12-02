@@ -9,6 +9,10 @@
  * their rows stay, marked desktop-only, so the window looks the same in
  * both and says what only the desktop app knows. A remote session gets no
  * folders (`data_dir: null`): that row is left out.
+ *
+ * The "Send to → Mail recipient" row (R11, ADR 0269) appears only with the
+ * `simple-mapi` platform feature and the shell's registration facts, and
+ * says what Settings → Default apps says (`defaultAppStatusMessageId`).
  */
 import {
   ABOUT_HOST_MESSAGE_IDS,
@@ -17,7 +21,7 @@ import {
   type AboutFacts,
   type InstallationInfo,
 } from "../../api/generated";
-import { installKindMessageId, installScopeMessageId } from "./model";
+import { defaultAppStatusMessageId, installKindMessageId, installScopeMessageId } from "./model";
 import { releasePage, releaseTag } from "../../../../scripts/lib/release-links.mjs";
 
 /** Translates a message id with arguments. */
@@ -77,11 +81,13 @@ function desktopRows(info: InstallationInfo | null, ctx: AboutRowContext): About
     info !== null && info.install_dir === null
       ? null
       : row("install-folder", "system-about-install-folder", info?.install_dir ?? null, true),
-    info === null || ctx.mapi
+    // R11 (ADR 0269): only where Simple MAPI exists and the shell knows
+    // the registration (the same check as Settings → Default apps).
+    ctx.mapi && info?.mapi
       ? row(
           "mapi",
           "system-about-mapi",
-          info && t(info.mapi_installed ? "system-about-mapi-yes" : "system-about-mapi-no"),
+          t(defaultAppStatusMessageId(info.mapi.registered, info.mapi.state)),
         )
       : null,
   ];

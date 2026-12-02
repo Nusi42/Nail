@@ -1506,6 +1506,13 @@ fn triage(c: Constants) -> Result<Constants, serde_json::Error> {
         "NOT_JUNK_KEYWORD",
         "IMAP keyword of messages marked as not junk.",
         &crate::triage::NOT_JUNK_KEYWORD,
+    )?
+    .typed(
+        "SYSTEM_KEYWORDS",
+        "IMAP system and client keywords: never shown or offered as tags (compared ASCII case-insensitively).",
+        &crate::keywords::SYSTEM_KEYWORDS,
+        "readonly string[]",
+        &[],
     )
 }
 
@@ -1585,11 +1592,13 @@ fn enums(c: Constants) -> Result<Constants, serde_json::Error> {
 
 fn labeled_enums(c: Constants) -> Result<Constants, serde_json::Error> {
     use crate::{
-        about, appearance, backup, diagnostics, editing, mail_actions, palette, portability, print,
-        recovery, smartcard, ui_state, undo, views, windows,
+        about, appearance, backup, desktop, diagnostics, editing, mail_actions, palette,
+        portability, print, recovery, smartcard, ui_state, undo, views, windows,
     };
     c.labeled::<about::BuildChannel>()?
         .labeled::<about::AboutHost>()?
+        .labeled::<about::PackageEcosystem>()?
+        .labeled::<desktop::KnownFolder>()?
         .labeled::<undo::NotUndoableReason>()?
         .labeled::<undo::PimUndoQuestion>()?
         .labeled::<undo::PimUndoIssue>()?

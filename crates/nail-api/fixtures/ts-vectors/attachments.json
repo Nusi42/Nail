@@ -1,0 +1,60 @@
+{
+  "cases": [
+    {
+      "args": [
+        "report.pdf",
+        1
+      ],
+      "fn": "numberedFileName",
+      "out": "report.pdf"
+    },
+    {
+      "args": [
+        "report.pdf",
+        2
+      ],
+      "fn": "numberedFileName",
+      "out": "report (2).pdf"
+    },
+    {
+      "args": [
+        "a.tar.gz",
+        3
+      ],
+      "fn": "numberedFileName",
+      "out": "a.tar (3).gz"
+    },
+    {
+      "args": [
+        "notes",
+        2
+      ],
+      "fn": "numberedFileName",
+      "out": "notes (2)"
+    },
+    {
+      "args": [
+        ".profile",
+        2
+      ],
+      "fn": "numberedFileName",
+      "out": ".profile (2)"
+    },
+    {
+      "args": [
+        "x.",
+        4
+      ],
+      "fn": "numberedFileName",
+      "out": "x (4)."
+    },
+    {
+      "args": [
+        "",
+        2
+      ],
+      "fn": "numberedFileName",
+      "out": " (2)"
+    }
+  ]
+}

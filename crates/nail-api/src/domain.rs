@@ -363,6 +363,31 @@ pub struct AttachmentInfo {
     pub shown_in_body: bool,
 }
 
+/// One file [`crate::Request::SaveAttachments`] wrote (R11, ADR 0269).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct SavedAttachment {
+    /// The attachment's index ([`AttachmentInfo::index`]).
+    pub index: u32,
+    /// The file written (absolute), after any clash suffix
+    /// ([`numbered_file_name`]).
+    pub path: String,
+}
+
+/// The `n`th name for a file called `name` when that name is taken in the
+/// target folder (R11, ADR 0269): `n` ≤ 1 keeps it, else ` (n)` goes before
+/// the extension (`report.pdf` → `report (2).pdf`; `notes` → `notes (2)`;
+/// a leading dot is not an extension: `.profile` → `.profile (2)`).
+#[must_use]
+pub fn numbered_file_name(name: &str, n: u32) -> String {
+    if n <= 1 {
+        return name.to_owned();
+    }
+    match name.rfind('.').filter(|&dot| dot > 0) {
+        Some(dot) => format!("{} ({n}){}", &name[..dot], &name[dot..]),
+        None => format!("{name} ({n})"),
+    }
+}
+
 /// A fully parsed message for the reader.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct MessageBody {
@@ -552,5 +577,14 @@ mod tests {
         let back: MessageSummary = serde_json::from_value(old).unwrap();
         assert_eq!(back.thread_id, None);
         assert!(back.tags.is_empty() && back.duplicates.is_empty());
+    }
+
+    #[test]
+    fn numbered_file_names_put_the_number_before_the_extension() {
+        assert_eq!(numbered_file_name("report.pdf", 1), "report.pdf");
+        assert_eq!(numbered_file_name("report.pdf", 2), "report (2).pdf");
+        assert_eq!(numbered_file_name("a.tar.gz", 3), "a.tar (3).gz");
+        assert_eq!(numbered_file_name("notes", 2), "notes (2)");
+        assert_eq!(numbered_file_name(".profile", 2), ".profile (2)");
     }
 }

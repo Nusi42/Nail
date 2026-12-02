@@ -180,7 +180,7 @@ pub fn dev_installation() -> crate::desktop::InstallationInfo {
         architecture: crate::desktop::WindowsArch::X64,
         install_dir: None,
         updates_disabled: None,
-        mapi_installed: false,
+        mapi: None,
         webview_version: None,
     }
 }

@@ -196,6 +196,40 @@ describe("system mock", () => {
   });
 });
 
+describe("R11 About requests (ADR 0269)", () => {
+  it("reports the default apps' Simple MAPI status, licences and opens known folders", async () => {
+    const t = new MockTransport();
+    t.data.features.system.defaultApps.mapi = { registered: true, state: "default" };
+    expect(await t.send({ type: "GetInstallation" })).toMatchObject({
+      info: { mapi: { registered: true, state: "default" } },
+    });
+    expect(await t.send({ type: "GetAbout" })).toMatchObject({
+      facts: { installation: { mapi: { registered: true, state: "default" } } },
+    });
+    expect(await t.send({ type: "GetThirdPartyLicences" })).toMatchObject({
+      type: "ThirdPartyLicences",
+      licences: { packages: [{ name: "serde", ecosystem: "cargo" }, {}, { ecosystem: "npm" }] },
+    });
+    expect(await t.send({ type: "OpenKnownFolder", folder: "data" })).toEqual({ type: "Done" });
+    expect(t.data.features.system.calls).toEqual(["open-folder:data"]);
+    t.data.features.system.installation.install_dir = null;
+    expect(await t.send({ type: "OpenKnownFolder", folder: "install" })).toMatchObject({
+      code: "not_found",
+      localized: { id: "known-folder-missing" },
+    });
+    // Web mode: the licences still, no folders.
+    t.data.features.system.desktop = false;
+    t.data.features.system.thirdPartyLicences = null;
+    expect(await t.send({ type: "GetThirdPartyLicences" })).toEqual({
+      type: "ThirdPartyLicences",
+      licences: null,
+    });
+    expect(await t.send({ type: "OpenKnownFolder", folder: "logs" })).toMatchObject({
+      code: "unsupported",
+    });
+  });
+});
+
 describe("simulated updater", () => {
   afterEach(() => vi.useRealTimers());
 

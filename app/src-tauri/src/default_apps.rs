@@ -107,8 +107,9 @@ pub fn status(registry: &dyn Registry) -> DefaultAppsStatus {
     }
 }
 
-/// Nail as the Simple MAPI client.
-fn mapi_status(registry: &dyn Registry) -> MapiClientStatus {
+/// Nail as the Simple MAPI client (Settings → Default apps and the
+/// installation facts of About, R11).
+pub(crate) fn mapi_status(registry: &dyn Registry) -> MapiClientStatus {
     let registered = [mapi_keys::DLL_PATH_EX_VALUE, mapi_keys::DLL_PATH_VALUE]
         .into_iter()
         .any(|name| {

@@ -10,8 +10,9 @@
 //!   development), scope, architecture, whether the in-app updater is
 //!   disabled and why ([`UpdateDisabledReason`]: MSI-managed, group
 //!   policy, portable, development build, no update key in the build),
-//!   whether the Simple MAPI provider is installed. The shell reads them from the registry values the
-//!   installers write ([`registry`]).
+//!   Nail's Simple MAPI registration ([`MapiClientStatus`], the same check
+//!   as Settings → Default apps). The shell reads them from the registry
+//!   values the installers write ([`registry`]).
 //! * **Updates** ([`UpdateSettings`]: automatic checks and downloads of
 //!   the newest release (ADR 0210: one update address, no channels); [`UpdateStatus`] with the [`UpdateState`]
 //!   machine: checking, up to date, available with version and release
@@ -181,9 +182,12 @@ pub struct InstallationInfo {
     pub install_dir: Option<String>,
     /// Why the in-app updater is off; `null` = it runs.
     pub updates_disabled: Option<UpdateDisabledReason>,
-    /// Whether the Simple MAPI provider was installed (optional
-    /// component; per-machine registration).
-    pub mapi_installed: bool,
+    /// Nail as the Simple MAPI client ("Send to → Mail recipient"), read
+    /// with the same check as [`DefaultAppsStatus::mapi`] (R11, ADR 0269:
+    /// the registered DLL and the default mail client, not the installer's
+    /// flag); `null` where the platform has no Simple MAPI or the facts are
+    /// unknown (the UI then shows no row).
+    pub mapi: Option<MapiClientStatus>,
     /// The WebView2 runtime's version, when known.
     pub webview_version: Option<String>,
 }
@@ -846,6 +850,30 @@ pub trait DesktopHost: Send + Sync + fmt::Debug {
         let _ = path;
         Err(desktop_unsupported())
     }
+
+    // --- Known folders (R11, ADR 0269); the default answers `unsupported` ---
+
+    /// Shows `path`, an existing folder the core resolved from a
+    /// [`KnownFolder`] (never a path a client named), in the system's file
+    /// manager (Explorer on Windows). May wait for the system: the core
+    /// calls it on a blocking thread.
+    fn open_folder(&self, path: &std::path::Path) -> Result<(), ApiError> {
+        let _ = path;
+        Err(desktop_unsupported())
+    }
+}
+
+labeled_enum! {
+    /// A folder [`crate::Request::OpenKnownFolder`] may open (R11, ADR
+    /// 0269). The core resolves it; no request names a path to open.
+    pub enum KnownFolder : "known-folder" {
+        /// The installation folder ([`InstallationInfo::install_dir`]).
+        Install = "install",
+        /// The data folder (`AboutFacts::data_dir`).
+        Data = "data",
+        /// The folder of Nail's log files.
+        Logs = "logs",
+    }
 }
 
 fn desktop_unsupported() -> ApiError {
@@ -913,7 +941,7 @@ mod tests {
             architecture: WindowsArch::X64,
             install_dir: Some(r"C:\Users\a\AppData\Local\Programs\Nail".into()),
             updates_disabled: None,
-            mapi_installed: false,
+            mapi: None,
             webview_version: None,
         }
     }
@@ -936,7 +964,7 @@ mod tests {
                 "architecture": "x64",
                 "install_dir": r"C:\Users\a\AppData\Local\Programs\Nail",
                 "updates_disabled": null,
-                "mapi_installed": false, "webview_version": null
+                "mapi": null, "webview_version": null
             })
         );
         let state = UpdateState::Downloading {
@@ -1107,6 +1135,15 @@ mod tests {
         assert_eq!(
             serde_json::to_value(&serve).unwrap(),
             json!({"url": "http://127.0.0.1:4780/", "pid": 7})
+        );
+    }
+
+    #[test]
+    fn known_folders_match_the_wire() {
+        assert_wire_labels!(KnownFolder);
+        assert_eq!(
+            serde_json::to_value(KnownFolder::Install).unwrap(),
+            json!("install")
         );
     }
 }

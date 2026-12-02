@@ -32,7 +32,9 @@ commit and its date), the channel (a release, a pre-release or a
 development build), how Nail was installed (with `Nail-setup.exe`, by your
 organization, as a portable copy or as a development build), for whom
 (just you or all users of the PC), the architecture, the operating system,
-the WebView2 version, the install and data folders, and the licence.
+the WebView2 version, the install and data folders, whether Nail is the
+mail program for "Send to → Mail recipient" (the same as in Settings →
+Default apps; only on Windows, in the desktop app), and the licence.
 Below that is the update status, then links to what's new in this version,
 the source code, the licence and the third-party licences (the software
 bill of materials published with each release; a development build has no

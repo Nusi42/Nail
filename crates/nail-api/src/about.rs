@@ -5,6 +5,14 @@
 //! desktop app; in web mode [`AboutFacts::installation`] is `null` and the
 //! UI marks those rows as desktop-only.
 //!
+//! The third-party licences ([`ThirdPartyPackage`], R11, ADR 0269) are
+//! answered by [`crate::Request::GetThirdPartyLicences`]: the packages that
+//! ship in the build (Rust crates and the UI's npm packages), generated at
+//! build time from the same dependency data as the release's SBOM
+//! (`cargo metadata`, `package-lock.json`; no network). A build without that
+//! data (development builds) answers `null`, and About links the release's
+//! page instead.
+//!
 //! The build facts ([`BuildInfo`]) come from the binary's build script
 //! (`nail-build-info`: the git commit and its date, read locally without
 //! network; `NAIL_BUILD_COMMIT` / `NAIL_BUILD_DATE` override them, e.g.
@@ -141,6 +149,52 @@ pub struct AboutFacts {
     pub source_url: String,
 }
 
+labeled_enum! {
+    /// Where a third-party package comes from (`about-ecosystem-*`).
+    pub enum PackageEcosystem : "about-ecosystem" {
+        /// A Rust crate (crates.io or a git source) of the core and shell.
+        Cargo = "cargo",
+        /// An npm package of the UI.
+        Npm = "npm",
+    }
+}
+
+/// A third-party package that ships in the build, with its licence.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct ThirdPartyPackage {
+    /// The package's name as its registry knows it (not translated).
+    pub name: String,
+    /// Its version.
+    pub version: String,
+    /// Its licence as an SPDX expression (e.g. `MIT OR Apache-2.0`);
+    /// `null` when the package declares none (only a licence file).
+    pub licence: Option<String>,
+    /// Where to read more: the package's repository or homepage (an
+    /// `https://` address); `null` when it names none.
+    pub url: Option<String>,
+    /// Where it comes from.
+    pub ecosystem: PackageEcosystem,
+}
+
+/// The third-party licences of the build, as generated at build time: every
+/// [`ThirdPartyPackage`], sorted by ecosystem, then name, then version
+/// (workspace members and Nail's own packages are not listed). The JSON
+/// file the build embeds holds exactly this value.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct ThirdPartyLicences {
+    /// The packages.
+    pub packages: Vec<ThirdPartyPackage>,
+}
+
+impl ThirdPartyLicences {
+    /// Sorts the packages into their documented order.
+    pub fn sort(&mut self) {
+        self.packages.sort_by(|a, b| {
+            (a.ecosystem, &a.name, &a.version).cmp(&(b.ecosystem, &b.name, &b.version))
+        });
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -148,7 +202,7 @@ mod tests {
 
     #[test]
     fn labels_match_the_wire() {
-        assert_wire_labels!(BuildChannel, AboutHost);
+        assert_wire_labels!(BuildChannel, AboutHost, PackageEcosystem);
     }
 
     #[test]
@@ -187,5 +241,41 @@ mod tests {
     fn the_licence_and_source_come_from_the_workspace() {
         assert_eq!(NAIL_LICENCE, "AGPL-3.0-or-later");
         assert!(NAIL_SOURCE_URL.starts_with("https://"));
+    }
+
+    #[test]
+    fn third_party_licences_sort_and_keep_their_wire_shape() {
+        let package = |name: &str, version: &str, ecosystem| ThirdPartyPackage {
+            name: name.into(),
+            version: version.into(),
+            licence: Some("MIT".into()),
+            url: None,
+            ecosystem,
+        };
+        let mut licences = ThirdPartyLicences {
+            packages: vec![
+                package("react", "19.0.0", PackageEcosystem::Npm),
+                package("serde", "1.0.2", PackageEcosystem::Cargo),
+                package("anyhow", "1.0.0", PackageEcosystem::Cargo),
+                package("serde", "1.0.1", PackageEcosystem::Cargo),
+            ],
+        };
+        licences.sort();
+        let order: Vec<_> = licences
+            .packages
+            .iter()
+            .map(|p| format!("{}@{}", p.name, p.version))
+            .collect();
+        assert_eq!(
+            order,
+            ["anyhow@1.0.0", "serde@1.0.1", "serde@1.0.2", "react@19.0.0"]
+        );
+        assert_eq!(
+            serde_json::to_value(&licences.packages[3]).unwrap(),
+            json!({
+                "name": "react", "version": "19.0.0", "licence": "MIT",
+                "url": null, "ecosystem": "npm",
+            })
+        );
     }
 }

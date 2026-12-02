@@ -5,8 +5,12 @@
  * when the mock plays the desktop app, else `unsupported` like
  * `nail serve`). The mock has no message bytes, so the content is a short
  * made-up text naming the attachment.
+ *
+ * `SaveAttachments` (R11, ADR 0269) saves several into one folder: a name
+ * taken in the folder (by an earlier save of the mock or this call) gets a
+ * suffix like the core's (`numberedFileName`).
  */
-import type { Request, Response } from "./generated";
+import type { AttachmentInfo, Request, Response, SavedAttachment } from "./generated";
 import type { MockCore } from "./mockMail";
 
 /** What the mock recorded (tests read it). */
@@ -26,6 +30,7 @@ export function createAttachmentsMockState(): AttachmentsMockState {
 export const ATTACHMENT_REQUESTS = [
   "GetMessageAttachment",
   "SaveAttachment",
+  "SaveAttachments",
   "OpenAttachment",
 ] as const satisfies readonly Request["type"][];
 
@@ -40,10 +45,62 @@ export function mockAttachmentContent(name: string): string {
   return btoa(`Mock content of ${name}`);
 }
 
+/**
+ * The `n`th name for a file called `name` whose name is taken
+ * (`nail_api::domain::numbered_file_name`, pinned by the ts-vectors file
+ * `attachments.json`).
+ */
+export function numberedFileName(name: string, n: number): string {
+  if (n <= 1) return name;
+  const dot = name.lastIndexOf(".");
+  return dot > 0
+    ? `${name.slice(0, dot)} (${String(n)})${name.slice(dot)}`
+    : `${name} (${String(n)})`;
+}
+
+/** `folder` joined with `name` with the folder's own separator. */
+function joinPath(folder: string, name: string): string {
+  const separator = folder.includes("\\") ? "\\" : "/";
+  return folder.endsWith(separator) ? `${folder}${name}` : `${folder}${separator}${name}`;
+}
+
+/** `SaveAttachments`: every chosen attachment into one folder, never overwriting. */
+function saveAll(
+  core: MockCore,
+  messageId: string,
+  attachments: readonly AttachmentInfo[],
+  indexes: readonly number[] | undefined,
+  folder: string,
+): Response {
+  const chosen: AttachmentInfo[] = [];
+  for (const index of indexes ?? attachments.map((a) => a.index)) {
+    const attachment = attachments.find((a) => a.index === index);
+    if (!attachment) {
+      return { type: "Error", code: "not_found", message: `attachment ${String(index)}` };
+    }
+    chosen.push(attachment);
+  }
+  const state = core.data.features.attachments;
+  const taken = new Set(state.saved.map((entry) => entry.split(" → ")[1]));
+  const files: SavedAttachment[] = chosen.map((attachment) => {
+    const name = attachment.filename ?? `attachment-${String(attachment.index)}`;
+    let n = 1;
+    while (taken.has(joinPath(folder, numberedFileName(name, n)))) n++;
+    const path = joinPath(folder, numberedFileName(name, n));
+    taken.add(path);
+    state.saved.push(`${messageId}#${String(attachment.index)} → ${path}`);
+    return { index: attachment.index, path };
+  });
+  return { type: "AttachmentsSaved", files };
+}
+
 export function answerAttachment(core: MockCore, request: AttachmentRequest): Response {
   const body = core.data.bodies.get(request.message_id);
   if (!body) {
     return { type: "Error", code: "not_found", message: `message ${request.message_id}` };
+  }
+  if (request.type === "SaveAttachments") {
+    return saveAll(core, request.message_id, body.attachments, request.indexes, request.folder);
   }
   const attachment = body.attachments.find((a) => a.index === request.index);
   if (!attachment) {

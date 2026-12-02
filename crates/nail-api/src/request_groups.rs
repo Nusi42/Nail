@@ -84,6 +84,7 @@ macro_rules! desktop_requests {
             | $crate::Request::SetDesktopSettings { .. }
             | $crate::Request::GetDefaultApps
             | $crate::Request::OpenDefaultAppsSettings
+            | $crate::Request::OpenKnownFolder { .. }
             | $crate::Request::GetFirstRun
             | $crate::Request::CompleteFirstRun
     };

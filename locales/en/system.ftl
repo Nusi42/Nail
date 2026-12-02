@@ -65,8 +65,6 @@ system-about-scope = Installed for
 system-about-architecture = Architecture
 system-about-webview = WebView2 runtime
 system-about-mapi = “Send to → Mail recipient”
-system-about-mapi-yes = Installed
-system-about-mapi-no = Not installed
 
 ## Tray and startup (widget desktop-settings)
 
@@ -141,8 +139,8 @@ system-about-build-value = { $commit } · { $date }
 system-about-channel = Channel
 system-about-host = Running in
 system-about-os = Operating system
-system-about-install-folder = Install folder
-system-about-data-folder = Data folder
+system-about-install-folder = { known-folder-install }
+system-about-data-folder = { known-folder-data }
 system-about-licence = Licence
 # A fact only the desktop app knows (shown in the browser).
 system-about-desktop-only = Desktop app only
@@ -153,4 +151,13 @@ system-about-source = Source code
 # $licence = the SPDX name, e.g. AGPL-3.0-or-later
 system-about-licence-link = Licence ({ $licence })
 system-about-third-party = Third-party licences
+# R11 (ADR 0269): About's Open buttons and the licence list.
+# $folder = the folder's name (known-folder-*)
+system-about-open-folder = Open { $folder }
+system-about-licences-intro = Nail is built with these open-source packages.
+system-about-licences-missing = This build does not list its packages. The release page has the full list.
+system-about-licences-none = No licence named
+system-about-licences-package = Package
+system-about-licences-version = { system-about-version }
+system-about-licences-licence = { system-about-licence }
 system-about-copy = { connlog-details-copy }

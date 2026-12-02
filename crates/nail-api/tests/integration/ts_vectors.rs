@@ -1087,6 +1087,68 @@ fn system_vectors() {
 }
 
 #[test]
+fn keywords_vectors() {
+    use nail_api::keywords::{is_system_keyword, user_tags};
+    let mut v = Vectors::default();
+    for keyword in [
+        "$Junk",
+        "$junk",
+        "$NOTJUNK",
+        "Junk",
+        "nonjunk",
+        "$Phishing",
+        "$Forwarded",
+        "$MDNSent",
+        "$SubmitPending",
+        "$Submitted",
+        "work",
+        "$label1",
+        "$Junk ",
+        "",
+    ] {
+        v.case(
+            "isSystemKeyword",
+            json!([keyword]),
+            is_system_keyword(keyword),
+        );
+    }
+    for keywords in [
+        vec!["work", "$Junk", "Later", "$forwarded", "NonJunk"],
+        vec!["$NotJunk"],
+        vec![],
+    ] {
+        v.case(
+            "userTags",
+            json!([keywords]),
+            user_tags(keywords.clone()).collect::<Vec<_>>(),
+        );
+    }
+    v.check("keywords");
+}
+
+#[test]
+fn attachments_vectors() {
+    use nail_api::domain::numbered_file_name;
+    let mut v = Vectors::default();
+    for (name, n) in [
+        ("report.pdf", 1),
+        ("report.pdf", 2),
+        ("a.tar.gz", 3),
+        ("notes", 2),
+        (".profile", 2),
+        ("x.", 4),
+        ("", 2),
+    ] {
+        v.case(
+            "numberedFileName",
+            json!([name, n]),
+            numbered_file_name(name, n),
+        );
+    }
+    v.check("attachments");
+}
+
+#[test]
 fn triage_vectors() {
     use nail_api::triage::{JunkSettings, NotificationSettings, parse_hhmm};
     let mut v = Vectors::default();

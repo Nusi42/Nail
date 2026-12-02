@@ -2149,6 +2149,12 @@ About opens the install and data folders and lists the third-party licences; Und
 center; Save all saves every attachment into one chosen folder; the flaky rows are fixed or noted; the README media
 show the current UI; every suite green.
 
+*Status (contract):* done (ADR 0269). `nail_api::keywords` (one list, filtered where tags are read; generated
+`SYSTEM_KEYWORDS`, vectors `keywords.json`); `InstallationInfo.mapi` is the Default apps check, read live by the
+desktop host, and About's row follows it (only with `simple-mapi`); `OpenKnownFolder`, `SaveAttachments` (the core
+answers `unsupported` until P1) and `GetThirdPartyLicences` (answers `null` until the build embeds the list);
+mocks, texts and the 0.8.16 release slots.
+
 ## 11. Later milestones (outline; each gets a detailed section before it starts)
 
 - **M2:** detailed in section 7.
