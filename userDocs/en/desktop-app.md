@@ -35,15 +35,17 @@ organization, as a portable copy or as a development build), for whom
 the WebView2 version, the install and data folders, whether Nail is the
 mail program for "Send to → Mail recipient" (the same as in Settings →
 Default apps; only on Windows, in the desktop app), and the licence.
-In the desktop app, the install, data and log folders have an **Open**
-button that shows the folder in Explorer (only these folders, nothing else).
+In the desktop app, the install and data folders have an **Open** button
+that shows the folder in Explorer (only Nail's own folders, nothing else);
+if a folder cannot be opened, About says so below the facts.
 Below that is the update status, then links to what's new in this version,
-the source code and the licence, and the third-party licences: a release
-lists every open-source package it is built with (Rust crates and the UI's
-npm packages, with their licences); a development build has no such list
-and links the software bill of materials published with each release
-instead (or nothing, when it has no release). **Copy details** puts all
-of it on the clipboard as plain text, for a bug report.
+the source code and the licence, and **Third-party licences**: in a release
+it opens a searchable list of every open-source package Nail is built with
+(Rust crates and the UI's npm packages, with their versions and licences);
+a build without that list (such as a development build) links the
+version's release page instead, where the software bill of materials is
+published. **Copy details** puts all of it on the clipboard as plain text,
+for a bug report.
 
 Open it with **F1**, from the account button at the bottom of the rail
 (*About Nail*), from the rail's right-click menu, from the command palette,

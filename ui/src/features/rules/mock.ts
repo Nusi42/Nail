@@ -26,6 +26,7 @@ import {
   updateFlags,
   type MockCore,
 } from "../../api/mockMail";
+import { isSystemKeyword } from "../../api/keywords";
 import { MOCK_NOW } from "../../api/mockData";
 import { listTargetMessageIds } from "../../api/mockMailActions";
 import { answerMessageFacts } from "./fromMessage/mock";
@@ -241,12 +242,13 @@ function apply(
   };
   const d = core.data;
   switch (action.type) {
+    // Like the core (ADR 0269): a system keyword is no tag, so it is skipped.
     case "tag":
-      return m.tags.includes(action.tag)
+      return m.tags.includes(action.tag) || isSystemKeyword(action.tag)
         ? { ops: [], undo: null, irreversible: false }
         : flagWrite({ add_tags: [action.tag] }, { remove_tags: [action.tag] });
     case "untag":
-      return !m.tags.includes(action.tag)
+      return !m.tags.includes(action.tag) || isSystemKeyword(action.tag)
         ? { ops: [], undo: null, irreversible: false }
         : flagWrite({ remove_tags: [action.tag] }, { add_tags: [action.tag] });
     case "flag":

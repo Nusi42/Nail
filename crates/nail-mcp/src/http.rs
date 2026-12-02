@@ -179,6 +179,7 @@ async fn authenticate(State(auth): State<AuthState>, mut request: Request, next:
                 outcome: McpOutcome::Denied,
                 detail: Some(crate::messages::refused_summary(dropped)),
                 undo: None,
+                confirmation_id: None,
             });
         }
         if write {
@@ -191,6 +192,7 @@ async fn authenticate(State(auth): State<AuthState>, mut request: Request, next:
                 outcome: McpOutcome::Denied,
                 detail: Some(detail.to_owned()),
                 undo: None,
+                confirmation_id: None,
             });
         }
         for record in records {

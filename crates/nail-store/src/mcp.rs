@@ -10,7 +10,7 @@ use nail_api::agents::ActionActor;
 use nail_api::mcp::{
     McpAuditEntry, McpCallKind, McpClient, McpGrant, McpOutcome, McpRateLimits, McpScope,
 };
-use nail_api::{AccountId, FolderId, McpClientId, PluginId};
+use nail_api::{AccountId, ConfirmationId, FolderId, McpClientId, PluginId};
 use rusqlite::{OptionalExtension, Row, Transaction, params};
 use sha2::{Digest, Sha256};
 
@@ -22,6 +22,11 @@ use crate::undo::{AuditUndo, audit_state};
 /// undo ([`AuditUndo`] as JSON; `NULL` for reads, refusals and entries
 /// from before R9).
 pub(crate) const V27: &str = "ALTER TABLE mcp_audit ADD COLUMN undo TEXT;";
+
+/// Schema v29 (R11): the confirmation whose approval ran an entry's write, so
+/// the confirmation center finds the write's undo exactly (`NULL` for writes
+/// that needed no confirmation and for entries from before R11).
+pub(crate) const V29: &str = "ALTER TABLE mcp_audit ADD COLUMN confirmation_id TEXT;";
 
 /// The stored form of a bearer token: lowercase hex SHA-256.
 pub fn hash_mcp_token(token: &str) -> String {
@@ -179,6 +184,9 @@ pub struct McpAuditRecord {
     /// A write's undo (R9): the batch or change it recorded, or why it has
     /// none; `None` for reads and refused calls.
     pub undo: Option<AuditUndo>,
+    /// The confirmation whose approval ran this write (R11); `None` for
+    /// writes that needed none.
+    pub confirmation_id: Option<ConfirmationId>,
 }
 
 /// Which audit entries [`Store::mcp_audit_page`] lists.
@@ -406,8 +414,8 @@ impl Store {
         self.with_conn(|conn| {
             conn.execute(
                 "INSERT INTO mcp_audit (client_id, client_name, at, kind, name, outcome, detail,
-                                        undo)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                                        undo, confirmation_id)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
                 params![
                     client,
                     record.client_name,
@@ -416,7 +424,8 @@ impl Store {
                     record.name,
                     outcome,
                     record.detail,
-                    undo
+                    undo,
+                    record.confirmation_id.as_ref().map(ConfirmationId::as_str)
                 ],
             )?;
             Ok(u64::try_from(conn.last_insert_rowid()).unwrap_or_default())
@@ -453,7 +462,7 @@ impl Store {
         self.with_conn(|conn| {
             let mut stmt = conn.prepare_cached(&format!(
                 "SELECT id, client_id, client_name, strftime({RFC3339}, at, 'unixepoch'),
-                        kind, name, outcome, detail, undo
+                        kind, name, outcome, detail, undo, confirmation_id
                  FROM mcp_audit
                  WHERE (?1 IS NULL OR client_id = ?1) AND (?2 IS NULL OR id < ?2)
                    AND (?4 IS NULL OR substr(name, 1, length(?4)) = ?4)
@@ -472,6 +481,7 @@ impl Store {
                         detail: r.get(7)?,
                         localized: None,
                         undo: None,
+                        confirmation_id: r.get::<_, Option<String>>(9)?.map(ConfirmationId::new),
                     },
                     r.get::<_, Option<String>>(8)?,
                 ))
@@ -621,6 +631,7 @@ mod tests {
                     },
                     detail: (i == 4).then(|| "missing scope read".into()),
                     undo: None,
+                    confirmation_id: (i == 3).then(|| ConfirmationId::new("7")),
                 })
                 .unwrap();
         }
@@ -632,6 +643,9 @@ mod tests {
         assert_eq!(page[0].outcome, McpOutcome::Denied);
         assert_eq!(page[0].client_id.as_ref(), Some(&client.id));
         assert_eq!(page[1].client_id, None);
+        // R11: the confirmation behind a write is kept.
+        assert_eq!(page[0].confirmation_id, None);
+        assert_eq!(page[1].confirmation_id, Some(ConfirmationId::new("7")));
         let next = store.list_mcp_audit(None, Some(page[1].id), 10).unwrap();
         assert_eq!(next.len(), 3);
         let own = store.list_mcp_audit(Some(&client.id), None, 10).unwrap();
@@ -658,6 +672,7 @@ mod tests {
             outcome: McpOutcome::Allowed,
             detail: None,
             undo,
+            confirmation_id: None,
         };
         store
             .with_conn(|conn| {

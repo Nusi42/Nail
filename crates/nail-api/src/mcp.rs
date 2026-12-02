@@ -283,6 +283,12 @@ pub struct McpAuditEntry {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub undo: Option<crate::undo::ChangeUndo>,
+    /// The confirmation whose approval ran this write (R11): the
+    /// confirmation center shows the write's undo by this link; absent for
+    /// writes that needed no confirmation and entries from before R11.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub confirmation_id: Option<crate::ConfirmationId>,
 }
 
 /// MCP server settings (M2c), kept in the store.

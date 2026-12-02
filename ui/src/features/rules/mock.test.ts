@@ -276,6 +276,22 @@ describe("rules mock", () => {
     );
   });
 
+  it("skips tag actions on system keywords, like the core", async () => {
+    const { client, data } = setup();
+    data.behaviour.workMs = 0;
+    const junkTag: Rule = {
+      ...rustRule(),
+      name: "Junk keyword",
+      conditions: { type: "all", conditions: [] },
+      actions: [{ type: "tag", tag: "$Junk" }],
+    };
+    const rule = await saveRule(client, junkTag);
+    const target = must(data.messages.find((m) => !m.tags.includes("$Junk")));
+    const [run] = await runRules(client, [rule.id], { messageIds: [target.id], folderId: null });
+    expect(must(run).matched).toBe(1);
+    expect(must(data.messages.find((m) => m.id === target.id)).tags).not.toContain("$Junk");
+  });
+
   it("converts rules to and from text", async () => {
     const { client } = setup();
     const text = (await client.request({ type: "RuleToText", rule: rustRule() }, "RuleText")).text;

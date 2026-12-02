@@ -1,6 +1,7 @@
 /**
  * R11: the confirmation center shows the activity log's Undo for approved
- * writes (the same `ChangeUndoControl`), found by `approvedWriteEntry`.
+ * writes (the same `ChangeUndoControl`), found by `approvedWriteEntry`
+ * through the entry's `confirmation_id`.
  */
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -61,33 +62,33 @@ function entry(
 }
 
 describe("approvedWriteEntry", () => {
-  it("is the first entry of the call with an undo logged after the approval", () => {
+  it("is the entry the approved confirmation ran, when it has an undo", () => {
     const entries = [
-      entry(5, "2026-12-02T10:09:00Z"),
-      entry(4, "2026-12-02T10:00:31Z"),
-      entry(3, "2026-12-02T10:00:30Z", { undo: undefined }),
-      entry(2, "2026-12-02T10:00:30Z", { name: "search_messages" }),
-      entry(1, "2026-12-02T10:00:29Z"),
+      entry(5, "2026-12-02T10:00:31Z"),
+      entry(4, "2026-12-02T10:00:31Z", { confirmation_id: "1" }),
+      entry(3, "2026-12-02T10:00:30Z", { confirmation_id: "2" }),
     ];
-    // The log counts whole seconds: 10:00:30 is not before 10:00:30.700.
+    // Found by the link, not by name or time.
     expect(approvedWriteEntry(confirmation(), entries)?.id).toBe(4);
-    expect(approvedWriteEntry(confirmation(), [entry(7, "2026-12-02T10:00:30Z")])?.id).toBe(7);
-    // Too late, other states, nothing logged.
-    expect(approvedWriteEntry(confirmation(), [entry(8, "2026-12-02T10:20:00Z")])).toBeNull();
+    expect(approvedWriteEntry(confirmation({ id: "2" }), entries)?.id).toBe(3);
+    // No undo, other states, nothing logged, an unlinked entry.
+    const noUndo = entry(6, "2026-12-02T10:00:31Z", { confirmation_id: "1", undo: undefined });
+    expect(approvedWriteEntry(confirmation(), [noUndo])).toBeNull();
     expect(approvedWriteEntry(confirmation({ state: "denied" }), entries)).toBeNull();
     expect(approvedWriteEntry(confirmation(), [])).toBeNull();
+    expect(approvedWriteEntry(confirmation(), [entry(7, "2026-12-02T10:00:31Z")])).toBeNull();
   });
 
-  it("names a plug-in's write by its audit name", () => {
+  it("finds a plug-in's write by the same link", () => {
     const plugin = confirmation({
       requested_by: { actor: PLUGIN, name: "Sorter" },
       operation: "nail.mail.archive",
     });
     const logged = entry(9, "2026-12-02T10:00:31Z", {
       name: `plugin:${PLUGIN.plugin_id} nail.mail.archive`,
+      confirmation_id: "1",
     });
     expect(approvedWriteEntry(plugin, [logged])?.id).toBe(9);
-    expect(approvedWriteEntry(plugin, [entry(10, "2026-12-02T10:00:31Z")])).toBeNull();
   });
 });
 
@@ -110,8 +111,10 @@ describe("Undo in the confirmation center", () => {
       },
       "ConfirmationDecided",
     );
-    // The approved write runs and is logged with its undo.
-    agentArchives(env, 2);
+    // The approved write runs and is logged with its undo and confirmation.
+    agentArchives(env, 2, DEMO_AGENT, asked.id);
+    // Another write of the same tool at the same time is not the approved one.
+    agentArchives(env, 1);
     // A denied one has none.
     const denied = requestConfirmation(env.transport, {
       requested_by: { actor: CLIENT, name: "Claude Desktop" },

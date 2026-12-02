@@ -449,10 +449,21 @@ async fn sending_waits_for_the_users_approval_in_nail() {
         env.data.written().is_empty(),
         "nothing runs before the decision"
     );
-    assert!(env.data.events().iter().any(|e| matches!(
-        e,
-        Event::ConfirmationRequested { confirmation: c } if c.id == confirmation.id
-    )));
+    // The broker stores the confirmation first and emits the event right
+    // after, so the event may trail the row `pending` saw.
+    let requested = |events: &[Event]| {
+        events.iter().any(|e| {
+            matches!(
+                e,
+                Event::ConfirmationRequested { confirmation: c } if c.id == confirmation.id
+            )
+        })
+    };
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while !requested(&env.data.events()) && std::time::Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(requested(&env.data.events()), "the request event");
     decide(&env.store, &confirmation, true);
     let result = finished(waiting).await;
     let v = value(&result);
@@ -476,6 +487,8 @@ async fn sending_waits_for_the_users_approval_in_nail() {
             .unwrap()
             .contains(confirmation.id.as_str())
     );
+    // R11: the entry links the confirmation for its undo in Nail.
+    assert_eq!(last.confirmation_id.as_ref(), Some(&confirmation.id));
     // The retry with the key returns the result without asking again.
     let again = call(
         &client,

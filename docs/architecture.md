@@ -1957,3 +1957,25 @@ The contract, integration and review notes of each wave, in short; the ADRs name
   `ThirdPartyLicences` (`about::ThirdPartyLicences` / `ThirdPartyPackage` / `PackageEcosystem`, from
   `ServiceOptions::third_party_licences`). Mocks: `features/system/mock.ts` (`installationOf`,
   `MOCK_THIRD_PARTY_PACKAGES`), `api/mockAttachments.ts` (`SaveAttachments`).
+- Core (ADR 0270): `nail-core` `user_tags.rs` `strip_response` filters every answer of `Service::handle` /
+  `handle_remote` and MCP's `search_local`; `Store::suggest_tags`, `values.rs` (`GetMessageFacts`),
+  `plugin_host.rs` and `nail-mcp` `CoreData::message_summary` filter where they read; `UpdateFlags`, the `tags` mail
+  action, MCP `update_messages` and rules' Tag / Untag leave system keywords alone. `desktop.rs` resolves
+  `KnownFolder` (install from `InstallationInfo`, data, `<data>/logs`) for `DesktopHost::open_folder`
+  (`app/src-tauri` `shell.rs` `folder_opener`, `win::open_folder`; in test runs recorded in the `opened-files` test
+  control); `attachments.rs` `SaveAttachments` (reads all first, `create_new`, `safe_attachment_name`). Licences:
+  `scripts/lib/licences.mjs` + `scripts/third-party-licences.mjs` (SBOM selection: `shippedNpmPackages`,
+  `cargoMetadata`, `packageLock`), `build-installer.mjs` sets `NAIL_THIRD_PARTY_LICENCES`, `nail-build-info`
+  `third_party_licences!()`, `nail_core::third_party_licences_from_json` → `ServiceOptions::third_party_licences`.
+  MCP audit entries carry `confirmation_id` (store schema v29, `nail-mcp` `writes::audit_confirmation`).
+- UI: `state/notice.ts` `useNoticeOwnership` (a notice belongs to `currentView`; the shared `Toast` and the PIM
+  `TextToast` follow it; reminders, plug-in notifications and remote alerts stay app-wide); About's Open buttons
+  (`features/system/AboutNail.tsx`), `ThirdPartyLicences.tsx` (window `third-party-licences`, `about.ts`
+  `matchingPackages`), `WebLink.tsx`; `mcp/AuditUndo.tsx` `ChangeUndoControl` shared by the activity log and the
+  confirmation card (`agents/model.ts` `approvedWriteEntry` by `confirmation_id`); `mcp/auditNames.ts`; Save all
+  through one `PickPath` folder and `SaveAttachments` (browser: one download per file). The mock core filters
+  system keywords in tag reads (`api/mockMail.ts` `userFlagChange`).
+- Stable tests (ADR 0271): `e2e/support/budget.ts` (`WEBKIT_SLOWDOWN`, `withOwnBudget` for server starts, desktop
+  setup, axe scans and responsive steps; self-test `budget-helper.spec.ts`), `mailFrame.ts` `expectFrameMeasured`,
+  the desktop-health reconnect and desktop-m5c `POP_OUT_TIMEOUT`; `scripts/stress.mjs` (load tool). `nail-store`
+  `queue.rs` `ClaimGuard` exists before the claim (a pass cancelled mid-claim leaves nothing `in_flight`).

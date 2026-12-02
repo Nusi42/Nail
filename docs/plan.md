@@ -2155,6 +2155,32 @@ desktop host, and About's row follows it (only with `simple-mapi`); `OpenKnownFo
 answers `unsupported` until P1) and `GetThirdPartyLicences` (answers `null` until the build embeds the list);
 mocks, texts and the 0.8.16 release slots.
 
+*Status (P1):* done (ADR 0270). The core filters system keywords from every tag it answers (`user_tags.rs`
+`strip_response` on `Service::handle` / `handle_remote` / MCP search; suggestions, rule values, plug-in and MCP
+reads) and tag writes leave them alone; `OpenKnownFolder` (install, data, logs), `SaveAttachments` (numbered names,
+nothing overwritten), the third-party licence list generated at build time (`scripts/third-party-licences.mjs`,
+`NAIL_THIRD_PARTY_LICENCES`, `nail-build-info`); MAPI facts pinned by Tauri host tests.
+
+*Status (P2):* done. Notices belong to their view (`state/notice.ts` `useNoticeOwnership`); About's Open buttons
+(desktop) and the searchable third-party licences window (release page as fallback, development builds too); Undo
+in the confirmation center (`ChangeUndoControl`); Save all into one folder; the mock filters system keywords.
+
+*Status (P3):* done (ADR 0271). Fixed: WebKit budgets (`WEBKIT_SLOWDOWN`), own budgets for setup and sweep steps
+(`withOwnBudget`), the desktop-health reconnect, desktop-m5c pop-out and resize waits, frame-measured before hover.
+Load tool: `scripts/stress.mjs`. The notification-texts hang, the Exchange categories test, the lost start-up
+asset, the failed-operations count and the connection-log step stay in `docs/backlog.md` with what was tried.
+
+*Status (integration):* done. ADRs renumbered 0270 (P1) and 0271 (P3). The confirmation center finds an approved
+write's log entry exactly: MCP audit entries carry `confirmation_id` (store schema v29), replacing the UI's
+name-and-time lookup. Two flakes P1 saw were fixed at their causes: a replay pass cancelled mid-claim left the op
+`in_flight` (product race in `nail-store` `queue.rs`, regression test) and an MCP test read events before the
+broker emitted them. The rules mock skips Tag / Untag on system keywords like the core. Follow-ups: rule conditions
+still test the raw keyword set (a hand-written `tag "$Junk"` matches; pickers never offer it — decide whether
+conditions ignore them too); a future caller of `search_with` that returns summaries must call
+`user_tags::strip_response`; a desktop test hook for `PickPath` and the folder opener so desktop e2e can cover
+Save all and About's Open buttons; a visual screen of the licences window once a release build carries the list;
+notices raised in a window end with the view switch, not when the window closes (revisit on request).
+
 ## 11. Later milestones (outline; each gets a detailed section before it starts)
 
 - **M2:** detailed in section 7.

@@ -174,6 +174,13 @@ async fn destructive_plugin_writes_always_ask_and_run_once_approved() {
         matches!(&result, McpWriteResult::Done { confirmation_id: Some(id), .. } if *id == pending.id.as_str()),
         "{result:?}"
     );
+    // R11: the audit entry names the confirmation that ran it.
+    let audit = store.list_mcp_audit(None, None, 1).unwrap();
+    assert_eq!(
+        audit[0].confirmation_id.as_ref(),
+        Some(&pending.id),
+        "{audit:?}"
+    );
     assert!(matches!(
         data.written().as_slice(),
         [Request::DeleteTask {

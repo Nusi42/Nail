@@ -1398,20 +1398,30 @@ impl Store {
         let mut report = ReplayReport::default();
         let max = replayer.max_group().max(1);
         loop {
-            let claim_account = account.clone();
+            // Puts the ops back to `pending` unless they are finished below:
+            // the pass may be cancelled while `replay` runs, or `finish_op`
+            // may fail. Otherwise they would stay `in_flight` until a restart.
+            // It exists before the claim, so a pass cancelled while the claim
+            // runs on the blocking pool leaves nothing claimed either.
+            let claim = ClaimGuard {
+                store: self,
+                slot: Arc::default(),
+            };
+            let (claim_account, slot) = (account.clone(), Arc::clone(&claim.slot));
             let ops = self
-                .call(move |s| s.claim_next_group(&claim_account, max))
+                .call(move |s| {
+                    let mut slot = lock_slot(&slot);
+                    if slot.cancelled {
+                        return Ok(Vec::new());
+                    }
+                    let ops = s.claim_next_group(&claim_account, max)?;
+                    slot.ids.extend(ops.iter().map(|op| op.id));
+                    Ok(ops)
+                })
                 .await?;
             if ops.is_empty() {
                 break;
             }
-            // Puts the ops back to `pending` unless they are finished below:
-            // the pass may be cancelled while `replay` runs, or `finish_op`
-            // may fail. Otherwise they would stay `in_flight` until a restart.
-            let mut claim = ClaimGuard {
-                store: self,
-                ids: ops.iter().map(|op| op.id).collect(),
-            };
             let outcomes = if ops.len() == 1 {
                 vec![replayer.replay(&ops[0]).await]
             } else {
@@ -1422,7 +1432,7 @@ impl Store {
                 let id = op.id;
                 let Some(outcome) = outcomes.get(index).cloned() else {
                     self.call(move |s| s.unclaim_op(id)).await?;
-                    claim.ids.retain(|c| *c != id);
+                    claim.finished(id);
                     continue;
                 };
                 let (state, error) = match outcome {
@@ -1452,7 +1462,7 @@ impl Store {
                 };
                 self.call(move |s| s.finish_op(id, state, error.as_ref()))
                     .await?;
-                claim.ids.retain(|c| *c != id);
+                claim.finished(id);
             }
             replayer.group_recorded().await;
             if deferred {
@@ -1484,13 +1494,38 @@ impl Store {
 /// Operations claimed by a replay pass; see [`Store::replay_account`].
 struct ClaimGuard<'a> {
     store: &'a Store,
+    /// Shared with the claim running on the blocking pool, which holds the
+    /// lock while it claims: the guard's drop waits for a running claim and
+    /// puts its ops back, or stops a claim that has not started.
+    slot: Arc<std::sync::Mutex<ClaimSlot>>,
+}
+
+/// What a [`ClaimGuard`] shares with its claim.
+#[derive(Default)]
+struct ClaimSlot {
     /// The claimed operations not finished yet.
     ids: Vec<OpId>,
+    /// The pass was dropped: claim nothing more.
+    cancelled: bool,
+}
+
+/// The slot, also after a panic elsewhere (it holds only ids and a flag).
+fn lock_slot(slot: &std::sync::Mutex<ClaimSlot>) -> std::sync::MutexGuard<'_, ClaimSlot> {
+    slot.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl ClaimGuard<'_> {
+    /// `id` is finished or unclaimed: nothing to put back.
+    fn finished(&self, id: OpId) {
+        lock_slot(&self.slot).ids.retain(|c| *c != id);
+    }
 }
 
 impl Drop for ClaimGuard<'_> {
     fn drop(&mut self) {
-        for id in std::mem::take(&mut self.ids) {
+        let mut slot = lock_slot(&self.slot);
+        slot.cancelled = true;
+        for id in std::mem::take(&mut slot.ids) {
             // A short, local write; fine to do synchronously here.
             match self.store.release_op(id) {
                 Ok(()) => tracing::debug!(%id, "interrupted operation re-queued"),

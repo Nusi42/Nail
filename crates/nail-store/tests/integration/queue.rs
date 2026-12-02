@@ -363,6 +363,27 @@ async fn a_cancelled_pass_puts_the_op_back() {
     assert_eq!(report.done, [first, second]);
 }
 
+/// Regression (R11): a pass dropped while its claim still ran on the blocking
+/// pool left the claimed op `in_flight`, because the guard that puts ops
+/// back did not exist yet. Dropped at many points, it never leaves one.
+#[tokio::test]
+async fn a_pass_cancelled_during_its_claim_leaves_nothing_in_flight() {
+    let (store, first, second) = two_queued_ops();
+    for round in 0..200_u64 {
+        let mut pass = Box::pin(store.replay_pending(&Hanging, ReplayPolicy::default()));
+        let wait = Duration::from_micros(round % 50 * 20);
+        assert!(tokio::time::timeout(wait, &mut pass).await.is_err());
+        drop(pass);
+        for op in [first, second] {
+            assert_eq!(
+                store.get_op(op).unwrap().state,
+                OpState::Pending,
+                "round {round}"
+            );
+        }
+    }
+}
+
 #[tokio::test]
 async fn concurrent_passes_do_not_replay_twice() {
     let store = store_with_messages(&["m1", "m2", "m3", "m4"]);

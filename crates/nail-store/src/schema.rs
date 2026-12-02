@@ -415,6 +415,9 @@ pub(crate) const MIGRATIONS: &[Migration] = &[
     // Schema v28 (R9, ADR 0259): calendar, contact and task changes with
     // their inverse, for undo.
     Migration::sql(crate::pim::changes::V28),
+    // Schema v29 (R11): the confirmation behind an MCP or plug-in write's
+    // audit entry.
+    Migration::sql(crate::mcp::V29),
 ];
 
 /// The schema version this build creates and understands.

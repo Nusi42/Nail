@@ -267,6 +267,7 @@ mod tests {
                 outcome: McpOutcome::Allowed,
                 detail: None,
                 undo: None,
+                confirmation_id: None,
             })
             .unwrap();
         let Response::McpAudit { entries } = handle(
@@ -298,6 +299,7 @@ mod tests {
                 outcome: McpOutcome::Denied,
                 detail: Some(crate::messages::DETAIL_REFUSED_TOKEN.into()),
                 undo: None,
+                confirmation_id: None,
             })
             .unwrap();
         let Response::McpAudit { entries } = handle(

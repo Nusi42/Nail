@@ -320,6 +320,9 @@ be changed; they stay where they were.
 happened ("Conversation archived", "3 conversations moved to Trash") with
 **Undo**. Undo — or `z` up to an hour later — puts every message back where
 it was, flags and labels included. Deleting permanently cannot be undone.
+The message belongs to the view it appeared in: when you switch to
+Calendar, Contacts or Tasks it goes away and does not come back when you
+return (the same holds for the messages of those views).
 
 **Restore from Trash.** Without Undo (later than an hour, or after the
 message has gone), open Trash, select the conversation and move it to the

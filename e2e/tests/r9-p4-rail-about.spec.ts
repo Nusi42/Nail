@@ -146,10 +146,11 @@ test("the account menu holds the accounts and Nail; About shows the server's fac
     "data-state",
     "desktop-only",
   );
-  // A development build has no release, so no bill of materials to link.
-  const development = (await about.textContent())?.includes("Development build") ?? false;
-  await expect(about.getByRole("link", { name: "Third-party licences" })).toHaveCount(
-    development ? 0 : 1,
+  // Without a built-in licence list (nail serve in tests), every build links
+  // the version's release page, development builds included (ADR 0269).
+  await expect(about.getByRole("link", { name: "Third-party licences" })).toHaveAttribute(
+    "href",
+    /\/releases\/tag\/v/,
   );
   const footer = about.locator('[data-part="dialog.footer"]');
   await footer.getByRole("button", { name: "Copy details" }).click();

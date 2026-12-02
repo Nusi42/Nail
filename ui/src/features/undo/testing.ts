@@ -2,7 +2,13 @@
  * Test helpers of R9's undo (only tests import this file): agents' and
  * plug-ins' writes on the mock core, and the event data they write.
  */
-import type { Attendee, EventFields, MessageSummary, Response } from "../../api/generated";
+import type {
+  Attendee,
+  ConfirmationId,
+  EventFields,
+  MessageSummary,
+  Response,
+} from "../../api/generated";
 import type { Env } from "../../test/harness";
 import { simulateAgentWrite, type SimulatedWrite, type SimulatedWriter } from "../mcp/mock";
 import { emptyEventFields } from "../pim/defaults";
@@ -24,21 +30,29 @@ export function inboxMessages(env: Env, count: number): MessageSummary[] {
   return data.messages.filter((m) => inbox.has(m.folder_id)).slice(0, count);
 }
 
-/** A write of `writer` on the mock core (audit entry, notice event); its answer. */
+/**
+ * A write of `writer` on the mock core (audit entry, notice event); its
+ * answer. `confirmationId`: the approved confirmation that ran it.
+ */
 export function agentWrites(
   env: Env,
   request: SimulatedWrite,
   writer: SimulatedWriter = DEMO_AGENT,
   operation = request.type === "ApplyMailAction" ? "update_messages" : "save_event",
+  confirmationId?: ConfirmationId,
 ): Response {
-  return simulateAgentWrite(env.transport, writer, operation, request);
+  return simulateAgentWrite(env.transport, writer, operation, request, confirmationId);
 }
 
-/** `writer` archives the first `count` Inbox messages; their ids. */
+/**
+ * `writer` archives the first `count` Inbox messages (run by the approved
+ * `confirmationId`, if any); their ids.
+ */
 export function agentArchives(
   env: Env,
   count: number,
   writer: SimulatedWriter = DEMO_AGENT,
+  confirmationId?: ConfirmationId,
 ): string[] {
   const ids = inboxMessages(env, count).map((m) => m.id);
   const answer = agentWrites(
@@ -49,6 +63,8 @@ export function agentArchives(
       action: { type: "archive" },
     },
     writer,
+    undefined,
+    confirmationId,
   );
   if (answer.type !== "MailActionQueued") throw new Error(`archive failed: ${answer.type}`);
   return ids;

@@ -27,11 +27,56 @@ decisions behind each change are in [`docs/adr/`](docs/adr/).
   overwritten). The core answers the last two `unsupported` until they
   land.
 
-### Fixed — About's "Send to" row
+### Added — system keyword filter, folders, Save all, licences (ADR 0270)
+
+- The core filters system keywords out of every tag it answers (lists,
+  threads, conversations, reader, search, suggestions, rule values, remote
+  sessions, MCP and plug-in reads); tag changes from clients, rules, mail
+  actions and MCP `update_messages` leave them alone, and a change naming
+  only system keywords is `invalid_request`. Junk handling, sync, undo and
+  export still read the stored keywords.
+- `SaveAttachments` saves the chosen attachments into an existing folder,
+  numbering taken names (`name (2).ext`) and never overwriting;
+  `OpenKnownFolder` opens the install, data or log folder in the desktop
+  app.
+- Release builds embed their third-party licence list
+  (`scripts/third-party-licences.mjs`, from the same selection as the
+  SBOM; `NAIL_THIRD_PARTY_LICENCES`), which `GetThirdPartyLicences`
+  answers.
+- MCP audit entries carry `confirmation_id`, the confirmation whose
+  approval ran the write (schema v29).
+
+### Added — notices per view, About folders and licences, Undo in the confirmation center
+
+- A notice belongs to the view that raised it: switching views ends it, and
+  coming back does not bring it back (one rule for every notice host).
+- About Nail: Open buttons for the install and data folders (desktop app),
+  a searchable third-party licences window, and the release page as the
+  fallback for builds without the list (development builds included).
+- The confirmation center's History shows the activity log's Undo for
+  approved writes, linked by the audit entry's `confirmation_id`.
+- Save all attachments asks for one folder in the desktop app.
+
+### Added — stable tests and a load tool (ADR 0271)
+
+- `scripts/stress.mjs` runs a test command in parallel copies under CPU and
+  disk load and counts failures and hangs.
+- Playwright: the WebKit project gets three times the time budgets
+  (`e2e/support/budget.ts`), and setup or sweep steps run with their own
+  deadline (`withOwnBudget`).
+
+### Fixed — About's "Send to" row, stuck operations and flaky tests
 
 - About's "Send to → Mail recipient" row read the installer's flag instead
   of the registration and showed in web mode; it now matches Settings →
   Default apps and shows only where Simple MAPI exists.
+- A replay pass cancelled while it was still claiming an operation left
+  that operation in flight until the next start; the claim now puts it
+  back.
+- Flaky tests fixed at their causes: desktop health reconnects after a
+  crash, pop-out and resize waits in the desktop window tests, mail frame
+  hovers wait for the frame's measurement, and an MCP test waits for the
+  confirmation event.
 
 ## [0.8.15] — 2026-12-02
 

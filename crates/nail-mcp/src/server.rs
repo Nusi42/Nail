@@ -208,6 +208,7 @@ impl<D: McpData> Shared<D> {
             outcome,
             detail,
             undo: None,
+            confirmation_id: None,
         })
         .await;
     }

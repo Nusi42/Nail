@@ -7,9 +7,9 @@
  * audit entries, every change emits `McpClientsChanged`.
  */
 import {
-  PLUGIN_AUDIT_NAME_PREFIX,
   type ActionActor,
   type ChangeUndo,
+  type ConfirmationId,
   type McpAuditEntry,
   type McpClient,
   type McpGrant,
@@ -55,6 +55,7 @@ export interface McpMockState {
 
 const DEMO_TIME = "2026-09-28T09:00:00Z";
 
+import { auditName, pluginAuditPrefix } from "./auditNames";
 import { DEFAULT_RATE_LIMITS, rateLimitIssues } from "./queries";
 
 /** The rate limit defaults and checks (moved to `./queries` for the editor). */
@@ -207,14 +208,16 @@ function undoOfAnswer(response: Response): ChangeUndo {
  * MCP write path (R9, ADR 0259): runs `request`, writes the audit entry
  * (`operation`; a plug-in's is `plugin:<id> <operation>`) with the batch or
  * change it recorded (or why there is none), and for a mail batch emits
- * `AgentChangedMail` for the mail window's notice. Answers the write's
- * answer.
+ * `AgentChangedMail` for the mail window's notice. `confirmationId` names
+ * the approved confirmation that ran the write (R11), as the core records
+ * it. Answers the write's answer.
  */
 export function simulateAgentWrite(
   core: MockCore,
   writer: SimulatedWriter,
   operation: string,
   request: SimulatedWrite,
+  confirmationId?: ConfirmationId,
 ): Response {
   const s = state(core);
   const client =
@@ -263,13 +266,16 @@ export function simulateAgentWrite(
     client_name: actorName,
     at: new Date().toISOString(),
     kind: "tool",
-    name:
+    name: auditName(
       writer.kind === "plugin"
-        ? `${PLUGIN_AUDIT_NAME_PREFIX}${writer.pluginId} ${operation}`
-        : operation,
+        ? { kind: "plugin", plugin_id: writer.pluginId }
+        : { kind: "mcp-client", client_id: writer.clientId },
+      operation,
+    ),
     outcome: "allowed",
     detail: null,
     undo,
+    ...(confirmationId === undefined ? {} : { confirmation_id: confirmationId }),
   });
   core.emit({ type: "McpClientsChanged" });
   return response;
@@ -336,9 +342,7 @@ export function answerMcp(core: MockCore, request: McpRequest): Response {
       const plugin = request.plugin_id;
       const entries = s.audit
         .filter((e) => request.client_id === null || e.client_id === request.client_id)
-        .filter(
-          (e) => plugin === null || e.name.startsWith(`${PLUGIN_AUDIT_NAME_PREFIX}${plugin} `),
-        )
+        .filter((e) => plugin === null || e.name.startsWith(pluginAuditPrefix(plugin)))
         .filter((e) => before === null || e.id < before)
         .sort((a, b) => b.id - a.id)
         .slice(0, limit)

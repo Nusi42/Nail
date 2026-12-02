@@ -61,6 +61,16 @@ implements them and the choices the contract left open.
   that the Node test produces and a `nail-core` test reads as `ThirdPartyLicences`; the
   variable's name is pinned by `scripts/test/rust-ts-pins.test.mjs`.
 
+### The confirmation behind an audit entry
+
+- The confirmation center offers the activity log's Undo for an approved write. A lookup by
+  the actor's audit name and the time of approval could pick the wrong entry (two approvals
+  of the same tool by the same agent within a second), so the core records the link: an
+  MCP audit entry has `confirmation_id` (schema v29, `mcp_audit.confirmation_id`), set by
+  `nail-mcp` `writes::audit_confirmation` from the `Done` result of an approved write, for
+  MCP clients and plug-ins alike. `NULL` for writes without a confirmation and for entries
+  written before. The UI's `approvedWriteEntry` matches on it.
+
 ## Consequences
 
 - No system keyword reaches a tag chip, suggestion, rule value, agent or plug-in, without a

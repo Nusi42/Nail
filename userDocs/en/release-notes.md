@@ -11,10 +11,35 @@ behaviour throughout.
 
 ### New in 0.8.16
 
+- **Save all attachments into one folder** — in the desktop app, **Save
+  all attachments…** asks for one folder and saves every attachment there;
+  a name that is already taken gets a number, such as `report (2).pdf`, so
+  nothing is replaced.
+- **About Nail opens Nail's folders** — in the desktop app the install and
+  data folders have an **Open** button that shows them in Explorer.
+- **Third-party licences in the app** — a release lists every open-source
+  package it is built with, with its version and licence, in a searchable
+  window under About Nail. Builds without the list link the release page.
+- **Undo in the confirmation center** — an approved change of an AI agent
+  or plug-in shows **Undo** in the History, the same as in the activity log.
+
+### Fixed in 0.8.16
+
+- **Notices stay in their view** — a notice such as "Task created" or
+  "Conversation archived" now ends when you switch to another view, and it
+  does not come back when you return.
+- **No system keywords among your tags** — keywords that mail programs keep
+  for themselves (`$Junk`, `$NotJunk`, `$Forwarded`, `$MDNSent`, …) no
+  longer appear as tags anywhere: not on rows or in the reader, not in tag
+  pickers or suggestions, and not for rules, agents or plug-ins. Junk
+  decisions keep working as before.
 - **About Nail** — the "Send to → Mail recipient" row now says what
   Settings → Default apps says (whether Nail is registered and chosen as
   the mail program for other programs), and appears only where Windows
   offers it — not in the browser, not on Linux or macOS.
+- **Steadier sending of changes** — a change Nail was just about to send
+  to the server when that sending was cancelled could stay waiting until
+  the next start; it is now sent with the next attempt.
 
 ## Nail 0.8.15 (`0.8.15`)
 

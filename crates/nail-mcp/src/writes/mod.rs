@@ -285,6 +285,18 @@ pub(crate) fn audit_undo(plan: &Plan, outcome: &WriteOutcome) -> Option<AuditUnd
     }
 }
 
+/// The confirmation whose approval ran a write that went through (R11), for
+/// its audit entry: the confirmation center finds the write's undo by it.
+pub(crate) fn audit_confirmation(outcome: &WriteOutcome) -> Option<ConfirmationId> {
+    match outcome {
+        WriteOutcome::Result(McpWriteResult::Done {
+            confirmation_id: Some(id),
+            ..
+        }) => Some(ConfirmationId::new(id.clone())),
+        _ => None,
+    }
+}
+
 pub(crate) fn audit_outcome(outcome: &WriteOutcome) -> McpOutcome {
     match outcome {
         WriteOutcome::Result(McpWriteResult::Done { .. }) => McpOutcome::Allowed,
@@ -449,6 +461,7 @@ impl<D: McpData> Shared<D> {
             outcome: audit_outcome(outcome),
             detail: Some(audit_detail(plan, outcome)),
             undo: audit_undo(plan, outcome),
+            confirmation_id: audit_confirmation(outcome),
         })
         .await;
     }

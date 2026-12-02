@@ -36,8 +36,8 @@ use nail_store::{McpAuditRecord, Store};
 pub use super::pim::PimDelete;
 use super::plan::Plan;
 use super::{
-    Ctx, WriteOutcome, WriteSettings, audit_detail, audit_outcome, audit_undo, mail, pim,
-    with_confirmation,
+    Ctx, WriteOutcome, WriteSettings, audit_confirmation, audit_detail, audit_outcome, audit_undo,
+    mail, pim, with_confirmation,
 };
 use crate::access::Access;
 use crate::data::McpData;
@@ -272,11 +272,12 @@ impl<D: McpData> ActorWrites<D> {
         plan: Option<&Plan>,
         result: Result<&McpWriteResult, &ApiError>,
     ) {
-        let mut undo = None;
+        let (mut undo, mut confirmation_id) = (None, None);
         let (outcome, detail) = match (plan, result) {
             (Some(plan), Ok(done)) => {
                 let written = WriteOutcome::Result(done.clone());
                 undo = audit_undo(plan, &written);
+                confirmation_id = audit_confirmation(&written);
                 (audit_outcome(&written), Some(audit_detail(plan, &written)))
             }
             (Some(plan), Err(err))
@@ -300,6 +301,7 @@ impl<D: McpData> ActorWrites<D> {
             outcome,
             detail,
             undo,
+            confirmation_id,
         };
         self.shared.append_audit(record).await;
     }

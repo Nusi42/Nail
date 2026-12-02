@@ -13,7 +13,7 @@ Each request shows:
 - A sentence describing the change, the **affected items** (messages, recipients, events, …) and a **What changes** table with the values now and after.
 - The accounts concerned, when it was asked and when the request expires.
 
-Choose **Approve** or **Deny**. Nothing happens until you approve; a request that is not answered in time expires and changes nothing. The **History** lists earlier decisions and where they were made (in Nail, in the agent's own prompt, or by Nail when a request timed out).
+Choose **Approve** or **Deny**. Nothing happens until you approve; a request that is not answered in time expires and changes nothing. The **History** lists earlier decisions and where they were made (in Nail, in the agent's own prompt, or by Nail when a request timed out). An approved change that can still be undone shows **Undo** there, the same as in the activity log.
 
 ### Always allow
 

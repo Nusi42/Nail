@@ -19791,6 +19791,243 @@
         "gap": "var(--nail-space-sm)"
       },
       "source": null
+    },
+    {
+      "selector": "about-nail.fact.open",
+      "states": [],
+      "conditions": [],
+      "ancestors": [],
+      "declarations": {
+        "margin-left": "var(--nail-space-sm)",
+        "padding": "0",
+        "border": "none",
+        "font": "inherit",
+        "font-family": "var(--nail-font-ui)",
+        "font-weight": "var(--nail-font-weight-regular)",
+        "color": "var(--nail-color-accent)",
+        "text-decoration": "underline",
+        "background-color": "transparent",
+        "cursor": "var(--nail-cursor-action)"
+      },
+      "source": null
+    },
+    {
+      "selector": "about-nail.fact.open",
+      "states": [
+        "focus-visible"
+      ],
+      "conditions": [],
+      "ancestors": [],
+      "declarations": {
+        "outline": "2px solid var(--nail-color-focus-ring)",
+        "outline-offset": "2px",
+        "border-radius": "var(--nail-radius-sm)"
+      },
+      "source": null
+    },
+    {
+      "selector": "about-nail.problem",
+      "states": [],
+      "conditions": [],
+      "ancestors": [],
+      "declarations": {
+        "margin": "0",
+        "font-size": "var(--nail-font-size-sm)",
+        "color": "var(--nail-color-danger)"
+      },
+      "source": null
+    },
+    {
+      "selector": "about-nail.link",
+      "states": [],
+      "conditions": [
+        {
+          "key": "kind",
+          "value": "button"
+        }
+      ],
+      "ancestors": [],
+      "declarations": {
+        "padding": "0",
+        "border": "none",
+        "font": "inherit",
+        "background-color": "transparent"
+      },
+      "source": null
+    },
+    {
+      "selector": "licences",
+      "states": [],
+      "conditions": [],
+      "ancestors": [],
+      "declarations": {
+        "display": "flex",
+        "flex-direction": "column",
+        "gap": "var(--nail-space-sm)",
+        "padding": "var(--nail-space-md)",
+        "overflow-y": "auto"
+      },
+      "source": null
+    },
+    {
+      "selector": "licences.intro",
+      "states": [],
+      "conditions": [],
+      "ancestors": [],
+      "declarations": {
+        "margin": "0",
+        "font-size": "var(--nail-font-size-sm)"
+      },
+      "source": null
+    },
+    {
+      "selector": "licences.missing",
+      "states": [],
+      "conditions": [],
+      "ancestors": [],
+      "declarations": {
+        "margin": "0",
+        "font-size": "var(--nail-font-size-sm)"
+      },
+      "source": null
+    },
+    {
+      "selector": "licences.empty",
+      "states": [],
+      "conditions": [],
+      "ancestors": [],
+      "declarations": {
+        "margin": "0",
+        "font-size": "var(--nail-font-size-sm)",
+        "color": "var(--nail-color-fg-muted)"
+      },
+      "source": null
+    },
+    {
+      "selector": "licences.table",
+      "states": [],
+      "conditions": [],
+      "ancestors": [],
+      "declarations": {
+        "width": "100%",
+        "border-collapse": "collapse",
+        "font-size": "var(--nail-font-size-sm)"
+      },
+      "source": null
+    },
+    {
+      "selector": "licences.column",
+      "states": [],
+      "conditions": [],
+      "ancestors": [],
+      "declarations": {
+        "padding": "var(--nail-space-xxs) var(--nail-space-sm)",
+        "text-align": "left",
+        "font-weight": "var(--nail-font-weight-medium)",
+        "color": "var(--nail-color-fg-muted)"
+      },
+      "source": null
+    },
+    {
+      "selector": "licences.row",
+      "states": [],
+      "conditions": [],
+      "ancestors": [],
+      "declarations": {
+        "border-bottom": "var(--nail-border-thin)"
+      },
+      "source": null
+    },
+    {
+      "selector": "licences.name",
+      "states": [],
+      "conditions": [],
+      "ancestors": [],
+      "declarations": {
+        "padding": "var(--nail-space-xxs) var(--nail-space-sm)",
+        "text-align": "left",
+        "font-weight": "var(--nail-font-weight-medium)",
+        "overflow-wrap": "anywhere"
+      },
+      "source": null
+    },
+    {
+      "selector": "licences.ecosystem",
+      "states": [],
+      "conditions": [],
+      "ancestors": [],
+      "declarations": {
+        "display": "block",
+        "font-size": "var(--nail-font-size-xs)",
+        "font-weight": "var(--nail-font-weight-regular)",
+        "color": "var(--nail-color-fg-muted)"
+      },
+      "source": null
+    },
+    {
+      "selector": "licences.version",
+      "states": [],
+      "conditions": [],
+      "ancestors": [],
+      "declarations": {
+        "padding": "var(--nail-space-xxs) var(--nail-space-sm)",
+        "font-family": "var(--nail-font-mono)",
+        "white-space": "nowrap"
+      },
+      "source": null
+    },
+    {
+      "selector": "licences.licence",
+      "states": [],
+      "conditions": [],
+      "ancestors": [],
+      "declarations": {
+        "padding": "var(--nail-space-xxs) 0",
+        "overflow-wrap": "anywhere"
+      },
+      "source": null
+    },
+    {
+      "selector": "licences.licence",
+      "states": [],
+      "conditions": [
+        {
+          "key": "state",
+          "value": "none"
+        }
+      ],
+      "ancestors": [],
+      "declarations": {
+        "font-style": "italic",
+        "color": "var(--nail-color-fg-muted)"
+      },
+      "source": null
+    },
+    {
+      "selector": "licences.link",
+      "states": [],
+      "conditions": [],
+      "ancestors": [],
+      "declarations": {
+        "color": "var(--nail-color-accent)",
+        "text-decoration": "underline",
+        "cursor": "var(--nail-cursor-action)"
+      },
+      "source": null
+    },
+    {
+      "selector": "licences.link",
+      "states": [
+        "focus-visible"
+      ],
+      "conditions": [],
+      "ancestors": [],
+      "declarations": {
+        "outline": "2px solid var(--nail-color-focus-ring)",
+        "outline-offset": "2px",
+        "border-radius": "var(--nail-radius-sm)"
+      },
+      "source": null
     }
   ],
   "icons": {},

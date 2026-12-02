@@ -97,7 +97,9 @@ pub mod install_registry {
     /// `REG_DWORD` 1 = the MSI's `DISABLEUPDATES` was set (the default for
     /// the MSI).
     pub const DISABLE_UPDATES_VALUE: &str = "DisableUpdates";
-    /// `REG_DWORD` 1 = the Simple MAPI component was installed.
+    /// `REG_DWORD` 1 = the Simple MAPI component was installed. Only a record
+    /// of the installer's choice: About and Settings → Default apps check the
+    /// live registration instead (ADR 0269).
     pub const MAPI_VALUE: &str = "Mapi";
     /// Group policy / Intune: `HKLM` or `HKCU` `Software\Policies\Nail`.
     pub const POLICY_KEY: &str = r"Software\Policies\Nail";

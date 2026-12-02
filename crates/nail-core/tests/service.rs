@@ -812,6 +812,7 @@ async fn old_mcp_audit_entries_and_rule_runs_are_purged() {
                 outcome: McpOutcome::Denied,
                 detail: None,
                 undo: None,
+                confirmation_id: None,
             })
             .unwrap();
         let run = store

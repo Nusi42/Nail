@@ -1,4 +1,4 @@
-# 0270 — R11: stable tests, time budgets and a load tool
+# 0271 — R11: stable tests, time budgets and a load tool
 
 Status: accepted (2026-12-02)
 
@@ -76,6 +76,19 @@ one. Pure parts (options, verdicts, summary) are in `scripts/lib/stress.mjs` wit
   reproduced (three full suites beside 8 and 16 busy cores; 20 runs of `r4-status-failures`, `send.spec.ts`,
   `vault-recovery` and `desktop-health` beside 8 and 20 busy cores). Sockets in TIME_WAIT stayed below 1 200 during
   the full suites, so the lost asset is not ephemeral-port exhaustion.
+
+### Fixed during integration
+
+- **`nail-store` `queue::a_cancelled_pass_puts_the_op_back`** (seen once under load): a product race. A replay
+  pass claims its operations on the blocking pool; a pass dropped while that claim ran had no guard yet, so the
+  claimed operation stayed `in_flight` until the next start. The guard (`ClaimGuard`) now exists before the claim
+  and shares a slot with it: the claim holds the slot's lock while it claims and claims nothing once the guard is
+  dropped, and the drop puts back what was claimed. Regression test
+  `a_pass_cancelled_during_its_claim_leaves_nothing_in_flight` (drops a pass at 50 points, 200 rounds) failed 3 of 3
+  runs before the fix and passes after it.
+- **`nail-mcp` `writes::sending_waits_for_the_users_approval_in_nail`** (seen once under load): the broker stores
+  a confirmation and emits `ConfirmationRequested` right after, so the test could see the row before the event; it
+  now waits for the event.
 
 ## Consequences
 
