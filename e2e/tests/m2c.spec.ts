@@ -262,7 +262,8 @@ test("the right-click menu of a message works, also from the keyboard", async ({
   await open(page);
   const row = messageRows(page).filter({ hasText: "Welcome to Nail" });
   await row.click({ button: "right" });
-  const menu = page.getByRole("menu");
+  // The menu by its name: the pointer may rest on a submenu's item.
+  const menu = page.getByRole("menu", { name: "Message actions" });
   await expect(menu).toBeVisible();
   await menu.getByRole("menuitem", { name: "Flag", exact: true }).click();
   await expect(menu).toBeHidden();
@@ -278,9 +279,9 @@ test("the right-click menu of a message works, also from the keyboard", async ({
   // Shift+F10 opens the same menu for the selected row; Escape closes it.
   await row.click();
   await page.keyboard.press("Shift+F10");
-  await expect(page.getByRole("menu")).toBeVisible();
+  await expect(menu).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(page.getByRole("menu")).toBeHidden();
+  await expect(menu).toBeHidden();
 });
 
 test("a rebound key is written to layout.kdl and works", async ({ page }) => {

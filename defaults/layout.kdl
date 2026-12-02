@@ -199,7 +199,7 @@ layout "default" {
     // R10 (ADR 0264): a message in its own window ("Open in new window"),
     // one per message; in the desktop app it opens as a window of the
     // system.
-    window "message" size="820x720" min-size="420x320" pop-out=#true instances="multiple" {
+    window "message" size="820x720" min-size="480x360" pop-out=#true instances="multiple" {
         message-view id="message-window" headers="from to cc reply-to date"
     }
 

@@ -202,7 +202,7 @@ export async function messageDialogsStep(tour: WindowTour, server: NailServer): 
   await tour.visitAndClose("print");
 }
 
-/** The context menus of a message and a folder: the move window and the folder's sync dialog. */
+/** The context menus of a message and a folder: the move window, the message window and the folder's sync dialog. */
 export async function contextMenusStep(tour: WindowTour): Promise<void> {
   const page = tour.page;
   await messageRows(page).filter({ hasText: "Welcome to Nail" }).click({ button: "right" });
@@ -211,6 +211,13 @@ export async function contextMenusStep(tour: WindowTour): Promise<void> {
   await tour.state?.("message context menu");
   await menu.getByRole("menuitem", { name: "Move to…" }).click();
   await tour.visitAndClose("move");
+  // R10: the message in a window of its own.
+  await messageRows(page).filter({ hasText: "Welcome to Nail" }).click({ button: "right" });
+  await page
+    .getByRole("menu", { name: "Message actions" })
+    .getByRole("menuitem", { name: "Open in new window" })
+    .click();
+  await tour.visitAndClose("message");
   await page
     .getByRole("treeitem", { name: /^Inbox/ })
     .first()

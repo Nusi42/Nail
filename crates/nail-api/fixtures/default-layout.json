@@ -5116,8 +5116,8 @@
       "modal": null,
       "resizable": null,
       "min_size": {
-        "width": 420,
-        "height": 320
+        "width": 480,
+        "height": 360
       },
       "size": {
         "width": 820,

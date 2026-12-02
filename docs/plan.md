@@ -2070,7 +2070,10 @@ makes `folder.toggle-favorite` work (every folder tree's `favorites=`); `ExportS
 work (the export wizard on the chosen contacts, one `.vcf`); PIM menus open through `features/menus`
 `openTargetMenu` (Shift+right-click works there too); one layout writer `writeLayoutEdit` for the layout editor, the
 toolbar customizer and the menu editor; the plug-in placement preview no longer proposes menu items; fixtures,
-ts-vectors and the plug-in API reference regenerated; release notes 0.8.15 and `CHANGELOG.md`. Follow-ups: the
+ts-vectors and the plug-in API reference regenerated; the `message` window's smallest size is 480×360 (its text
+overflowed at 420 px); e2e specs that open moved menu entries go through the submenus (`chooseMenuItem`), the window
+sweeps visit the `message` window; 24 visual baselines updated (the regrouped row menu and the menu editor that
+lists it, every theme and density); release notes 0.8.15 and `CHANGELOG.md`. Follow-ups: the
 `message` window shows only the message view (security badges, remote-content bar and junk verdict read the main
 selection); Save all attachments asks once per file (a `SaveAttachments` request could take one folder); event
 answers from the menu answer the whole series; `scheduling.*` still answer the selected message.

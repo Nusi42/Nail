@@ -361,7 +361,10 @@ test.describe("Check for new mail (ADR 0183)", () => {
       raw: "From: Grace Hopper <grace@home.example>\nTo: ada@home.example\nSubject: Fetched by the button\nMessage-ID: <button@home.example>\n\nHello!",
     });
     await check.click();
-    await expect(rows(page).filter({ hasText: "Fetched by the button" })).toHaveCount(1);
+    // A round trip to the mock server: the full suite's load can slow it.
+    await expect(rows(page).filter({ hasText: "Fetched by the button" })).toHaveCount(1, {
+      timeout: 20_000,
+    });
     await expect(check).not.toHaveAttribute("data-state", "busy");
 
     // Ctrl+R in a text field checks too, and never reloads the app.

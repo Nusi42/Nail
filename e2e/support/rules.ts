@@ -1,6 +1,12 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import { serverMessages, type NailServer } from "./nail";
-import { accountSectionNamed, messageRows, runFromPalette, sectionInbox } from "./views";
+import {
+  accountSectionNamed,
+  chooseMenuItem,
+  messageRows,
+  runFromPalette,
+  sectionInbox,
+} from "./views";
 
 /** Subjects of two `demo-multi` Work Inbox messages the rules scenarios act on. */
 export const WELCOME = "Welcome to Nail";
@@ -103,6 +109,6 @@ export const rulesToast = (page: Page) =>
  */
 export async function ruleFromMessageRow(page: Page, subject: string): Promise<Locator> {
   await messageRows(page).filter({ hasText: subject }).click({ button: "right" });
-  await page.getByRole("menu").getByRole("menuitem", { name: "Create rule from message" }).click();
+  await chooseMenuItem(page, "Turn into", "Create rule from message");
   return page.getByRole("dialog", { name: "Filter rules" }).getByRole("form", { name: "Rule" });
 }

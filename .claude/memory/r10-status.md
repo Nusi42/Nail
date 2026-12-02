@@ -33,5 +33,10 @@ release notes "Nail 0.8.15":**
 - Changing `defaults/layout.kdl` / `theme.kdl` breaks `default_layout_matches_the_fixture` and Vitest tests that
   read the fixture until `NAIL_UPDATE_SNAPSHOTS=1 cargo test -p nail-config --test integration`, `npx prettier
   --write crates/nail-api/fixtures` and `NAIL_UPDATE_SNAPSHOTS=1 cargo test -p nail-api` ran.
+- The default row / card menus have Find, Turn into and More submenus: e2e reaches their entries with
+  `e2e/support/views.ts` `chooseMenuItem(page, "Turn into", "Create rule from message")`, and names a menu
+  (`getByRole("menu", { name: "Message actions" })`) because a resting pointer can open a submenu.
+- The menu editor's checkboxes follow the layout after the core's write: e2e clicks and then expects, never
+  `uncheck()` (it checks the state at once).
 - The mail frame script's hash is pinned in `app/src-tauri/tauri.conf.json` (CSP); a script change needs the
   regenerated `constants` and the desktop e2e (`mail-links`, `p3-card-height`).

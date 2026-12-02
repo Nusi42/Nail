@@ -275,6 +275,17 @@ export function workFolderRow(page: Page, name: string): Locator {
     .first();
 }
 
+/**
+ * Runs an entry of the open context menu: `path` names the submenus on the
+ * way and then the entry (R10: "Turn into" → "Create rule from message").
+ */
+export async function chooseMenuItem(page: Page, ...path: string[]): Promise<void> {
+  for (const [index, name] of path.entries()) {
+    const item = page.getByRole("menuitem", { name, exact: index < path.length - 1 });
+    await item.first().click();
+  }
+}
+
 /** Runs `item` of a folder row's right-click menu. */
 export async function folderMenuItem(page: Page, row: Locator, item: string): Promise<void> {
   await row.click({ button: "right" });

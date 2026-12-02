@@ -128,6 +128,7 @@ test("events, contacts and tasks have right-click menus", async ({ page }) => {
     "Edit…",
     "New message",
     "Merge contacts",
+    "Export vCard…",
     "Delete…",
   ]);
   // The menu handles Escape once it holds the focus.

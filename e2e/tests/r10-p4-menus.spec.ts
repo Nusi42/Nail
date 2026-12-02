@@ -37,7 +37,8 @@ function layoutFile(): string {
 async function rowMenu(page: Page, shift = false): Promise<Locator> {
   const row = messageRows(page).filter({ hasText: "Welcome to Nail" });
   await row.click({ button: "right", ...(shift ? { modifiers: ["Shift"] } : {}) });
-  const menu = page.getByRole("menu");
+  // By its name: the pointer may rest on a submenu's item.
+  const menu = page.getByRole("menu", { name: "Message actions" });
   await expect(menu).toBeVisible();
   return menu;
 }
@@ -91,7 +92,8 @@ test("a plug-in's menu command shows in the plug-in group without a layout write
   const dialog = editor(page);
   await expect(dialog.getByRole("combobox", { name: "Menu to change" })).toHaveValue(ROW_MENU);
   const plugins = dialog.getByRole("list", { name: "Plug-in commands" });
-  await plugins.getByRole("checkbox", { name: "Glance at it" }).uncheck();
+  // The box follows the layout once the core wrote it (no `uncheck()`: it checks at once).
+  await plugins.getByRole("checkbox", { name: "Glance at it" }).click();
   await expect(plugins.getByRole("checkbox", { name: "Glance at it" })).not.toBeChecked();
   await expect.poll(layoutFile).toContain('hide "plugin.peek.glance"');
   await closeWindow(dialog);
@@ -115,14 +117,25 @@ test("the menu editor hides and reorders entries and writes only the differences
   const list = menuList(dialog);
 
   // Hide Forward; move Archive above Reply (keyboard, then the arrows).
-  await list.getByRole("checkbox", { name: "Forward" }).uncheck();
+  await list.getByRole("checkbox", { name: "Forward" }).click();
   await expect(list.getByRole("checkbox", { name: "Forward" })).not.toBeChecked();
   const archive = list.getByRole("checkbox", { name: "Archive", exact: true });
+  const archiveIndex = () =>
+    list
+      .getByRole("checkbox")
+      .evaluateAll((boxes) =>
+        boxes.findIndex((b) => b.getAttribute("data-key") === '["mail.archive",[]]'),
+      );
   await archive.focus();
+  let at = await archiveIndex();
   await page.keyboard.press("Control+ArrowUp");
+  await expect.poll(archiveIndex).toBeLessThan(at);
   await expect(archive).toBeFocused();
-  await list.getByRole("button", { name: "Move “Archive” up" }).click();
-  await list.getByRole("button", { name: "Move “Archive” up" }).click();
+  // Then with the arrows, up to the top (each move is one write).
+  while ((at = await archiveIndex()) > 0) {
+    await list.getByRole("button", { name: "Move “Archive” up" }).click();
+    await expect.poll(archiveIndex).toBeLessThan(at);
+  }
   await expect(dialog.getByRole("status")).toHaveText("Moved.");
 
   // The menu follows at once.

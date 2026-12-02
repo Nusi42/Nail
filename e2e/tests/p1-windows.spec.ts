@@ -381,6 +381,7 @@ const GROUPS: Record<string, Group> = {
       "security-autocrypt-import",
       "print",
       "move",
+      "message",
       "sync-folder",
       "confirmation-center",
       "about-nail",

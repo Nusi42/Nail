@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { nailPerTest, screenshotFile } from "../support/nail";
-import { READER_SUBJECT, messageRows, showView } from "../support/views";
+import { READER_SUBJECT, chooseMenuItem, messageRows, showView } from "../support/views";
 
 /**
  * ADR 0194: "Show source" — a card's "More" menu and Ctrl+U open the
@@ -38,7 +38,7 @@ test.describe("Show source (demo)", () => {
     await openDigest(page);
     const card = page.locator('[data-part="thread-view.card"]').last();
     await card.getByRole("button", { name: "More actions for this message" }).click();
-    await page.getByRole("menu").getByRole("menuitem", { name: "Show source" }).click();
+    await chooseMenuItem(page, "More", "Show source");
 
     const win = sourceWindow(page);
     await expect(win).toHaveCount(1);
