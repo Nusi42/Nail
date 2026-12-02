@@ -1,15 +1,21 @@
 //! Plug-in placements in `layout.kdl` (M2d, ADR 0050): the manifest's
 //! suggested placements (`nail_api::plugins::PluginPlacement`) turned into
 //! the user's layout file with the items added — `item
-//! "plugin.<id>.<command>"` in a toolbar or menu (after / before the named
-//! item, else at the end; a missing toolbar or menu is created; an item
-//! already there is never added twice), `plugin-panel "<id>.<panel>"` after
+//! "plugin.<id>.<command>"` in a toolbar (after / before the named item,
+//! else at the end; a missing toolbar is created; an item already there is
+//! never added twice), `plugin-panel "<id>.<panel>"` after
 //! / before the first widget of the named kind (else at the end of the
 //! mail window: `main` in a layout from before the rail, else the mail
 //! view's window `mail`), `bind` lines for the suggested keys (never replacing a key
 //! the user or the defaults bind). The core answers
 //! `Request::PreviewPluginPlacements` with that text and the merge preview;
 //! the user confirms in the merge dialog (`ApplyConfigMerge`).
+//!
+//! Menu placements are not written (R10, ADR 0264): the UI shows a
+//! plug-in's menu commands at run time in the menu's `slot "plugins"`,
+//! from the manifests of the enabled plug-ins (`ListPlugins`), so a menu
+//! never has to be copied into the user's file. Plug-in items an earlier
+//! version wrote into a menu stay ordinary items.
 //!
 //! The file is edited in place (the `kdl_edit` module, like the write-back),
 //! so everything else stays byte for byte. The reference algorithm of the
@@ -26,14 +32,13 @@ use kdl::{KdlDocument, KdlNode, KdlValue};
 use nail_api::plugins::{
     PLUGIN_PANEL_WIDGET, PluginManifest, PluginPlacement, plugin_command_id, plugin_panel_id,
 };
-use nail_api::{ActionItem, LayoutNode, MenuItem, PluginId, ResolvedLayout, ToolbarItem};
+use nail_api::{LayoutNode, PluginId, ResolvedLayout, ToolbarItem};
 
 use crate::kdl_edit::{
-    Style, append_rendered, ensure_multiline, parse_rendered, replace_rendered, set_prop, str_prop,
+    Style, append_rendered, ensure_multiline, parse_rendered, set_prop, str_prop,
 };
 use crate::kdl_write::quote;
 use crate::layout::normalize_key;
-use crate::render;
 use crate::write_back::{EditError, LayoutEditor, NEW_LAYOUT};
 use crate::{LAYOUT_FILE, LayoutFile, parse_layout_all};
 
@@ -110,11 +115,10 @@ pub fn placement_layout(
     let contributes = &manifest.contributes;
 
     let mut toolbars: IndexMap<String, Vec<ToolbarItem>> = IndexMap::new();
-    let mut menus: IndexMap<String, Vec<MenuItem>> = IndexMap::new();
     let mut panels: Vec<&PluginPlacement> = Vec::new();
     for placement in &contributes.placements {
-        match (&placement.toolbar, &placement.menu, &placement.command) {
-            (Some(toolbar), _, Some(command)) => {
+        match (&placement.toolbar, &placement.command) {
+            (Some(toolbar), Some(command)) => {
                 let items = toolbars
                     .entry(toolbar.clone())
                     .or_insert_with(|| resolved.toolbars.get(toolbar).cloned().unwrap_or_default());
@@ -130,22 +134,7 @@ pub fn placement_layout(
                     ToolbarItem::action,
                 );
             }
-            (None, Some(menu), Some(command)) => {
-                let items = menus
-                    .entry(menu.clone())
-                    .or_insert_with(|| resolved.menus.get(menu).cloned().unwrap_or_default());
-                let action = plugin_command_id(plugin, command);
-                insert_item(
-                    items,
-                    &action,
-                    placement,
-                    |item| match item {
-                        MenuItem::Action(item) => Some(item.action.as_str()),
-                        _ => None,
-                    },
-                    |action| MenuItem::Action(ActionItem::new(action)),
-                );
-            }
+            // Menu placements fill the menu's plug-in slot at run time.
             _ if placement.panel.is_some() => panels.push(placement),
             _ => {}
         }
@@ -154,11 +143,6 @@ pub fn placement_layout(
     for (name, items) in &toolbars {
         if resolved.toolbars.get(name) != Some(items) {
             editor.set_toolbar(name, items)?;
-        }
-    }
-    for (name, items) in &menus {
-        if resolved.menus.get(name) != Some(items) {
-            set_menu(&mut editor, name, items)?;
         }
     }
 
@@ -228,30 +212,6 @@ fn insert_item<T>(
         Some(at) => items.insert(at, item),
         None => items.push(item),
     }
-}
-
-/// Writes a whole menu (a new node, or the existing one replaced).
-fn set_menu(editor: &mut LayoutEditor, name: &str, items: &[MenuItem]) -> Result<(), EditError> {
-    let style = editor.style.clone();
-    let plain = || EditError::Invalid(crate::l10n::msg("config-edit-plain-values"));
-    let sites = LayoutEditor::named_sites(editor.body(), "menu", name);
-    match sites.last() {
-        None => {
-            let text = render::menu(name, items, 1, &style).ok_or_else(plain)?;
-            editor.append(&text);
-        }
-        Some(&(block, index)) => {
-            let depth = if block.is_some() { 2 } else { 1 };
-            let text = render::menu(name, items, depth, &style).ok_or_else(plain)?;
-            let body = editor.body();
-            let parent = match block {
-                None => body,
-                Some(top) => body.nodes_mut()[top].ensure_children(),
-            };
-            replace_rendered(parent, index, &text);
-        }
-    }
-    Ok(())
 }
 
 /// Every plug-in panel the layout places, in any window.
@@ -420,6 +380,7 @@ fn insert_child(parent: &mut KdlNode, at: usize, panel: &str, depth: usize, styl
 #[cfg(test)]
 mod tests {
     use super::*;
+    use nail_api::MenuItem;
 
     fn manifest(contributes: &str) -> PluginManifest {
         let text = format!(
@@ -469,15 +430,13 @@ mod tests {
         let reader = toolbar_actions(&layout, "reader");
         let at = reader.iter().position(|a| a == "mail.forward").unwrap();
         assert_eq!(reader[at + 1], "plugin.follow-up.follow-up");
-        let menu: Vec<&str> = layout.menus["context:message-list.row"]
-            .iter()
-            .filter_map(|i| match i {
-                MenuItem::Action(item) => Some(item.action.as_str()),
-                _ => None,
-            })
-            .collect();
-        let delete = menu.iter().position(|a| *a == "mail.delete").unwrap();
-        assert_eq!(menu[delete - 1], "plugin.follow-up.follow-up");
+        // The menu placement is not written (R10): the menu keeps the
+        // default's and shows the command in its plug-in slot at run time.
+        assert!(!text.contains("menu "), "{text}");
+        assert_eq!(
+            layout.menus["context:message-list.row"],
+            crate::default_layout().menus["context:message-list.row"]
+        );
         assert!(layout.keys.iter().any(|k| k.context == "list"
             && k.key == "shift+f"
             && k.action == "plugin.follow-up.follow-up"));
@@ -538,7 +497,7 @@ mod tests {
     }
 
     #[test]
-    fn missing_toolbars_and_menus_are_created_and_anchors_fall_back_to_the_end() {
+    fn missing_toolbars_are_created_menus_are_not_and_anchors_fall_back_to_the_end() {
         let m = manifest(
             r#"{"commands":[{"id":"follow-up","title":"F"}],
                 "placements":[
@@ -559,10 +518,11 @@ mod tests {
                 .map(String::as_str),
             Some("plugin.follow-up.follow-up")
         );
-        assert!(matches!(
-            layout.menus["app"].last(),
-            Some(MenuItem::Action(item)) if item.action == "plugin.follow-up.follow-up"
-        ));
+        assert!(!text.contains("menu \"app\""), "{text}");
+        assert_eq!(
+            layout.menus.get("app"),
+            crate::default_layout().menus.get("app")
+        );
     }
 
     #[test]
@@ -599,6 +559,33 @@ mod tests {
             text,
             "layout \"mine\" {\n    window \"main\" {\n        split \"horizontal\" sizes=\"1fr 280px 2fr\" {\n            folder-tree\n            plugin-panel \"follow-up.due\"\n            message-list\n        }\n    }\n}\n"
         );
+    }
+
+    /// A manifest with only menu placements proposes nothing (R10): its
+    /// commands appear in the menus' plug-in slots without a layout write.
+    #[test]
+    fn menu_placements_alone_propose_nothing() {
+        let m = manifest(
+            r#"{"commands":[{"id":"follow-up","title":"F"}],
+                "placements":[
+                    {"menu":"context:message-list.row","before":"mail.delete","command":"follow-up"},
+                    {"menu":"app","command":"follow-up"}
+                ]}"#,
+        );
+        assert_eq!(place(None, &m), None);
+        // A plug-in item an earlier version wrote stays an ordinary item.
+        let mine = "layout \"mine\" extends=\"default\" {
+    menu \"app\" {
+        item \"plugin.follow-up.follow-up\"
+    }
+}
+";
+        assert_eq!(place(Some(mine), &m), None);
+        let layout = parse_layout_all(mine, LAYOUT_FILE).unwrap();
+        assert!(matches!(
+            layout.menus["app"].as_slice(),
+            [MenuItem::Action(item)] if item.action == "plugin.follow-up.follow-up"
+        ));
     }
 
     #[test]

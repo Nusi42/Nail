@@ -419,7 +419,10 @@ message to the Junk folder; **Not junk** moves it back. When a message is
 junk, the reader says so above it (and who decided) with a **Not junk**
 button. Nail's own junk filter is set up per account in Settings → **Mail & junk**
 (the junk filter card): turn it on, choose the threshold and how much training it needs,
-see how far it is, or reset it. See
+see how far it is, or reset it. Once it has enough training, **Run junk
+filter** (right-click messages) and **Run junk filter on this folder**
+(right-click a folder) check mail you already have; **Undo** puts the run
+back. See
 [Junk mail, snooze and notifications](junk-snooze-notifications.md#junk-mail).
 
 ## Messages that are not downloaded yet

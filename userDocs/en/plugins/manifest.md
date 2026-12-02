@@ -88,9 +88,14 @@ At most 100 commands.
 
 ## `contributes.placements`
 
-Where Nail suggests putting the plug-in's commands and panels. On install
-Nail shows the suggested lines for `layout.kdl` and writes them only when
-you confirm; afterwards they are ordinary lines you can move or delete.
+Where Nail suggests putting the plug-in's commands and panels. For
+toolbar items and panels, Nail shows the suggested lines for `layout.kdl`
+on install and writes them only when you confirm; afterwards they are
+ordinary lines you can move or delete. **Menu items are not written into
+`layout.kdl`:** while the plug-in is on, its menu commands appear in the
+named menu's plug-in group (the menu's `slot "plugins"`, see
+[Menus](../layout-reference.md#menus)) and disappear when it is turned off
+or removed.
 
 Each placement has exactly one of `toolbar`, `menu` or `panel`, and at most
 one of `after` or `before`:
@@ -98,12 +103,26 @@ one of `after` or `before`:
 | Kind | Example | Result in `layout.kdl` |
 | --- | --- | --- |
 | Toolbar item | `{ "toolbar": "reader", "command": "follow-up", "after": "mail.forward" }` | `item "plugin.follow-up.follow-up"` in `toolbar "reader"`, after `mail.forward` |
-| Menu item | `{ "menu": "context:message-list.row", "command": "follow-up" }` | an item in that menu (`app` or `context:<part>`) |
+| Menu item | `{ "menu": "context:message-list.row", "command": "follow-up" }` | nothing: the command shows in that menu's plug-in group while the plug-in is on (`app` or `context:<part>`) |
 | Panel | `{ "panel": "due", "after": "message-view" }` | `plugin-panel "follow-up.due"` after the first `message-view`; at the end of the main window when there is none |
 
 `command` must name a command of the manifest, `panel` a panel of the
-manifest. `after` / `before` name an action (toolbars, menus) or a widget
-kind (panels). At most 100 placements.
+manifest. `after` / `before` name an action (toolbars) or a widget kind
+(panels); menu items keep the manifest's order inside the plug-in group,
+so `after` / `before` do not apply to them. At most 100 placements.
+
+In a menu's plug-in group, plug-ins are sorted by name and their commands
+keep the manifest's order. A plug-in with one or two commands in a menu
+shows them directly; with more, they go into a submenu named after the
+plug-in; when a menu has more than four plug-in commands in all, they all
+go into one **Plug-ins** submenu. At most eight commands per plug-in and
+menu are shown. Users hide one with `hide "plugin.<id>.<command>"` in the
+menu (or **Customize menus…**).
+
+> **Earlier versions** wrote menu placements into `layout.kdl` as
+> `item "plugin.<id>.<command>"` lines. Those lines keep working as ordinary
+> items; you can delete them, since the plug-in group now shows the command
+> anyway in menus that have the slot.
 
 ## `contributes.keys`
 

@@ -502,6 +502,26 @@ menu opened with Shift+right-click) writes exactly this form for you.
 Defining the whole menu again (without `extends`) replaces the default
 menu instead, and later default entries do not arrive.
 
+When you customize a menu, Nail compares your order with the default menu
+and writes as few `move` lines as it can: the entries that kept their
+default order stay, the others move next to their new neighbours.
+Separators, headings and the plug-in slot stay where the default has them.
+Choosing the default order and no hidden entries again removes the node;
+**Reset** removes it too. In a layout without `extends="default"`, or for a
+menu your layout defines whole, the menu is written whole instead (with its
+`hide` lines).
+
+An action that `hide` or `move` names must exist: an action of the layout
+(defined in `actions`, or used by an item, key or the rail) or a plug-in
+command (`plugin.<id>.<command>`, which is never checked, since the plug-in
+may be off). A misspelt one is reported as an error of the file, with the
+menu it is in.
+
+Plug-in items that earlier versions of Nail wrote into a menu on install
+(`item "plugin.<id>.<command>"`) stay ordinary items and keep working. You
+can delete them: in a menu with `slot "plugins"` the command now shows
+there anyway while its plug-in is on.
+
 Parts with a context menu:
 
 | Part | Where | Shortcuts shown from context |

@@ -114,14 +114,14 @@ fn only_of(actor: &str) -> Option<String> {
 /// action's, or the write's main action for the steps of an agent's
 /// write), and the batch of the parts or steps before.
 #[derive(Debug, Clone, Copy)]
-struct Batch<'a> {
-    actor: &'a str,
-    kind: MailActionKind,
-    into: Option<i64>,
+pub(crate) struct Batch<'a> {
+    pub(crate) actor: &'a str,
+    pub(crate) kind: MailActionKind,
+    pub(crate) into: Option<i64>,
 }
 
 /// A mail action that reached no message.
-fn no_messages() -> crate::error::CoreError {
+pub(crate) fn no_messages() -> crate::error::CoreError {
     nail_mcp::mail_steps::no_messages().into()
 }
 
@@ -140,12 +140,12 @@ enum Gone {
 }
 
 /// The messages a set of targets resolves to.
-struct Resolved {
-    messages: Vec<TargetMessage>,
+pub(crate) struct Resolved {
+    pub(crate) messages: Vec<TargetMessage>,
     /// The distinct conversations the rows reached: two rows of one
     /// conversation (two search hits in it) count once, so there are
     /// never more conversations than messages.
-    conversations: u32,
+    pub(crate) conversations: u32,
 }
 
 impl Resolved {
@@ -193,7 +193,7 @@ impl Service {
     /// `fresh` for a list without one — minus the messages stored after the
     /// mark. No limit on the messages: large actions run in parts
     /// ([`MAIL_ACTION_PART_MESSAGES`]).
-    async fn resolve_targets(
+    pub(crate) async fn resolve_targets(
         &self,
         targets: &[MessageTarget],
         action: &MailAction,
@@ -870,7 +870,7 @@ impl Service {
     }
 
     /// Applies a part's planned operations in one store transaction.
-    async fn apply_planned(
+    pub(crate) async fn apply_planned(
         &self,
         operations: Vec<Operation>,
         now: i64,

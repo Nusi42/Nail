@@ -7,6 +7,7 @@ use indexmap::IndexMap;
 use kdl::{KdlEntry, KdlNode};
 use nail_api::config::layout::used_actions;
 use nail_api::menus::MENU_SLOTS;
+use nail_api::plugins::PLUGIN_ACTION_PREFIX;
 use nail_api::views::{NAV_RAIL_WIDGET, SETTINGS_PAGE_WIDGET, VIEW_HOST_WIDGET};
 use nail_api::windows::{WindowFrame, WindowInstances, WindowSize};
 use nail_api::{
@@ -205,6 +206,9 @@ impl LayoutFile {
             if let Some(items) = self.menus.get_mut(&name) {
                 *items = crate::menu_changes::apply(items, &changes);
             }
+            // Kept (already applied) so resolution can check the actions
+            // they name.
+            self.menu_changes.insert(name, changes);
         }
         if overlay.views.is_some() {
             self.views = overlay.views;
@@ -1797,13 +1801,14 @@ impl LayoutFile {
         self.check_shell(&views, &rail, &settings_page, &mut errors);
         let presets = self.presets.clone().unwrap_or_default();
         self.check_presets(&presets, &mut errors);
+        let used = used_actions(&keys, self.toolbars.values(), self.menus.values(), &rail);
+        self.check_menu_refs(&used, &mut errors);
         if !errors.is_empty() {
             return Err(errors);
         }
 
         // Every used action gets an entry in `actions`.
         let mut actions = self.actions.clone();
-        let used = used_actions(&keys, self.toolbars.values(), self.menus.values(), &rail);
         for action in used {
             if !actions.contains_key(action) {
                 actions.insert(action.to_owned(), ActionDef::default());
@@ -1839,6 +1844,52 @@ impl LayoutFile {
                 .collect(),
             presets,
         })
+    }
+
+    /// R10 check (ADR 0264): every action a menu's `hide` or a sparse
+    /// change's `move` names is one the layout knows (defined in `actions`
+    /// or used by an item, key or rail entry), so a misspelt id is reported
+    /// instead of silently changing nothing. Plug-in commands are not
+    /// checked: their plug-in may be disabled or not installed yet.
+    fn check_menu_refs(&self, used: &[&str], errors: &mut Vec<ConfigError>) {
+        fn hides(items: &[MenuItem], out: &mut Vec<MenuItemRef>) {
+            for item in items {
+                match item {
+                    MenuItem::Hide(reference) => out.push(reference.clone()),
+                    MenuItem::Submenu { items, .. } => hides(items, out),
+                    _ => {}
+                }
+            }
+        }
+        let loc = &self.name.loc;
+        for (menu, items) in &self.menus {
+            let mut refs = Vec::new();
+            hides(items, &mut refs);
+            if let Some(changes) = self.menu_changes.get(menu) {
+                for change in &changes.moves {
+                    refs.push(change.item.clone());
+                    refs.push(match &change.to {
+                        MenuAnchor::Before(anchor) | MenuAnchor::After(anchor) => anchor.clone(),
+                    });
+                }
+            }
+            let mut reported: Vec<&str> = Vec::new();
+            for reference in &refs {
+                let action = reference.action.as_str();
+                let known = action.starts_with(PLUGIN_ACTION_PREFIX)
+                    || self.actions.contains_key(action)
+                    || used.contains(&action);
+                if !known && !reported.contains(&action) {
+                    reported.push(action);
+                    errors.push(ConfigError::invalid(
+                        loc,
+                        msg("config-menu-action-unknown")
+                            .arg("action", action)
+                            .arg("menu", menu.as_str()),
+                    ));
+                }
+            }
+        }
     }
 
     /// M5d check: a preset arranges an existing window. Panes it names that

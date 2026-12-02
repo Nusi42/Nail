@@ -353,13 +353,6 @@ fn menu_items(items: &[MenuItem], depth: usize, style: &Style) -> Option<String>
     Some(out)
 }
 
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "R10 contract: used by `menu_changes`, whose first caller is P1's write-back"
-    )
-)]
 /// An item reference as one action spec (`"composer.set-mode plain"`), the
 /// form of `move`'s `before=` / `after=` (R10). `None` for an argument the
 /// spec cannot hold (a string with a quote, an object, an array).
@@ -383,13 +376,6 @@ fn item_spec(reference: &MenuItemRef) -> Option<String> {
 
 /// `menu "<name>" extends="default" { hide …; move … }` (R10, ADR 0264).
 /// `None` when a reference cannot be written.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "R10 contract: the menu editor's write-back (P1) is its first caller"
-    )
-)]
 pub(crate) fn menu_changes(
     name: &str,
     changes: &MenuChanges,

@@ -11,7 +11,7 @@
 
 use kdl::{KdlDocument, KdlNode, KdlValue};
 use nail_api::{
-    ApiError, ErrorCode, LayoutNodeRef, LayoutPatch, LocalizedMessage, ToolbarItem,
+    ApiError, ErrorCode, LayoutNodeRef, LayoutPatch, LocalizedMessage, MenuItem, ToolbarItem,
     ToolbarOverflow, ToolbarSettings,
 };
 use serde_json::Value;
@@ -476,6 +476,56 @@ impl LayoutEditor {
         sites
     }
 
+    /// Removes every `<kind> "<name>"` node of the file (also inside a
+    /// `<kind>s` block, which goes when it is left empty).
+    pub(crate) fn remove_named(&mut self, kind: &str, name: &str) {
+        let style = self.style.clone();
+        let sites = Self::named_sites(self.body(), kind, name);
+        let mut emptied = Vec::new();
+        for &(block, index) in sites.iter().rev() {
+            let body = self.body();
+            match block {
+                None => remove_node(body, index, &style),
+                Some(top) => {
+                    let inner = body.nodes_mut()[top].ensure_children();
+                    remove_node(inner, index, &style);
+                    if inner.nodes().is_empty() && !emptied.contains(&top) {
+                        emptied.push(top);
+                    }
+                }
+            }
+        }
+        emptied.sort_unstable_by(|a, b| b.cmp(a));
+        for top in emptied {
+            remove_node(self.body(), top, &style);
+        }
+    }
+
+    /// Writes a whole menu: the file's last `menu "<name>"` node replaced
+    /// (also a sparse change of it, R10), else a new node at the end.
+    pub(crate) fn set_menu(&mut self, name: &str, items: &[MenuItem]) -> Result<(), EditError> {
+        let style = self.style.clone();
+        let plain = || invalid(msg("config-edit-plain-values"));
+        let sites = Self::named_sites(self.body(), "menu", name);
+        match sites.last() {
+            None => {
+                let text = render::menu(name, items, 1, &style).ok_or_else(plain)?;
+                self.append(&text);
+            }
+            Some(&(block, index)) => {
+                let depth = if block.is_some() { 2 } else { 1 };
+                let text = render::menu(name, items, depth, &style).ok_or_else(plain)?;
+                let body = self.body();
+                let parent = match block {
+                    None => body,
+                    Some(top) => body.nodes_mut()[top].ensure_children(),
+                };
+                replace_rendered(parent, index, &text);
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn set_toolbar(
         &mut self,
         name: &str,
@@ -569,26 +619,7 @@ impl LayoutEditor {
     /// file gets the default items written back.
     fn reset_toolbar(&mut self, name: &str) -> Result<(), EditError> {
         check_toolbar_name(name)?;
-        let style = self.style.clone();
-        let sites = Self::named_sites(self.body(), "toolbar", name);
-        let mut emptied = Vec::new();
-        for &(block, index) in sites.iter().rev() {
-            let body = self.body();
-            match block {
-                None => remove_node(body, index, &style),
-                Some(top) => {
-                    let inner = body.nodes_mut()[top].ensure_children();
-                    remove_node(inner, index, &style);
-                    if inner.nodes().is_empty() && !emptied.contains(&top) {
-                        emptied.push(top);
-                    }
-                }
-            }
-        }
-        emptied.sort_unstable_by(|a, b| b.cmp(a));
-        for top in emptied {
-            remove_node(self.body(), top, &style);
-        }
+        self.remove_named("toolbar", name);
         if !self.sparse
             && let Some(items) = default_layout().toolbars.get(name)
         {

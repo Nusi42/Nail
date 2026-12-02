@@ -216,6 +216,18 @@ impl Service {
                         .await?,
                 }
             }
+            // R10: the junk filter runs on the messages the session sees,
+            // as its own batch.
+            Request::RunJunkFilter { targets } => {
+                let filter = (!full(&access)).then(|| grant_filter(&access));
+                crate::junk_run::run(
+                    self,
+                    &targets,
+                    filter.as_ref(),
+                    &crate::mail_actions::remote_actor(&ctx.session.id),
+                )
+                .await?
+            }
             Request::UndoMailAction { batch_id } => Response::Queued {
                 op_ids: self
                     .undo_mail_action(

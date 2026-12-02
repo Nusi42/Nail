@@ -290,6 +290,19 @@ pub fn class_of(settings: &JunkSettings, percent: u8) -> JunkClass {
     }
 }
 
+/// Messages of each class the classifier needs before it classifies
+/// ([`JunkSettings::min_training`], at least one).
+fn needed(settings: &JunkSettings) -> u32 {
+    settings.min_training.max(1)
+}
+
+/// Whether an account's classifier has enough training to classify: both
+/// classes reached [`JunkSettings::min_training`] (`JunkStatus::ready`).
+pub fn is_ready(settings: &JunkSettings, trained: Trained) -> bool {
+    let needed = needed(settings);
+    trained.junk >= needed && trained.ham >= needed
+}
+
 /// Classifies a message of an account from its tokens.
 pub fn classify<S: JunkStore>(
     store: &S,
@@ -299,9 +312,11 @@ pub fn classify<S: JunkStore>(
     tokens: &[String],
 ) -> Result<Classification, S::Error> {
     let trained = store.trained(account)?;
-    let needed = settings.min_training.max(1);
-    if trained.junk < needed || trained.ham < needed {
-        return Ok(Classification::NotReady { trained, needed });
+    if !is_ready(settings, trained) {
+        return Ok(Classification::NotReady {
+            trained,
+            needed: needed(settings),
+        });
     }
     let counts = store.token_counts(account, tokens)?;
     let scored = score(params, tokens, &counts, trained);
@@ -508,6 +523,68 @@ pub fn plan_mark(
         ops.push(move_to(&ids, account, FolderRole::Inbox));
     }
     ops
+}
+
+/// What a run of the junk filter on demand does with one message (R10,
+/// ADR 0264).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RunOutcome {
+    /// Left alone: the user decided about it (a verdict of the user, or
+    /// `$Junk` / `$NotJunk` set by them here or in another client), or it
+    /// lies in Junk or Trash already.
+    Skipped,
+    /// Left alone: its account's classifier lacks training.
+    NotReady,
+    /// Scored and not junk (also when unsure).
+    Clean,
+    /// Junk, moved to the Junk folder.
+    Moved,
+    /// Junk, only marked with `$Junk` (moving is off, or the account has
+    /// no Junk folder).
+    Marked,
+}
+
+/// Whether a run of the junk filter leaves a message alone without
+/// scoring it ([`RunOutcome::Skipped`]): `user_verdict` = the stored
+/// verdict is the user's.
+pub fn run_skips(facts: &MessageFacts<'_>, user_verdict: bool) -> bool {
+    user_verdict
+        || facts.has(JUNK_KEYWORD)
+        || facts.has(NOT_JUNK_KEYWORD)
+        || matches!(facts.folder_role, FolderRole::Junk | FolderRole::Trash)
+}
+
+/// What a run of the junk filter does with a message it did not skip
+/// ([`run_skips`]), and the writes: junk gets `$Junk` and — with
+/// [`JunkSettings::move_to_junk`] and a Junk folder (`junk_folder`) — moves
+/// there. An unsure score is not junk. The run never trains and never
+/// deletes; it ignores [`JunkSettings::enabled`] (that switch is about
+/// arriving mail).
+pub fn plan_run(
+    settings: &JunkSettings,
+    facts: &MessageFacts<'_>,
+    account: &AccountId,
+    classification: &Classification,
+    junk_folder: bool,
+) -> (RunOutcome, Vec<TriageOp>) {
+    let junk = match classification.verdict() {
+        None => return (RunOutcome::NotReady, Vec::new()),
+        Some(verdict) => verdict.junk,
+    };
+    if !junk {
+        return (RunOutcome::Clean, Vec::new());
+    }
+    let ids: Vec<MessageId> = facts.message_id.cloned().into_iter().collect();
+    let mut ops = vec![TriageOp::AddKeyword {
+        message_ids: ids.clone(),
+        keyword: JUNK_KEYWORD.to_owned(),
+    }];
+    if settings.move_to_junk && junk_folder {
+        ops.push(move_to(&ids, account, FolderRole::Junk));
+        (RunOutcome::Moved, ops)
+    } else {
+        (RunOutcome::Marked, ops)
+    }
 }
 
 fn move_to(ids: &[MessageId], account: &AccountId, role: FolderRole) -> TriageOp {
@@ -1090,6 +1167,109 @@ mod tests {
         // Not junk outside Junk: keywords only.
         let ops = plan_mark(&settings(), &facts, &a, false);
         assert!(ops.is_empty(), "{ops:?}");
+    }
+
+    #[test]
+    fn ready_needs_both_classes_trained() {
+        let s = settings();
+        assert!(!is_ready(&s, Trained { junk: 5, ham: 4 }));
+        assert!(!is_ready(&s, Trained { junk: 4, ham: 5 }));
+        assert!(is_ready(&s, Trained { junk: 5, ham: 5 }));
+        // At least one of each, whatever the settings say.
+        let none = JunkSettings {
+            min_training: 0,
+            ..JunkSettings::default()
+        };
+        assert!(!is_ready(&none, Trained::default()));
+        assert!(is_ready(&none, Trained { junk: 1, ham: 1 }));
+    }
+
+    fn scored(s: &JunkSettings, percent: u8) -> Classification {
+        Classification::Scored {
+            score: Score {
+                probability: f64::from(percent) / 100.0,
+                percent,
+                clues: 1,
+            },
+            class: class_of(s, percent),
+        }
+    }
+
+    #[test]
+    fn a_run_skips_the_users_decisions_and_junk_or_trash() {
+        let id = MessageId::from("m");
+        let skips = |role: FolderRole, keywords: &[&str], user: bool| {
+            let keywords: Vec<String> = keywords.iter().map(|k| (*k).to_owned()).collect();
+            let facts = MessageFacts {
+                message_id: Some(&id),
+                folder_role: role,
+                keywords: &keywords,
+            };
+            run_skips(&facts, user)
+        };
+        assert!(!skips(FolderRole::Inbox, &[], false));
+        assert!(!skips(FolderRole::Archive, &["$label1"], false));
+        assert!(skips(FolderRole::Inbox, &[], true));
+        assert!(skips(FolderRole::Junk, &[], false));
+        assert!(skips(FolderRole::Trash, &[], false));
+        assert!(skips(FolderRole::Archive, &["$junk"], false));
+        assert!(skips(FolderRole::Archive, &[NOT_JUNK_KEYWORD], false));
+    }
+
+    #[test]
+    fn a_run_moves_or_marks_junk_and_leaves_the_rest() {
+        let id = MessageId::from("m");
+        let facts = MessageFacts {
+            message_id: Some(&id),
+            folder_role: FolderRole::Inbox,
+            keywords: &[],
+        };
+        let s = settings();
+        let not_ready = Classification::NotReady {
+            trained: Trained::default(),
+            needed: 5,
+        };
+        assert_eq!(
+            plan_run(&s, &facts, &acct(), &not_ready, true),
+            (RunOutcome::NotReady, vec![])
+        );
+        // Not junk, and unsure, stay.
+        for percent in [5, 50] {
+            assert_eq!(
+                plan_run(&s, &facts, &acct(), &scored(&s, percent), true),
+                (RunOutcome::Clean, vec![])
+            );
+        }
+        let junk = scored(&s, 99);
+        let mark = TriageOp::AddKeyword {
+            message_ids: vec![id.clone()],
+            keyword: JUNK_KEYWORD.to_owned(),
+        };
+        assert_eq!(
+            plan_run(&s, &facts, &acct(), &junk, true),
+            (
+                RunOutcome::Moved,
+                vec![
+                    mark.clone(),
+                    move_to(std::slice::from_ref(&id), &acct(), FolderRole::Junk)
+                ]
+            )
+        );
+        // Without a Junk folder, or with moving off: only marked. The
+        // classifier being off for arriving mail does not matter.
+        assert_eq!(
+            plan_run(&s, &facts, &acct(), &junk, false),
+            (RunOutcome::Marked, vec![mark.clone()])
+        );
+        let stay = JunkSettings {
+            enabled: false,
+            move_to_junk: false,
+            ..settings()
+        };
+        assert_eq!(
+            plan_run(&stay, &facts, &acct(), &junk, true),
+            (RunOutcome::Marked, vec![mark])
+        );
     }
 
     proptest! {

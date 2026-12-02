@@ -4,8 +4,9 @@ Plug-ins add commands, dialogs and panels to Nail, check and sort mail,
 extend the composer, preview attachments, run small jobs in the
 background and offer tools to AI agents. They run inside Nail in a
 sandbox, one per plug-in, and can only do what you allow when you install
-them. Their buttons, menus and panels are ordinary lines in `layout.kdl`
-that you can move or delete, and your theme styles them like the rest of
+them. Their buttons and panels are ordinary lines in `layout.kdl` that
+you can move or delete, their menu commands appear in the menus' plug-in
+group while they are on, and your theme styles them like the rest of
 Nail.
 
 A plug-in can **read** mail (if you allow it), **change** your data —
@@ -54,8 +55,10 @@ after installing. **Install** installs exactly the package that was
 checked: if the file changed in between, Nail says so and you check it
 again.
 
-Then Nail proposes where its buttons, menu items, shortcuts and panels go
-in your `layout.kdl`: every proposed item with a check box, all ticked.
+Then Nail proposes where its buttons, shortcuts and panels go in your
+`layout.kdl`: every proposed item with a check box, all ticked. Menu
+commands need no place: they show in the plug-in group of the menus the
+plug-in names, without changing `layout.kdl`.
 **Add … to the layout** writes the ticked items (the previous `layout.kdl`
 is backed up, and **Undo** restores it); **Not now** writes nothing. A
 shortcut the plug-in suggests is never added when you (or Nail's defaults)
@@ -106,7 +109,11 @@ follows your notification settings (switch and quiet hours).
 
 ## Where plug-ins show up
 
-- **Toolbars, menus and keys**: plug-in commands, placed in `layout.kdl`.
+- **Toolbars and keys**: plug-in commands, placed in `layout.kdl`.
+- **Right-click menus**: plug-in commands in the menu's plug-in group
+  (`slot "plugins"`), while the plug-in is on; `hide
+  "plugin.<id>.<command>"` leaves one out
+  ([Menus](../layout-reference.md#menus)).
 - **Panels**: `plugin-panel "<plugin-id>.<panel>"` in `layout.kdl`.
 - **The reader**: banners and badges of [open hooks](hooks.md#on-open),
   previews of attachments, and plug-in entries in the attachment and link

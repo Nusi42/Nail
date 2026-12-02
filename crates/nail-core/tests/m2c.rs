@@ -495,15 +495,25 @@ async fn mcp_settings_and_rules_from_messages() {
     );
 }
 
-/// R10 contract (ADR 0264): `RunJunkFilter` is part of the API; the core
-/// answers it `unsupported` until the junk filter run lands.
+/// R10 (ADR 0264): `RunJunkFilter` refuses while no account of its
+/// targets has a trained classifier, and refuses targets that reach
+/// nothing like `ApplyMailAction`. The run itself is tested against the
+/// mock servers (`m2c_wired.rs`).
 #[tokio::test]
-async fn run_junk_filter_is_answered() {
+async fn run_junk_filter_needs_a_trained_classifier() {
     let fixture = open();
     let s = &fixture.service;
     let message = demo_message(s).await;
     let request = Request::RunJunkFilter {
         targets: vec![nail_api::MessageTarget::message(message)],
     };
-    assert_eq!(error_of(s.handle(request).await).0, ErrorCode::Unsupported);
+    assert_eq!(
+        error_of(s.handle(request).await),
+        (
+            ErrorCode::InvalidRequest,
+            Some(nail_api::triage::JUNK_RUN_NOT_READY.to_owned())
+        )
+    );
+    let none = Request::RunJunkFilter { targets: vec![] };
+    assert_eq!(error_of(s.handle(none).await).0, ErrorCode::InvalidRequest);
 }

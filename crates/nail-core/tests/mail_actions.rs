@@ -482,6 +482,99 @@ async fn session_without_sent(f: &Fixture, name: &str) -> (Folder, RemoteSession
     (sent, ctx)
 }
 
+/// R10 (ADR 0264): a remote session runs the junk filter on what its
+/// grant shows, as its own batch; a message outside the grant is refused.
+#[tokio::test]
+async fn a_remote_session_runs_the_junk_filter_within_its_grant() {
+    let f = setup();
+    let (inbox, row) = inbox_nightingale(&f).await;
+    let (sent, ctx) = session_without_sent(&f, "junk-run").await;
+    let run = |targets: Vec<MessageTarget>| Request::RunJunkFilter { targets };
+    let refused = f
+        .service
+        .handle_remote(&ctx, run(whole(&row, &inbox)))
+        .await;
+    assert_eq!(
+        error_of(&refused),
+        (
+            ErrorCode::InvalidRequest,
+            Some(nail_api::triage::JUNK_RUN_NOT_READY.to_owned())
+        )
+    );
+    // Train the classifier with two other messages of the Inbox.
+    let others: Vec<MessageId> = f
+        .service
+        .store()
+        .list_messages(&inbox.id, 0, 100)
+        .unwrap()
+        .messages
+        .into_iter()
+        .filter(|m| m.thread_id.as_ref() != Some(&row.id))
+        .map(|m| m.id)
+        .take(2)
+        .collect();
+    let settings = nail_api::triage::JunkSettings {
+        min_training: 1,
+        ..nail_api::triage::JunkSettings::default()
+    };
+    // The demo account is not configured: its settings go to the store.
+    f.service
+        .store()
+        .set_junk_settings(&AccountId::new(DEMO_ACCOUNT_ID), &settings)
+        .unwrap();
+    for (id, junk) in others.into_iter().zip([true, false]) {
+        let marked = f
+            .service
+            .handle(Request::MarkJunk {
+                message_ids: vec![id],
+                junk,
+            })
+            .await;
+        assert!(matches!(marked, Response::Queued { .. }), "{marked:?}");
+    }
+    let resolved = match f
+        .service
+        .handle_remote(
+            &ctx,
+            Request::ResolveMailTargets {
+                targets: whole(&row, &inbox),
+                action: MailAction::Junk { junk: true },
+            },
+        )
+        .await
+    {
+        Response::MailTargets { resolution } => resolution,
+        other => panic!("{other:?}"),
+    };
+    let result = match f
+        .service
+        .handle_remote(&ctx, run(whole(&row, &inbox)))
+        .await
+    {
+        Response::JunkFilterRan { result } => result,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(
+        result.checked + result.skipped + result.not_ready,
+        resolved.messages,
+        "{result:?}"
+    );
+    // A message the grant hides is refused.
+    let in_sent = f
+        .service
+        .store()
+        .list_messages(&sent.id, 0, 1)
+        .unwrap()
+        .messages
+        .remove(0)
+        .id;
+    let hidden = f
+        .service
+        .handle_remote(&ctx, run(vec![MessageTarget::message(in_sent)]))
+        .await;
+    assert_eq!(error_of(&hidden).0, ErrorCode::Forbidden);
+}
+
 #[tokio::test]
 async fn a_remote_session_acts_on_what_its_grant_shows_and_undoes_its_own() {
     let f = setup();

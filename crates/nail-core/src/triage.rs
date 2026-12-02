@@ -161,8 +161,13 @@ async fn junk_status(service: &Service, account_id: AccountId) -> Result<Respons
         .store()
         .call(move |s| Ok((s.junk_settings(&id)?, s.junk_stats(&id)?)))
         .await?;
-    let ready =
-        stats.trained_junk >= settings.min_training && stats.trained_ham >= settings.min_training;
+    let ready = nail_triage::classifier::is_ready(
+        &settings,
+        nail_triage::classifier::Trained {
+            junk: stats.trained_junk,
+            ham: stats.trained_ham,
+        },
+    );
     Ok(Response::JunkStatus {
         status: JunkStatus {
             account_id,

@@ -215,6 +215,7 @@ config-menu-slot-unknown = unknown menu slot `{ $name }` (known: { $slots })
 config-menu-changes-unexpected = unexpected `{ $node }` in menu changes (a menu with extends="default" holds only hide and move)
 config-menu-move-anchor = `move` needs exactly one of before= and after=
 config-menu-extends-needs-base = a menu with extends="default" changes the default menu: the layout must extend the defaults too (layout "…" extends="default")
+config-menu-action-unknown = unknown action `{ $action }` in menu `{ $menu }` (hide and move name an action of the layout or a plug-in command)
 
 ## Layout edits from the UI (write-back)
 

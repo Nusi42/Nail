@@ -145,7 +145,9 @@ crates/nail-config     theme.kdl / layout.kdl / accounts.kdl parsing, defaults, 
                        fallback; every ConfigError / rule issue carries a LocalizedMessage) (ADRs 0043, 0046);
                        M2d: `plugin-panel "<plugin>.<panel>"` + `plugin-manager` widgets (widgets/plugins.rs;
                        the pre-M2d `plugin.<id>.<name>` kind is refused), src/plugins.rs placement writer
-                       (`placement_layout`, format preserving) + `InstalledPlugins` for merge conflicts
+                       (`placement_layout`, format preserving; toolbars, keys, panels — R10: menu placements
+                       are not written, the UI fills `slot "plugins"` from `ListPlugins` manifests) +
+                       `InstalledPlugins` for merge conflicts
                        (`preview_merge_with`, `ConfigManager::set_installed_plugins / preview_placements`)
                        (ADRs 0050, 0055);
                        M3a: accounts.kdl `calendar-subscription` / `caldav` / `carddav` nodes (read, write,
@@ -1913,3 +1915,9 @@ The contract, integration and review notes of each wave, in short; the ADRs name
   `ContextTarget.link` / `.address`; disabled stubs `actions/pending.ts` (`features/mail-actions/r10.ts`,
   `features/pim/r10.ts`, `features/menus/r10.ts`); mocks `api/mockMailActions.ts` (`RunJunkFilter`),
   `features/menus/mock.ts` (menu patches); texts `mail-menus.ftl`, `pim-menus.ftl`, `menus-editor.ftl`.
+- Core (ADR 0265): `junk_run.rs` scores with `nail_triage::classifier::{run_skips, plan_run, is_ready}` (no
+  training, no verdicts), in parts of `MAIL_ACTION_PART_MESSAGES` through `Service::resolve_targets` /
+  `apply_planned` into one `junk` batch; remote sessions in `remote_access.rs`. `nail-config` `menu_changes.rs`
+  `changes_for` (fewest moves: a longest run in default order stays) behind `CustomizeMenu` / `ResetMenu`
+  (`LayoutEditor::set_menu` / `remove_named`); `LayoutFile::resolve` reports unknown actions of `hide` / `move`
+  (`config-menu-action-unknown`, plug-in commands exempt).

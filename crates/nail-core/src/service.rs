@@ -1323,7 +1323,9 @@ impl Service {
             | Request::UpdateNotificationSettings { .. }
             | Request::TestNotification) => crate::triage::handle(self, request).await?,
             // R10 (ADR 0264): the junk filter on demand.
-            Request::RunJunkFilter { targets } => crate::junk_run::run(self, &targets)?,
+            Request::RunJunkFilter { targets } => {
+                crate::junk_run::run(self, &targets, None, crate::mail_actions::USER_ACTOR).await?
+            }
             request @ (Request::GetFolderSyncPolicy { .. }
             | Request::SetFolderSyncPolicy { .. }
             | Request::FetchMessageBodies { .. }) => {

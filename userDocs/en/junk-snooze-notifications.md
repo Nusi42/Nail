@@ -28,6 +28,30 @@ Nail's filter gives each arriving message a junk score from 0 to 100:
 The filter starts working only after you have marked enough messages as junk
 **and** as not junk (10 of each by default). Until then it does nothing.
 
+### Running the junk filter on mail you already have
+
+The filter normally looks only at arriving mail. To check mail that is
+already there — for example after the filter learned enough — right-click
+messages and choose **Run junk filter**, or right-click a folder and choose
+**Run junk filter on this folder**. Both appear once the filter of the
+account has enough training.
+
+- Nail scores each message **without learning from it**, so running the
+  filter again never makes it more sure of its own mistakes.
+- Messages you decided about yourself (**Mark as junk** / **Not junk**, here
+  or in another mail program) are left alone, and so is mail already in
+  Junk or Trash. Messages of an account whose filter is not trained enough
+  are left alone too.
+- Junk is moved to the Junk folder (or only marked as junk when **Move junk
+  to the Junk folder** is off or the account has no Junk folder). An unsure
+  score is not junk.
+- Nail tells you how many messages it checked, how many it found and moved
+  or marked, and how many it left alone. **Undo** puts the whole run back.
+- This works whether or not the filter checks arriving mail (the
+  **Classify arriving mail with Nail's junk filter** switch). When no
+  account of the messages has a trained filter, Nail says so and changes
+  nothing.
+
 **Nail never deletes mail.** Junk is only marked and moved, so you can always
 get a message back. **Not junk** moves a message from the Junk folder
 back to the Inbox. You can undo a mark, and the filter forgets what it

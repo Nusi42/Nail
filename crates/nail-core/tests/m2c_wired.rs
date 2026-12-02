@@ -1,6 +1,6 @@
 //! M2c integration (ADR 0048) against the `demo-multi` mock servers:
 //! Sieve uploads and rule placement, vacation, junk training and
-//! classification, snooze with the adjustable clock, new-mail
+//! classification, the junk filter run on demand (R10), snooze with the adjustable clock, new-mail
 //! notifications and quiet hours, headers-only sync with on-demand bodies,
 //! and the server-side search fallback.
 
@@ -19,14 +19,16 @@ use std::time::Duration;
 use nail_api::rules::{Rule, RuleTrigger};
 use nail_api::sieve::{RulePlacement, SieveState, VacationSettings};
 use nail_api::triage::{
-    JunkSettings, JunkSource, NotificationKind, NotificationSettings, QuietHours,
+    JUNK_RUN_NOT_READY, JunkSettings, JunkSource, NotificationKind, NotificationSettings,
+    QuietHours,
 };
 use nail_api::{
-    AccountId, Event, FolderId, FolderRole, MessageId, MessageSummary, Request, Response,
-    SearchQuery,
+    AccountId, ErrorCode, Event, FolderId, FolderRole, MessageId, MessageSummary, MessageTarget,
+    Request, Response, SearchQuery,
 };
 use nail_core::Service;
 use nail_core::demo::{MULTI_HEADERS_ONLY_FOLDER, MULTI_WORK_ID, start_demo_multi};
+use nail_core::testing::error_of;
 use serde_json::json;
 use tokio::sync::broadcast;
 
@@ -394,18 +396,259 @@ async fn the_server_script_is_tracked_across_failures_renames_and_deletion() {
     f.service.shutdown().await;
 }
 
+/// A message the tests' junk classifier learns as junk.
+const SPAM: &str = concat!(
+    "Congratulations winner! Claim your lottery prize money now, cheap pills, ",
+    "exclusive casino bonus, click here to claim the prize today"
+);
+/// A message it learns as not junk.
+const HAM: &str = "Notes from the design review meeting about the parser and the release plan";
+
+/// Saves the work account's junk settings.
+async fn set_junk_settings(f: &Fixture, settings: JunkSettings) {
+    assert!(matches!(
+        f.service
+            .handle(Request::UpdateJunkSettings {
+                account_id: MULTI_WORK_ID.into(),
+                settings,
+            })
+            .await,
+        Response::JunkStatus { .. }
+    ));
+}
+
+/// The junk status of the work account.
+async fn junk_status(f: &Fixture) -> nail_api::triage::JunkStatus {
+    let Response::JunkStatus { status } = f
+        .service
+        .handle(Request::GetJunkStatus {
+            account_id: MULTI_WORK_ID.into(),
+        })
+        .await
+    else {
+        panic!("no status")
+    };
+    status
+}
+
+/// `RunJunkFilter` on `targets`: its result.
+async fn run_junk_filter(
+    f: &Fixture,
+    targets: Vec<MessageTarget>,
+) -> nail_api::triage::JunkRunResult {
+    match f.service.handle(Request::RunJunkFilter { targets }).await {
+        Response::JunkFilterRan { result } => result,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// R10 (ADR 0264): "Run junk filter" on a selection and on the whole
+/// Inbox. The classifier scores without learning; the user's decisions
+/// (a verdict here, `$NotJunk` from another client) stay untouched; the
+/// junk found moves to Junk as one batch that one undo restores.
+#[tokio::test]
+async fn running_the_junk_filter_moves_junk_once_and_undo_restores_it() {
+    let f = setup().await;
+    synced(&f).await;
+    // Arriving mail is not classified (the classifier is off) and the
+    // server's keywords are not verdicts: only the run decides.
+    let settings = JunkSettings {
+        enabled: false,
+        min_training: 1,
+        threshold: 60,
+        honor_server_flags: false,
+        ..JunkSettings::default()
+    };
+    set_junk_settings(&f, settings).await;
+    let spam = SPAM;
+    let ham = HAM;
+    deliver(&f, "Trained lottery winner", spam);
+    deliver(&f, "Trained design review", ham);
+    deliver(&f, "Fresh lottery winner", spam);
+    deliver(&f, "Second lottery winner", spam);
+    deliver(&f, "Fresh design review", ham);
+    // Decided "not junk" in another client.
+    f.demo
+        .control(
+            "imap-deliver",
+            &json!({
+                "raw": format!("From: Someone <someone@example.net>\r\nSubject: Kept lottery winner\r\n\
+                        Date: Wed, 30 Sep 2026 09:00:00 +0000\r\nMessage-ID: <kept@example.net>\r\n\r\n{spam}\r\n"),
+                "flags": ["$NotJunk"],
+            }),
+        )
+        .unwrap();
+    let subjects = [
+        "Trained lottery winner",
+        "Trained design review",
+        "Fresh lottery winner",
+        "Second lottery winner",
+        "Fresh design review",
+        "Kept lottery winner",
+    ];
+    eventually("everything arrived", || async {
+        for subject in subjects {
+            if in_folder(&f.service, FolderRole::Inbox, subject)
+                .await
+                .is_none()
+            {
+                return false;
+            }
+        }
+        true
+    })
+    .await;
+    let service = &f.service;
+    let id = |subject: &'static str| async move {
+        in_folder(service, FolderRole::Inbox, subject)
+            .await
+            .unwrap()
+            .id
+    };
+    let fresh_ham = id("Fresh design review").await;
+    let inbox = work_inbox(&f).await;
+    let list = |as_of: Option<String>| {
+        MessageTarget::List(nail_api::ListTarget {
+            list: nail_api::MailList::Messages {
+                folder_id: inbox.id.clone(),
+            },
+            except: Vec::new(),
+            as_of,
+        })
+    };
+
+    // Untrained: refused, nothing changes.
+    assert_eq!(
+        error_of(
+            f.service
+                .handle(Request::RunJunkFilter {
+                    targets: vec![list(None)],
+                })
+                .await
+        ),
+        (
+            ErrorCode::InvalidRequest,
+            Some(JUNK_RUN_NOT_READY.to_owned())
+        )
+    );
+
+    let kept = id("Kept lottery winner").await;
+    let trained_ham = id("Trained design review").await;
+    for (subject, junk) in [
+        ("Trained lottery winner", true),
+        ("Trained design review", false),
+    ] {
+        let message_ids = vec![id(subject).await];
+        assert!(matches!(
+            f.service
+                .handle(Request::MarkJunk { message_ids, junk })
+                .await,
+            Response::Queued { .. }
+        ));
+    }
+    let trained = junk_status(&f).await;
+    assert!(trained.ready);
+    assert_eq!((trained.trained_junk, trained.trained_ham), (1, 1));
+
+    // A selection without junk: checked, nothing changes, no batch.
+    let result = run_junk_filter(&f, vec![MessageTarget::message(fresh_ham.clone())]).await;
+    assert_eq!((result.checked, result.found), (1, 0), "{result:?}");
+    assert_eq!(result.batch_id, None);
+    assert_eq!(result.message_ids, Vec::<MessageId>::new());
+
+    // The whole Inbox, as counted by the confirmation.
+    let Response::MailTargets { resolution } = f
+        .service
+        .handle(Request::ResolveMailTargets {
+            targets: vec![list(None)],
+            action: nail_api::MailAction::Junk { junk: true },
+        })
+        .await
+    else {
+        panic!("no resolution")
+    };
+    let fresh = [
+        id("Fresh lottery winner").await,
+        id("Second lottery winner").await,
+    ];
+    let result = run_junk_filter(&f, vec![list(resolution.as_of)]).await;
+    for message in &fresh {
+        assert!(result.message_ids.contains(message), "{result:?}");
+    }
+    for message in [&fresh_ham, &kept, &trained_ham] {
+        assert!(!result.message_ids.contains(message), "{result:?}");
+    }
+    assert_eq!(result.found, result.moved + result.marked);
+    assert_eq!(
+        result.moved,
+        u32::try_from(result.message_ids.len()).unwrap()
+    );
+    assert!(result.skipped >= 2, "the user's decisions: {result:?}");
+    assert_eq!(result.not_ready, 0);
+    assert_eq!(
+        result.checked + result.skipped + result.not_ready,
+        resolution.messages,
+        "every message counted once"
+    );
+    let batch_id = result.batch_id.clone().expect("one batch");
+    assert!(result.undo_until.is_some());
+    // Moved at once locally, then on the server; nothing trained.
+    for subject in ["Fresh lottery winner", "Second lottery winner"] {
+        assert!(
+            in_folder(&f.service, FolderRole::Junk, subject)
+                .await
+                .is_some()
+        );
+    }
+    eventually("the server moved the junk", || async {
+        in_server_junk(&f, "Fresh lottery winner") && in_server_junk(&f, "Second lottery winner")
+    })
+    .await;
+    let after = junk_status(&f).await;
+    assert_eq!((after.trained_junk, after.trained_ham), (1, 1));
+    for subject in [
+        "Kept lottery winner",
+        "Trained design review",
+        "Fresh design review",
+    ] {
+        assert!(
+            in_folder(&f.service, FolderRole::Inbox, subject)
+                .await
+                .is_some(),
+            "{subject}"
+        );
+    }
+
+    // One undo restores the whole run.
+    assert!(matches!(
+        f.service.handle(Request::UndoMailAction { batch_id }).await,
+        Response::Queued { .. }
+    ));
+    eventually("the junk is back in the Inbox", || async {
+        in_folder(&f.service, FolderRole::Inbox, "Fresh lottery winner")
+            .await
+            .is_some()
+            && in_folder(&f.service, FolderRole::Inbox, "Second lottery winner")
+                .await
+                .is_some()
+    })
+    .await;
+    eventually("and on the server", || async {
+        !in_server_junk(&f, "Fresh lottery winner") && !in_server_junk(&f, "Second lottery winner")
+    })
+    .await;
+    let undone = junk_status(&f).await;
+    assert_eq!((undone.trained_junk, undone.trained_ham), (1, 1));
+    f.service.shutdown().await;
+}
+
 #[tokio::test]
 async fn marking_junk_trains_and_similar_mail_lands_in_junk() {
     let f = setup().await;
     synced(&f).await;
-    let spam = "Congratulations winner! Claim your lottery prize money now, cheap pills, \
-                exclusive casino bonus, click here to claim the prize today";
+    let spam = SPAM;
     deliver(&f, "You are a lottery winner", spam);
-    deliver(
-        &f,
-        "Minutes of the design review",
-        "Notes from the design review meeting about the parser and the release plan",
-    );
+    deliver(&f, "Minutes of the design review", HAM);
     eventually("both arrived", || async {
         in_folder(&f.service, FolderRole::Inbox, "lottery winner")
             .await
@@ -421,15 +664,7 @@ async fn marking_junk_trains_and_similar_mail_lands_in_junk() {
         threshold: 60,
         ..JunkSettings::default()
     };
-    assert!(matches!(
-        f.service
-            .handle(Request::UpdateJunkSettings {
-                account_id: MULTI_WORK_ID.into(),
-                settings,
-            })
-            .await,
-        Response::JunkStatus { .. }
-    ));
+    set_junk_settings(&f, settings).await;
     let spam_id = in_folder(&f.service, FolderRole::Inbox, "lottery winner")
         .await
         .unwrap()
