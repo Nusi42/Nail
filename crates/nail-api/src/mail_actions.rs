@@ -59,6 +59,11 @@ pub const MAIL_TARGET_BYTES: usize = 256;
 pub const MAIL_ACTION_PART_MESSAGES: usize = 10_000;
 /// How long a batch can be undone (seconds).
 pub const MAIL_UNDO_SECS: u64 = 3600;
+/// Roles of the folders whose messages [`MailAction::DeletePermanently`]
+/// deletes (any other fails with [`MailActionIssue::NotInTrash`]); the
+/// folder menu offers "Empty" on these (R10).
+pub const PERMANENT_DELETE_ROLES: &[crate::FolderRole] =
+    &[crate::FolderRole::Trash, crate::FolderRole::Junk];
 /// How many batches the core keeps for undo per actor (the oldest go
 /// first; another actor's batches never evict the user's).
 pub const MAIL_UNDO_KEEP: usize = 50;
@@ -457,6 +462,10 @@ labeled_enum! {
         Junk = "junk",
         /// Marked as not junk.
         NotJunk = "not-junk",
+        /// The junk filter ran on demand and moved or marked what it found
+        /// ([`crate::Request::RunJunkFilter`], R10). Unlike [`Self::Junk`]
+        /// it never trains, so undoing it untrains nothing.
+        JunkRun = "junk-run",
     }
 }
 

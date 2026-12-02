@@ -55,8 +55,8 @@ pub const PLUGIN_MENU_SLOT: &str = "plugins";
 pub const MENU_SLOTS: &[&str] = &[PLUGIN_MENU_SLOT];
 
 /// A plug-in with at most this many entries in one menu shows them inline in
-/// the `plugins` slot; with more, in a submenu named after the plug-in
-/// (R10, ADR 0264).
+/// the `plugins` slot, under a heading with the plug-in's name; with more,
+/// in a submenu named after the plug-in (R10, ADR 0264).
 pub const PLUGIN_SLOT_INLINE_MAX: usize = 2;
 
 /// With more plug-in entries than this in one menu (all plug-ins together),
@@ -211,6 +211,56 @@ pub struct ResolvedMenu {
     /// matching slot entries (plug-in commands) too.
     #[serde(default)]
     pub hidden: Vec<MenuItemRef>,
+}
+
+/// One entry of a menu as the menu editor orders it (R10, ADR 0264): an
+/// action item, or a fixed entry that customizing never moves — a
+/// separator, a heading, a slot, or the start or the end of a submenu.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum MenuToken<'a> {
+    /// An action item.
+    Item(&'a ActionItem),
+    /// A fixed entry.
+    Fixed,
+}
+
+/// The entries of `items` in order, depth first (see [`MenuToken`]);
+/// `hide` entries are left out.
+pub fn menu_tokens(items: &[MenuItem]) -> Vec<MenuToken<'_>> {
+    fn walk<'a>(items: &'a [MenuItem], out: &mut Vec<MenuToken<'a>>) {
+        for item in items {
+            match item {
+                MenuItem::Action(action) => out.push(MenuToken::Item(action)),
+                MenuItem::Separator | MenuItem::Header { .. } | MenuItem::Slot { .. } => {
+                    out.push(MenuToken::Fixed);
+                }
+                MenuItem::Submenu { items, .. } => {
+                    out.push(MenuToken::Fixed);
+                    walk(items, out);
+                    out.push(MenuToken::Fixed);
+                }
+                MenuItem::Hide(_) => {}
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(items, &mut out);
+    out
+}
+
+/// For each action item of `items`, depth first, how many fixed entries
+/// ([`MenuToken::Fixed`]) stand before it: which group or submenu the item
+/// is in (`LayoutPatch::CustomizeMenu`'s `fixed_before`).
+pub fn menu_fixed_before(items: &[MenuItem]) -> Vec<u32> {
+    let mut fixed = 0_u32;
+    let mut out = Vec::new();
+    for token in menu_tokens(items) {
+        match token {
+            MenuToken::Item(_) => out.push(fixed),
+            MenuToken::Fixed => fixed = fixed.saturating_add(1),
+        }
+    }
+    out
 }
 
 /// Resolves the layout menu `name`; `key_context` selects the shortcuts

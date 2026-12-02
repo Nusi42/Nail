@@ -3838,7 +3838,7 @@
         "type": "action",
         "action": "popout.open",
         "args": [],
-        "label": null,
+        "label": "@popout.open",
         "icon": null
       },
       {

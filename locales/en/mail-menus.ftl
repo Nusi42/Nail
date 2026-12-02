@@ -9,6 +9,10 @@
 mail-menus-action-folder-mark-all-read = Mark all as read
 mail-menus-action-folder-empty = Empty folder…
 mail-menus-action-folder-toggle-favorite = Add to or remove from Favorites
+# The folder menu's entry for the favorite that shows this folder of every
+# account ($favorite: its name, e.g. "All inboxes").
+mail-menus-favorite-add = Show “{ $favorite }” in Favorites
+mail-menus-favorite-remove = Remove “{ $favorite }” from Favorites
 mail-menus-action-folder-properties = Properties
 mail-menus-action-junk-run = Run junk filter
 mail-menus-action-junk-run-folder = Run junk filter on this folder

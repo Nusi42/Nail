@@ -272,6 +272,13 @@ fn mail(c: Constants) -> Result<Constants, serde_json::Error> {
         "Most rows one `ApplyMailAction` / `ResolveMailTargets` may name one by one (`explicit_target_count`; a whole list is one `list` target).",
         &mail_actions::MAX_MAIL_ACTION_TARGETS,
     )?
+    .typed(
+        "PERMANENT_DELETE_ROLES",
+        "Roles of the folders whose messages Delete permanently deletes (the folder menu's Empty).",
+        &mail_actions::PERMANENT_DELETE_ROLES,
+        "readonly FolderRole[]",
+        &["FolderRole"],
+    )?
     .add(
         "MAIL_UNDO_SECS",
         "How long a mail action can be undone, in seconds.",
@@ -1482,6 +1489,13 @@ fn triage(c: Constants) -> Result<Constants, serde_json::Error> {
         "JUNK_RUN_NOT_READY",
         "Fluent id of the error RunJunkFilter answers when no account of its targets has a ready classifier.",
         &crate::triage::JUNK_RUN_NOT_READY,
+    )?
+    .typed(
+        "JUNK_RUN_SKIPPED_ROLES",
+        "Roles of the folders whose mail a junk filter run never checks.",
+        &crate::triage::JUNK_RUN_SKIPPED_ROLES,
+        "readonly FolderRole[]",
+        &["FolderRole"],
     )?
     .add(
         "JUNK_KEYWORD",

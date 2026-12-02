@@ -88,6 +88,9 @@ export interface ContextTarget {
   address?: MenuAddress | null;
 }
 
+/** The reader of a message window (R10): its menus act on its message. */
+export const MESSAGE_WINDOW_READER = '[data-part="message-view"][data-state="window"]';
+
 /** Whether an element takes text input (it gets the text menu). */
 export function isTextInput(element: Element | null): boolean {
   if (!(element instanceof HTMLElement)) return false;
@@ -145,10 +148,7 @@ function targetOf(element: HTMLElement, part: string): ContextTarget {
     attachment: part === "message-view.attachment" && index !== null ? Number(index) : null,
     child: element.getAttribute("data-part") === "message-list.child",
     // A message window's reader acts on its message like a card (R10).
-    card:
-      element.closest(
-        '[data-part="thread-view.card"], [data-part="message-view"][data-state="window"]',
-      ) !== null,
+    card: element.closest(`[data-part="thread-view.card"], ${MESSAGE_WINDOW_READER}`) !== null,
   };
   if (part === "message-view.link") {
     // A link of a plain-text mail (the core numbers only HTML links).

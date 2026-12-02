@@ -192,7 +192,7 @@ pub(crate) async fn run(
     for (n, part) in parts.iter().enumerate() {
         let into = Batch {
             actor,
-            kind: MailActionKind::Junk,
+            kind: MailActionKind::JunkRun,
             into: batch,
         };
         let (outcomes, applied) = match run_part(

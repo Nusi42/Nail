@@ -18,6 +18,7 @@ import {
   isWindowInstance,
 } from "../../state/windows";
 import { contextTarget } from "../menus";
+import { MESSAGE_WINDOW_READER } from "../menus/targets";
 import { popOutWindow } from "../popout/model";
 import { popOutsAvailableKey } from "../popout/hooks";
 
@@ -94,10 +95,12 @@ export const openWindowAction: ActionHandler = {
     if (!spec.pop_out) return;
     await popOutWindow(ctx, window, titleOf(ctx, id), spec).catch(() => undefined);
   },
+  // Not inside a message window: its message is open there already.
   enabled: (ctx) => {
     const id = messageToOpen(ctx);
     return (
       id !== null &&
+      (contextTarget(ctx.store)?.element.closest(MESSAGE_WINDOW_READER) ?? null) === null &&
       messageWindowId(id) !== null &&
       Object.hasOwn(ctx.layout.windows, MESSAGE_WINDOW)
     );

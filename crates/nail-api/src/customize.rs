@@ -276,6 +276,15 @@ pub enum LayoutPatch {
         /// stay where the default has them. Items left out keep their
         /// default place.
         order: Vec<crate::MenuItemRef>,
+        /// For each entry of `order`, how many of the menu's fixed entries
+        /// (separators, headings, slots, submenu starts and ends, depth
+        /// first: [`crate::menus::menu_fixed_before`]) stand before it in
+        /// the wish, so an item can move into the group (or submenu) next
+        /// to it. Empty: the items are only put in order, and the fixed
+        /// entries stay next to the items around them that keep their
+        /// place.
+        #[serde(default)]
+        fixed_before: Vec<u32>,
         /// Entries to hide (layout items and plug-in commands).
         hide: Vec<crate::MenuItemRef>,
     },

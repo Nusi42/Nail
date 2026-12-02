@@ -10,6 +10,7 @@ import { useLocale, useT } from "../../i18n/I18nProvider";
 import type { DialogProps } from "../../layout/dialogRegistry";
 import { useAccounts, useFolders } from "../../state/queries";
 import { useAccountName } from "../../widgets/AccountSwitcher";
+import { folderDisplayName } from "../../widgets/folderNames";
 import { DialogFooter } from "../../widgets/dialog";
 import { EmptyDialog, LoadingDialog } from "../../widgets/DialogStates";
 import { bodiesText, useFolderSyncPolicy } from "../sync";
@@ -85,7 +86,7 @@ export function FolderPropertiesDialog({ close }: DialogProps) {
   }
   return (
     <div data-part={part} data-dialog="properties">
-      <p data-part={`${FOLDER_DIALOG_PART}.intro`}>{folder.name}</p>
+      <p data-part={`${FOLDER_DIALOG_PART}.intro`}>{folderDisplayName(folder, t)}</p>
       <dl data-part={`${FOLDER_DIALOG_PART}.facts`}>
         {facts.map((fact) => (
           <div key={fact.key} data-part={`${FOLDER_DIALOG_PART}.fact`} data-fact={fact.key}>

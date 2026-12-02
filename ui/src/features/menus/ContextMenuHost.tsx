@@ -42,7 +42,12 @@ import { withEditShortcuts } from "./editing";
 import { usePlugins } from "../plugins/queries";
 import { CUSTOMIZE_THIS_LABEL, MENU_CUSTOMIZE_ACTION } from "./customize";
 import { shownMenuEntries } from "./pluginSlot";
-import { keyContextOf, withoutConversationShortcuts, withoutDisabled } from "./resolve";
+import {
+  keyContextOf,
+  withoutConversationShortcuts,
+  withoutDisabled,
+  withStateLabels,
+} from "./resolve";
 import { menuSourceFor, MenuSourcesContext, type MenuSourceLoader } from "./sources";
 import { menuStoreFor, openContextMenu, openTargetMenu, openTextMenu, useMenu } from "./store";
 import { frameLinkTarget, TEXT_PART } from "./targets";
@@ -59,7 +64,7 @@ export function ContextMenuHost() {
   const client = useClient();
   const queryClient = useQueryClient();
   const layout = useLayoutConfig();
-  const { dispatch, isEnabled } = useActions();
+  const { dispatch, isEnabled, labelOf } = useActions();
   const open = useMenu((s) => s.open);
   const sourceRegistry = useContext(MenuSourcesContext);
   const plugins = usePlugins().data;
@@ -140,7 +145,11 @@ export function ContextMenuHost() {
   // Actions that do not apply to the target are hidden, not greyed out;
   // the plug-ins' slot is filled first (R10).
   const enabled = open
-    ? shownMenuEntries(open.menu, layout, plugins, keyContextOf(open.target.part), isEnabled)
+    ? withStateLabels(
+        shownMenuEntries(open.menu, layout, plugins, keyContextOf(open.target.part), isEnabled),
+        layout,
+        labelOf,
+      )
     : [];
   // The text menu shows the editing keys; a card's actions act on its
   // message, not on the conversation the keys reach.

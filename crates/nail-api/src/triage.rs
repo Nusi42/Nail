@@ -20,7 +20,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::domain::MessageSummary;
+use crate::domain::{FolderRole, MessageSummary};
 use crate::ids::{AccountId, FolderId, MailBatchId, MessageId, OpId};
 use crate::localized::LocalizedMessage;
 
@@ -194,6 +194,12 @@ pub struct JunkVerdict {
 /// account of its targets has a classifier with enough training
 /// ([`JunkStatus::ready`]); `invalid_request` (R10, ADR 0264).
 pub const JUNK_RUN_NOT_READY: &str = "junk-run-issue-not-ready";
+
+/// Roles of the folders whose mail a run of the junk filter never checks
+/// (it counts as skipped): junk is there already, or is on its way out.
+/// The core's rule (`nail_triage::classifier::run_skips`) and the UI's
+/// "Run junk filter on this folder" both take it from here (R10).
+pub const JUNK_RUN_SKIPPED_ROLES: &[FolderRole] = &[FolderRole::Junk, FolderRole::Trash];
 
 /// What [`crate::Request::RunJunkFilter`] did
 /// ([`crate::Response::JunkFilterRan`], R10, ADR 0264).

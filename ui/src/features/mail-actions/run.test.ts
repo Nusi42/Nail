@@ -182,8 +182,10 @@ describe("the question's button", () => {
     ];
     const { t } = createLocalizer(shippedCatalogs, ["en"]);
     const labels = actions.map((action) => t("mail-bulk-confirm", bulkLabelArgs(action)));
-    // One label per kind of action the core knows.
-    expect(new Set(labels).size).toBe(MAIL_ACTION_KIND_VALUES.length);
+    // One label per kind of action the core knows (a junk filter run is no
+    // `MailAction`: `RunJunkFilter` asks nothing).
+    const kinds = MAIL_ACTION_KIND_VALUES.filter((kind) => kind !== "junk-run");
+    expect(new Set(labels).size).toBe(kinds.length);
     expect(labels).not.toContain(t("mail-bulk-confirm", { action: "other", on: "yes" }));
     expect(labels[0]).toBe("Archive all");
     expect(labels[5]).toBe("Mark all as unread");

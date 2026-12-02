@@ -11,6 +11,7 @@
 import type {
   ConversationReach,
   FolderId,
+  FolderRole,
   JunkRunResult,
   MailAction,
   MailActionIssue,
@@ -42,9 +43,11 @@ import {
 import {
   JUNK_KEYWORD,
   JUNK_RUN_NOT_READY,
+  JUNK_RUN_SKIPPED_ROLES,
   MAIL_ACTION_ISSUE_MESSAGE_IDS,
   MAIL_UNDO_SECS,
   MAX_MAIL_ACTION_TARGETS,
+  PERMANENT_DELETE_ROLES,
 } from "./generated/constants";
 import type { MockData } from "./mockData";
 import { listRowTarget, type RowTarget } from "../actions/rowTargets";
@@ -303,7 +306,8 @@ function resolve(
     }
   }
   if (action.type === "delete-permanently") {
-    const outside = out.find((m) => !["trash", "junk"].includes(roleOf(d, m.folder_id) ?? ""));
+    const deletable: readonly (FolderRole | undefined)[] = PERMANENT_DELETE_ROLES;
+    const outside = out.find((m) => !deletable.includes(roleOf(d, m.folder_id)));
     if (outside) {
       return issue(
         "not-in-trash",
@@ -559,7 +563,9 @@ function runJunkFilter(core: MockCore, targets: MessageTarget[]): Response {
   for (const m of resolved.messages) {
     const filter = filterOf(m.account_id);
     const role = roleOf(d, m.folder_id);
-    if (role === "junk" || role === "trash" || hasUserJunkVerdict(core, m.id)) {
+    const skippedRole =
+      role !== undefined && (JUNK_RUN_SKIPPED_ROLES as readonly FolderRole[]).includes(role);
+    if (skippedRole || hasUserJunkVerdict(core, m.id)) {
       result.skipped++;
     } else if (filter?.ready !== true) {
       result.not_ready++;
@@ -600,7 +606,7 @@ function runJunkFilter(core: MockCore, targets: MessageTarget[]): Response {
   if (moved.type !== "Queued") return moved;
   const batch_id = core.nextId("batch-");
   const until = Date.now() + MAIL_UNDO_SECS * 1000;
-  batchesOf(d).set(batch_id, { kind: "junk", snapshots, snoozed: false, undone: false, until });
+  batchesOf(d).set(batch_id, { kind: "junk-run", snapshots, snoozed: false, undone: false, until });
   result.batch_id = batch_id;
   result.undo_until = new Date(until).toISOString();
   result.op_ids = [...tagged.op_ids, ...moved.op_ids];

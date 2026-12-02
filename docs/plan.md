@@ -2078,6 +2078,18 @@ lists it, every theme and density); release notes 0.8.15 and `CHANGELOG.md`. Fol
 selection); Save all attachments asks once per file (a `SaveAttachments` request could take one folder); event
 answers from the menu answer the whole series; `scheduling.*` still answer the selected message.
 
+*Status (review fixes):* done. Undoing a junk filter run no longer untrains anything (the run has its own batch
+kind `junk-run`, "Checked for junk"); plug-in entries in menus always show under their plug-in's name; the menu
+editor's Move up / Move down pass separators, headings and submenu bounds (`CustomizeMenu.fixed_before`), so the
+first item of a group moves into the group before; "Add to or remove from Favorites" names the favorite and its
+direction ("Show “All inboxes” in Favorites", via the new state-aware `ActionHandler.label`) and puts a favorite
+back at its default place; the junk run's skipped roles come from `JUNK_RUN_SKIPPED_ROLES`, the unread term from
+`LIST_FILTER_TERMS`, the folder-tree kind and the account button part from one constant each; "Run junk filter on
+this folder" acts on the shown list like the other folder actions; the composer's Open in new window entry,
+Open in new window hidden inside a message window, Empty folder's toast counts messages, folder headings use the
+role's name ("Inbox", not the server's "INBOX"). Follow-ups: the composer's Formatting submenu shows no current
+mode (layout entries have no checked state yet); "Merge contacts" with one contact opens the duplicate search.
+
 ## 11. Later milestones (outline; each gets a detailed section before it starts)
 
 - **M2:** detailed in section 7.

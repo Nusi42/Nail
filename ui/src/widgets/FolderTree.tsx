@@ -16,7 +16,7 @@
  * move, Right / Left expand / collapse (or step into / out of a section),
  * Enter and Space choose.
  */
-import { folderRoleLabelId, rolesFirst } from "./folderNames";
+import { folderDisplayName, folderRoleLabelId, rolesFirst } from "./folderNames";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   useId,
@@ -181,7 +181,7 @@ function FolderRow({
     >
       <Icon name={folderIcon(folder.role)} part="folder-tree.item.icon" />
       <span data-part="folder-tree.item.name" title={roleLabel ? folder.name : undefined}>
-        {roleLabel ? t(roleLabel) : folder.name}
+        {folderDisplayName(folder, t)}
       </span>
       <MailboxFolderBadge folder={folder} />
       {searched && (

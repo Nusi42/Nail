@@ -619,6 +619,24 @@ async fn running_the_junk_filter_moves_junk_once_and_undo_restores_it() {
         );
     }
 
+    // The user corrects the run before undoing it: "Mark as not junk"
+    // trains that message as ham (a batch of its own).
+    let corrected = fresh[1].clone();
+    assert!(matches!(
+        f.service
+            .handle(Request::MarkJunk {
+                message_ids: vec![corrected],
+                junk: false,
+            })
+            .await,
+        Response::Queued { .. }
+    ));
+    let corrected_status = junk_status(&f).await;
+    assert_eq!(
+        (corrected_status.trained_junk, corrected_status.trained_ham),
+        (1, 2)
+    );
+
     // One undo restores the whole run.
     assert!(matches!(
         f.service.handle(Request::UndoMailAction { batch_id }).await,
@@ -637,8 +655,10 @@ async fn running_the_junk_filter_moves_junk_once_and_undo_restores_it() {
         !in_server_junk(&f, "Fresh lottery winner") && !in_server_junk(&f, "Second lottery winner")
     })
     .await;
+    // The run never trained, so its undo untrains nothing: the user's
+    // correction made after the run stays learned.
     let undone = junk_status(&f).await;
-    assert_eq!((undone.trained_junk, undone.trained_ham), (1, 1));
+    assert_eq!((undone.trained_junk, undone.trained_ham), (1, 2));
     f.service.shutdown().await;
 }
 

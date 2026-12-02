@@ -120,11 +120,15 @@ test("the menu editor hides and reorders entries and writes only the differences
   await list.getByRole("checkbox", { name: "Forward" }).click();
   await expect(list.getByRole("checkbox", { name: "Forward" })).not.toBeChecked();
   const archive = list.getByRole("checkbox", { name: "Archive", exact: true });
+  // Its row among all rows: a move passes an item or a separator (into the
+  // group before), so the row moves up with every step.
   const archiveIndex = () =>
     list
-      .getByRole("checkbox")
-      .evaluateAll((boxes) =>
-        boxes.findIndex((b) => b.getAttribute("data-key") === '["mail.archive",[]]'),
+      .locator('[data-part="menu-editor.row"]')
+      .evaluateAll((rows) =>
+        rows.findIndex(
+          (r) => r.querySelector("input")?.getAttribute("data-key") === '["mail.archive",[]]',
+        ),
       );
   await archive.focus();
   let at = await archiveIndex();

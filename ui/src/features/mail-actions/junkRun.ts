@@ -12,13 +12,14 @@
  * statuses of every account loaded, so the menus can ask synchronously.
  */
 import { useQueries, type QueryClient } from "@tanstack/react-query";
-import type {
-  Account,
-  AccountId,
-  FolderId,
-  JunkRunResult,
-  JunkStatus,
-  MessageTarget,
+import {
+  JUNK_RUN_SKIPPED_ROLES,
+  type Account,
+  type AccountId,
+  type FolderId,
+  type FolderRole,
+  type JunkRunResult,
+  type JunkStatus,
 } from "../../api/generated";
 import { ALL_ACCOUNTS } from "../../api/contract";
 import { currentTargets, type ActionTargets } from "../../actions/mailTargets";
@@ -26,6 +27,7 @@ import type { ActionContext } from "../../actions/registry";
 import { cachedFolder, findSummary, refreshAfterAction } from "../../state/mailOps";
 import { queryKeys, useAccounts, useClient } from "../../state/queries";
 import { invalidateJunk, junkStatusQuery, triageKeys } from "../triage/queries";
+import { folderList, wholeList } from "../folders/folderActions";
 import { folderOf } from "../folders/target";
 import type { Feature } from "../types";
 import { showError, showMailNote } from "./run";
@@ -34,9 +36,6 @@ import { showError, showMailNote } from "./run";
 export const JUNK_RUN_ACTION = "junk.run";
 /** Action: the junk filter on a folder's whole list. */
 export const JUNK_RUN_FOLDER_ACTION = "junk.run-folder";
-
-/** Roles whose mail the filter never checks (the core skips it anyway). */
-const UNCHECKED_ROLES = new Set(["junk", "trash"]);
 
 /** The cached junk status of an account (`undefined` until loaded). */
 function junkStatusOf(queryClient: QueryClient, accountId: AccountId): JunkStatus | undefined {
@@ -67,17 +66,12 @@ function folderToRun(ctx: ActionContext): { id: FolderId; accountId: AccountId |
   const folder = folderOf(ctx);
   if (folder === null) return null;
   const role = cachedFolder(ctx.queryClient, folder.id)?.role ?? null;
-  return role !== null && UNCHECKED_ROLES.has(role) ? null : folder;
+  return role !== null && isUncheckedRole(role) ? null : folder;
 }
 
-/** The whole list of a folder, as `RunJunkFilter` takes it. */
-function folderTarget(folderId: FolderId): MessageTarget {
-  return {
-    kind: "list",
-    list: { source: "messages", folder_id: folderId },
-    except: [],
-    as_of: null,
-  };
+/** Whether the core never checks mail of folders of `role` (`JUNK_RUN_SKIPPED_ROLES`). */
+export function isUncheckedRole(role: FolderRole): boolean {
+  return (JUNK_RUN_SKIPPED_ROLES as readonly FolderRole[]).includes(role);
 }
 
 /** The toast's text of a run. */
@@ -125,7 +119,8 @@ export const junkRunActions: Feature["actions"] = {
     run: async (ctx) => {
       const folder = folderToRun(ctx);
       if (folder === null) return;
-      await runJunkFilter(ctx, { targets: [folderTarget(folder.id)], source: "none" });
+      const targets = [wholeList(folderList(ctx, folder.id))];
+      await runJunkFilter(ctx, { targets, source: "none" });
     },
     enabled: (ctx) => {
       const folder = folderToRun(ctx);

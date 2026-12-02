@@ -7,7 +7,9 @@
  *   the picker alone).
  * - The menu's items in order (submenus indented, separators and headings
  *   as they stand), each with a checkbox (shown / hidden) and Move up /
- *   Move down; drag an item onto another to move it there. Keyboard:
+ *   Move down (past a separator, heading or submenu bound into the next
+ *   group: `steppedItem`); drag an item onto another to move it there, into
+ *   that item's group. Keyboard:
  *   Ctrl+Up / Ctrl+Down on an item's checkbox moves it.
  * - The plug-in slot lists the commands enabled plug-ins place in this
  *   menu (`./pluginSlot.ts`), each with a checkbox (`hide
@@ -45,14 +47,17 @@ import { usePlugins } from "../plugins/queries";
 import { menuEditorStoreFor, useMenuEditor } from "./customize";
 import {
   customizePatch,
+  droppedItem,
   editorRows,
   isHidden,
-  itemOrder,
-  moveRef,
+  menuTokens,
   refKey,
   resetPatch,
+  steppedItem,
   toggledHide,
+  wishOf,
   type EditorRow,
+  type MenuToken,
 } from "./editorModel";
 import { menuTitleId } from "./menuTitles";
 import { pluginMenuGroups } from "./pluginSlot";
@@ -129,12 +134,6 @@ function dropsBefore(event: DragEvent<HTMLElement>): boolean {
   return event.clientY < rect.top + rect.height / 2;
 }
 
-/** Where a drop of `from` before / after `onto` puts it in the order. */
-export function dropIndex(from: number, onto: number, before: boolean): number {
-  const at = before ? onto : onto + 1;
-  return from < at ? at - 1 : at;
-}
-
 /** The window's content. */
 export function MenuEditor() {
   const t = useT();
@@ -152,7 +151,9 @@ export function MenuEditor() {
   const menu = chosen !== null && Object.hasOwn(layout.menus, chosen) ? chosen : null;
   const items: readonly MenuItem[] = menu !== null ? (layout.menus[menu] ?? []) : [];
   const rows = editorRows(items);
-  const order = itemOrder(rows);
+  const tokens = menuTokens(items);
+  const wish = wishOf(tokens);
+  const { order } = wish;
   const hidden = collectHidden(items);
   // Commands the menu holds as items of its own are not slot entries.
   const present = new Set(order.map((ref) => ref.action));
@@ -174,19 +175,18 @@ export function MenuEditor() {
     if (box && document.activeElement !== box) box.focus();
   }, [focusKey, layout, busy]);
 
-  const move = async (from: number, to: number, focus: boolean) => {
-    if (menu === null || from === to || to < 0 || to >= order.length) return;
+  const move = async (from: number, next: MenuToken[] | null, focus: boolean) => {
     const ref = order[from];
-    if (!ref) return;
+    if (menu === null || next === null || !ref) return;
     if (focus) setFocusKey(refKey(ref));
-    await writer.send(customizePatch(menu, moveRef(order, from, to), hidden), {
+    await writer.send(customizePatch(menu, wishOf(next), hidden), {
       id: "menus-editor-moved",
     });
   };
 
   const toggle = async (ref: MenuItemRef, shown: boolean) => {
     if (menu === null) return;
-    await writer.send(customizePatch(menu, order, toggledHide(hidden, ref, shown)), {
+    await writer.send(customizePatch(menu, wish, toggledHide(hidden, ref, shown)), {
       id: shown ? "menus-editor-shown" : "menus-editor-hidden",
     });
   };
@@ -201,7 +201,7 @@ export function MenuEditor() {
     const step = event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0;
     if (step === 0) return;
     event.preventDefault();
-    void move(index, index + step, true);
+    void move(index, steppedItem(tokens, index, step), true);
   };
 
   const checkbox = (
@@ -300,6 +300,8 @@ export function MenuEditor() {
       case "item": {
         const { text, icon } = rowText(row.ref, row.label, row.icon);
         const index = row.index;
+        const up = steppedItem(tokens, index, -1);
+        const down = steppedItem(tokens, index, 1);
         return (
           <li
             key={refKey(row.ref)}
@@ -334,7 +336,9 @@ export function MenuEditor() {
               const from = dragFrom;
               setDragFrom(null);
               setDrop(null);
-              if (from !== null) void move(from, dropIndex(from, index, dropsBefore(event)), false);
+              if (from !== null && from !== index) {
+                void move(from, droppedItem(tokens, from, index, dropsBefore(event)), false);
+              }
             }}
           >
             <Icon name="grip-vertical" part="menu-editor.grip" />
@@ -348,8 +352,8 @@ export function MenuEditor() {
                 data-command="up"
                 aria-label={t("menus-editor-move-up", { item: text })}
                 title={t("menus-editor-move-up", { item: text })}
-                disabled={busy || index === 0}
-                onClick={() => void move(index, index - 1, false)}
+                disabled={busy || up === null}
+                onClick={() => void move(index, up, false)}
               >
                 <Icon name="chevron-up" part="menu-editor.move.icon" />
               </button>
@@ -359,8 +363,8 @@ export function MenuEditor() {
                 data-command="down"
                 aria-label={t("menus-editor-move-down", { item: text })}
                 title={t("menus-editor-move-down", { item: text })}
-                disabled={busy || index >= order.length - 1}
-                onClick={() => void move(index, index + 1, false)}
+                disabled={busy || down === null}
+                onClick={() => void move(index, down, false)}
               >
                 <Icon name="chevron-down" part="menu-editor.move.icon" />
               </button>

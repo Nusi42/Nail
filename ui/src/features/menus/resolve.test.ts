@@ -3,6 +3,7 @@ import type { JsonValue, MenuItem, ResolvedLayout, ResolvedMenuEntry } from "../
 import menusVectors from "../../../../crates/nail-api/fixtures/ts-vectors/menus.json";
 import { defaultLayout, describeVectors } from "../../test/vectors";
 import { normalizeLayout } from "../../api/normalize";
+import { menuFixedBefore } from "./editorModel";
 import {
   contextMenuName,
   expandSlots,
@@ -12,6 +13,7 @@ import {
   shortcut,
   withoutConversationShortcuts,
   withoutDisabled,
+  withStateLabels,
 } from "./resolve";
 
 const item = (action: string): MenuItem => ({
@@ -322,6 +324,32 @@ describe("slots and hide (R10, ADR 0264)", () => {
   });
 });
 
+describe("state-aware labels", () => {
+  it("replace the action's usual label, never a label the item gives", () => {
+    const l = defaultLayout();
+    l.actions["x.toggle"] = { label: "@x.usual", icon: null, alias_of: null, args: [] };
+    const entry = (action: string, label: string | null): ResolvedMenuEntry => ({
+      type: "action",
+      action,
+      args: [],
+      label,
+      icon: null,
+      shortcut: null,
+    });
+    const labelOf = (action: string) => (action === "x.other" ? null : "Remove “@x” now");
+    expect(
+      withStateLabels(
+        [entry("x.toggle", "@x.usual"), entry("x.toggle", "Mine"), entry("x.other", null)],
+        l,
+        labelOf,
+      ).map((e) => (e.type === "action" ? e.label : e.type)),
+    ).toEqual(["Remove “@x” now", "Mine", null]);
+    expect(withStateLabels([entry("x.toggle", null)], l, () => "@literal")).toMatchObject([
+      { label: "\\@literal" },
+    ]);
+  });
+});
+
 describeVectors("context menus", menusVectors, {
   keyContextOf,
   contextMenuName,
@@ -335,4 +363,7 @@ describeVectors("context menus", menusVectors, {
     ),
   shortcut: (_layout: string, action: string, args: JsonValue[], context: string) =>
     shortcut(defaultLayout(), action, args, context),
+  menuFixedBefore: (_layout: string, name: string) =>
+    menuFixedBefore(defaultLayout().menus[name] ?? []),
+  menuFixedBeforeItems: (items: MenuItem[]) => menuFixedBefore(items),
 });

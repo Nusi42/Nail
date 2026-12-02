@@ -302,6 +302,9 @@ export const DEFAULT_PORTS = {"ews":{"implicit":443,"plaintext":80,"starttls":80
 /** Most rows one `ApplyMailAction` / `ResolveMailTargets` may name one by one (`explicit_target_count`; a whole list is one `list` target). */
 export const MAX_MAIL_ACTION_TARGETS = 4096 as const;
 
+/** Roles of the folders whose messages Delete permanently deletes (the folder menu's Empty). */
+export const PERMANENT_DELETE_ROLES = ["trash","junk"] as const satisfies readonly FolderRole[];
+
 /** How long a mail action can be undone, in seconds. */
 export const MAIL_UNDO_SECS = 3600 as const;
 
@@ -761,6 +764,9 @@ export const NOTIFY_FOLDERS_VALUES = ["inbox","all"] as const satisfies readonly
 /** Fluent id of the error RunJunkFilter answers when no account of its targets has a ready classifier. */
 export const JUNK_RUN_NOT_READY = "junk-run-issue-not-ready" as const;
 
+/** Roles of the folders whose mail a junk filter run never checks. */
+export const JUNK_RUN_SKIPPED_ROLES = ["junk","trash"] as const satisfies readonly FolderRole[];
+
 /** IMAP keyword of messages marked or classified as junk. */
 export const JUNK_KEYWORD = "$Junk" as const;
 
@@ -1182,10 +1188,10 @@ export const EDIT_ISSUE_VALUES = ["conflict","nothing-to-undo","nothing-to-redo"
 export const EDIT_ISSUE_MESSAGE_IDS = {"conflict":"edit-issue-conflict","invalid-part":"edit-issue-invalid-part","invalid-placement":"edit-issue-invalid-placement","invalid-theme-name":"edit-issue-invalid-theme-name","invalid-token":"edit-issue-invalid-token","node-not-found":"edit-issue-node-not-found","not-editable":"edit-issue-not-editable","nothing-to-redo":"edit-issue-nothing-to-redo","nothing-to-undo":"edit-issue-nothing-to-undo","preset-pane-missing":"edit-issue-preset-pane-missing","theme-exists":"edit-issue-theme-exists","theme-not-found":"edit-issue-theme-not-found","toolbar-slot-invalid":"edit-issue-toolbar-slot-invalid","unknown-menu":"edit-issue-unknown-menu","unknown-preset":"edit-issue-unknown-preset","unknown-widget":"edit-issue-unknown-widget"} as const satisfies Readonly<Record<EditIssue, string>>;
 
 /** Every `MailActionKind`, in the contract's order. */
-export const MAIL_ACTION_KIND_VALUES = ["archive","trash","delete-permanently","move","mark-read","mark-unread","flag","unflag","tags","snooze","junk","not-junk"] as const satisfies readonly MailActionKind[];
+export const MAIL_ACTION_KIND_VALUES = ["archive","trash","delete-permanently","move","mark-read","mark-unread","flag","unflag","tags","snooze","junk","not-junk","junk-run"] as const satisfies readonly MailActionKind[];
 
 /** The Fluent id of each `MailActionKind`'s label. */
-export const MAIL_ACTION_KIND_MESSAGE_IDS = {"archive":"mail-action-kind-archive","delete-permanently":"mail-action-kind-delete-permanently","flag":"mail-action-kind-flag","junk":"mail-action-kind-junk","mark-read":"mail-action-kind-mark-read","mark-unread":"mail-action-kind-mark-unread","move":"mail-action-kind-move","not-junk":"mail-action-kind-not-junk","snooze":"mail-action-kind-snooze","tags":"mail-action-kind-tags","trash":"mail-action-kind-trash","unflag":"mail-action-kind-unflag"} as const satisfies Readonly<Record<MailActionKind, string>>;
+export const MAIL_ACTION_KIND_MESSAGE_IDS = {"archive":"mail-action-kind-archive","delete-permanently":"mail-action-kind-delete-permanently","flag":"mail-action-kind-flag","junk":"mail-action-kind-junk","junk-run":"mail-action-kind-junk-run","mark-read":"mail-action-kind-mark-read","mark-unread":"mail-action-kind-mark-unread","move":"mail-action-kind-move","not-junk":"mail-action-kind-not-junk","snooze":"mail-action-kind-snooze","tags":"mail-action-kind-tags","trash":"mail-action-kind-trash","unflag":"mail-action-kind-unflag"} as const satisfies Readonly<Record<MailActionKind, string>>;
 
 /** Every `MailActionIssue`, in the contract's order. */
 export const MAIL_ACTION_ISSUE_VALUES = ["no-targets","too-many-targets","nested-list","no-messages","nothing-to-change","not-in-trash","undo-expired","undone-already","not-undoable"] as const satisfies readonly MailActionIssue[];

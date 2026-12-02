@@ -50,7 +50,8 @@ existed without default menus; P2 and P3 give every part its default menu.
    at run time. Resolution keeps it (`ResolvedMenuEntry::Slot`, counting as an entry when separators are tidied);
    the UI fills it (`expandSlots` in `ui/src/features/menus/resolve.ts`) and tidies again; an empty or unfilled
    slot shows nothing. Order: by plug-in name, then manifest order; a plug-in with at most
-   `PLUGIN_SLOT_INLINE_MAX` (2) entries in a menu shows them inline, with more in a submenu named after it; with
+   `PLUGIN_SLOT_INLINE_MAX` (2) entries in a menu shows them inline under a heading with its name, with more in a
+   submenu named after it (every plug-in entry is attributed to its plug-in, since no merge dialog approves it); with
    more than `PLUGIN_SLOT_FLAT_MAX` (4) plug-in entries in the menu all go into one "Plug-ins" submenu; at most
    `PLUGIN_SLOT_PER_PLUGIN_MAX` (8) per plug-in and menu. Every default context menu has the slot, placed as the
    last group before "Select all" / settings.
@@ -82,12 +83,15 @@ existed without default menus; P2 and P3 give every part its default menu.
    menu leaves them out. A whole `menu` node and an `extends` node of the same name replace each other (the later
    wins in a file; an overlay's whole menu drops the base's changes). Changes of a menu the base lacks change
    nothing. Because only differences are stored, later changes of the default menu still arrive.
-4. **The menu editor's write-back:** `LayoutPatch::CustomizeMenu { menu, order, hide }` — `order` is the menu's
-   action items in the wished order, depth first; separators, headings and slots stay where the default has them;
-   items left out keep their default place — and `LayoutPatch::ResetMenu { menu }` (history kinds
+4. **The menu editor's write-back:** `LayoutPatch::CustomizeMenu { menu, order, fixed_before, hide }` — `order` is
+   the menu's action items in the wished order, depth first; separators, headings and slots stay where the default
+   has them; items left out keep their default place; `fixed_before` (review fix) gives each item's group: how many
+   fixed entries (separators, headings, slots, submenu starts and ends, `menus::menu_fixed_before`) stand before it,
+   so Move up on the first item of a group moves it into the group before — and `LayoutPatch::ResetMenu { menu }` (history kinds
    `customize-menu` / `reset-menu`, `EditIssue::UnknownMenu` for a menu the defaults lack). The core compares the
    wish with the default menu and writes only the differences as the sparse form above (moves for the items
-   outside the longest run that kept its default order, then the hides; nothing different removes the node); a
+   outside the heaviest run that kept its default order and groups, then the hides; nothing different removes the
+   node); a
    file without `extends` gets the menu written whole. `nail-config` `render::menu_changes` writes the node;
    `menu_changes::customize_menu` / `reset_menu` refuse until P1 implements them. The UI mock
    (`ui/src/features/menus/mock.ts`) keeps only the merged result.

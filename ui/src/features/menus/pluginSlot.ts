@@ -9,7 +9,10 @@
  * - At most `PLUGIN_SLOT_PER_PLUGIN_MAX` per plug-in and menu (after the
  *   ones that do not apply or are hidden are left out).
  * - A plug-in with at most `PLUGIN_SLOT_INLINE_MAX` entries shows them
- *   inline, with more in a submenu named after it.
+ *   inline under a heading with its name, with more in a submenu named
+ *   after it: a plug-in's entries are always attributed, so a plug-in
+ *   cannot pass its commands off as Nail's own (they are not approved one
+ *   by one as the merge dialog did before R10).
  * - With more than `PLUGIN_SLOT_FLAT_MAX` entries in the menu in total,
  *   all go into one "Plug-ins" submenu (a heading per plug-in).
  *
@@ -102,7 +105,7 @@ export function pluginSlotEntries(
   }
   return groups.flatMap((g): ResolvedMenuEntry[] =>
     g.commands.length <= PLUGIN_SLOT_INLINE_MAX
-      ? g.commands.map(entry)
+      ? [{ type: "header", label: literalMenuLabel(g.name) }, ...g.commands.map(entry)]
       : [{ type: "submenu", label: literalMenuLabel(g.name), items: g.commands.map(entry) }],
   );
 }

@@ -32,11 +32,34 @@ describe("the menu editor in the mock core", () => {
   ];
 
   it("orders the listed items and appends the hidden ones", () => {
-    const menu = customizedMenu(base, [ref("a.two"), ref("a.one"), ref("b.two")], [ref("b.one")]);
+    const menu = customizedMenu(
+      base,
+      [ref("a.two"), ref("a.one"), ref("b.two")],
+      [],
+      [ref("b.one")],
+    );
     expect(names(menu)).toEqual(["a.two", "a.one", "b.two", "separator", "[b.one]", "hide:b.one"]);
     // Unknown items are skipped; the default stays untouched.
-    expect(names(customizedMenu(base, [ref("x.y"), ref("a.one")], []))).toEqual(names(base));
+    expect(names(customizedMenu(base, [ref("x.y"), ref("a.one")], [0, 0], []))).toEqual(
+      names(base),
+    );
     expect(names(base)).toEqual(["a.one", "a.two", "separator", "[b.one b.two]"]);
+  });
+
+  it("puts each item into its group, past separators and into or out of submenus", () => {
+    const order = [ref("a.one"), ref("a.two"), ref("b.one"), ref("b.two")];
+    expect(names(customizedMenu(base, order, [0, 1, 2, 2], []))).toEqual([
+      "a.one",
+      "separator",
+      "a.two",
+      "[b.one b.two]",
+    ]);
+    expect(names(customizedMenu(base, order, [0, 2, 2, 3], []))).toEqual([
+      "a.one",
+      "separator",
+      "[a.two b.one]",
+      "b.two",
+    ]);
   });
 
   it("customizes and resets a default menu of the layout", () => {
@@ -47,6 +70,7 @@ describe("the menu editor in the mock core", () => {
       op: "customize-menu",
       menu: name,
       order: [],
+      fixed_before: [],
       hide: [ref("sync.now")],
     };
     if (!isMenuEditPatch(patch)) throw new Error("a menu patch expected");

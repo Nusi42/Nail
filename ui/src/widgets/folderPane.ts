@@ -32,6 +32,9 @@ export {
   SMART_FOLDERS_SECTION_ID,
 } from "../api/generated";
 
+/** The folder pane's widget kind (`widget "folder-tree"` in `layout.kdl`). */
+export const FOLDER_TREE_WIDGET = "folder-tree";
+
 /** `account_color_slot`: the 1-based colour slot of the account at `index`. */
 export function accountColorSlot(index: number): number {
   return (index % ACCOUNT_COLOR_SLOTS) + 1;

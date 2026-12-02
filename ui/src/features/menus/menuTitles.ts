@@ -4,10 +4,11 @@
  * context menu and the menus their widgets open themselves; any other menu
  * shows its layout name.
  */
+import { ACCOUNT_BUTTON_PART } from "../shell/accountMenu";
 import { CONTEXT_MENU_PARTS, CONTEXT_MENU_PREFIX } from "./resolve";
 
 /** Parts whose widgets open their own layout menu (not in `CONTEXT_MENU_PARTS`). */
-export const WIDGET_MENU_PARTS = ["toolbar", "nav-rail.account"] as const;
+export const WIDGET_MENU_PARTS = ["toolbar", ACCOUNT_BUTTON_PART] as const;
 
 /** Every part with a title. */
 export const TITLED_MENU_PARTS: readonly string[] = [

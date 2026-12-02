@@ -10,10 +10,12 @@
 //! The menu editor's write-back ([`customize_menu`], [`reset_menu`])
 //! compares the wished order and hidden items with the default menu and
 //! writes only the differences ([`changes_for`]): the items outside the
-//! longest run that kept its default order become `move`s, then the
-//! `hide`s. Separators, headings and slots never move.
+//! heaviest run that kept its default order become `move`s, then the
+//! `hide`s. Separators, headings, slots and submenus never move; an item
+//! changes its group by moving past one.
 
 use nail_api::editing::EditIssue;
+use nail_api::menus::{MenuToken, menu_tokens};
 use nail_api::{ActionItem, MenuAnchor, MenuChanges, MenuItem, MenuItemRef, MenuMove};
 
 use crate::l10n::msg;
@@ -102,22 +104,6 @@ fn insert(
     })
 }
 
-/// The action items of a menu, depth first.
-fn action_items(items: &[MenuItem]) -> Vec<&ActionItem> {
-    let mut out = Vec::new();
-    for item in items {
-        match item {
-            MenuItem::Action(a) => out.push(a),
-            MenuItem::Submenu { items, .. } => out.extend(action_items(items)),
-            MenuItem::Separator
-            | MenuItem::Header { .. }
-            | MenuItem::Slot { .. }
-            | MenuItem::Hide(_) => {}
-        }
-    }
-    out
-}
-
 /// The reference that names exactly `item` (its action and arguments).
 fn reference(item: &ActionItem) -> MenuItemRef {
     MenuItemRef {
@@ -142,13 +128,14 @@ fn without_hides(items: &[MenuItem]) -> Vec<MenuItem> {
 }
 
 /// The places (depth first) of the action items `order` names, in its
-/// order: a reference names the first unclaimed item with exactly its
-/// action and arguments, else the first unclaimed item it matches;
-/// references to items the menu lacks (plug-in entries) are ignored.
-fn wished_places(flat: &[&ActionItem], order: &[MenuItemRef]) -> Vec<usize> {
+/// order, with the index in `order` of the reference naming each: a
+/// reference names the first unclaimed item with exactly its action and
+/// arguments, else the first unclaimed item it matches; references to items
+/// the menu lacks (plug-in entries) are ignored.
+fn wished_places(flat: &[&ActionItem], order: &[MenuItemRef]) -> Vec<(usize, usize)> {
     let mut claimed = vec![false; flat.len()];
     let mut wished = Vec::new();
-    for wanted in order {
+    for (at, wanted) in order.iter().enumerate() {
         let found = (0..flat.len())
             .find(|&i| !claimed[i] && reference(flat[i]) == *wanted)
             .or_else(|| {
@@ -157,27 +144,29 @@ fn wished_places(flat: &[&ActionItem], order: &[MenuItemRef]) -> Vec<usize> {
             });
         if let Some(i) = found {
             claimed[i] = true;
-            wished.push(i);
+            wished.push((at, i));
         }
     }
     wished
 }
 
-/// Flags of a longest increasing run of `values` (the first one found).
-fn longest_increasing(values: &[usize]) -> Vec<bool> {
+/// Flags of a heaviest strictly increasing run of `values`, each value
+/// counting its weight in `weights` (the first such run found).
+fn heaviest_increasing(values: &[usize], weights: &[usize]) -> Vec<bool> {
     let n = values.len();
-    let mut length = vec![1_usize; n];
+    let mut total: Vec<usize> = weights.to_vec();
     let mut from: Vec<Option<usize>> = vec![None; n];
     for t in 0..n {
         for before in 0..t {
-            if values[before] < values[t] && length[before] + 1 > length[t] {
-                length[t] = length[before] + 1;
+            let through = total[before] + weights[t];
+            if values[before] < values[t] && through > total[t] {
+                total[t] = through;
                 from[t] = Some(before);
             }
         }
     }
     let mut kept = vec![false; n];
-    let mut at = (0..n).rev().max_by_key(|&t| length[t]);
+    let mut at = (0..n).rev().max_by_key(|&t| total[t]);
     while let Some(t) = at {
         kept[t] = true;
         at = from[t];
@@ -185,35 +174,124 @@ fn longest_increasing(values: &[usize]) -> Vec<bool> {
     kept
 }
 
-/// The `move`s that put the items `order` names into its order (see
-/// `LayoutPatch::CustomizeMenu`): the items of the longest run that kept
-/// its default order stay, so do separators, headings, slots and the
-/// items `order` leaves out; every other item is moved, in the wished
-/// order, directly after the item wished before it, or — first in the
-/// wish — before the first item that stays.
-pub(crate) fn moves_for(base: &[MenuItem], order: &[MenuItemRef]) -> Vec<MenuMove> {
-    let flat = action_items(base);
+/// One entry of the wished menu: the `n`-th wished item, or the `k`-th
+/// fixed entry.
+#[derive(Clone, Copy)]
+enum Wished {
+    Item(usize),
+    Fixed(usize),
+}
+
+/// The wished menu: without `fixed_before` only the items (the fixed
+/// entries then stay next to the items that keep their place); else each
+/// item in its group (`fixed_before` of its reference in `order`, never
+/// going back to an earlier group) between the `fixed` fixed entries.
+fn wished_menu(wished: &[(usize, usize)], fixed_before: &[u32], fixed: usize) -> Vec<Wished> {
+    if fixed_before.is_empty() {
+        return (0..wished.len()).map(Wished::Item).collect();
+    }
+    let mut seq = Vec::with_capacity(wished.len() + fixed);
+    let mut group = 0_usize;
+    let mut next = 0_usize;
+    for k in 0..=fixed {
+        while let Some(&(at, _)) = wished.get(next) {
+            let wanted = fixed_before
+                .get(at)
+                .map_or(group, |&g| usize::try_from(g).unwrap_or(usize::MAX))
+                .clamp(group, fixed);
+            if wanted != k {
+                break;
+            }
+            group = wanted;
+            seq.push(Wished::Item(next));
+            next += 1;
+        }
+        if k < fixed {
+            seq.push(Wished::Fixed(k));
+        }
+    }
+    seq
+}
+
+/// The `move`s that put the items `order` names into its order and, with
+/// `fixed_before`, into their groups (see `LayoutPatch::CustomizeMenu`).
+/// The heaviest run of the wished menu that kept its default order stays:
+/// every fixed entry (separators, headings, slots and submenu bounds never
+/// move) and as many items as possible, as do the items `order` leaves
+/// out. Every other item is moved, in the wished order, directly after the
+/// item wished before it, or (first in its group) before the next item of
+/// the group that stays. An item whose group keeps no item to anchor it
+/// goes next to the nearest item wished before (else after) it: its order
+/// is kept, its group may not be.
+pub(crate) fn moves_for(
+    base: &[MenuItem],
+    order: &[MenuItemRef],
+    fixed_before: &[u32],
+) -> Vec<MenuMove> {
+    let mut item_at: Vec<(usize, &ActionItem)> = Vec::new();
+    let mut fixed_at: Vec<usize> = Vec::new();
+    for (i, token) in menu_tokens(base).into_iter().enumerate() {
+        match token {
+            MenuToken::Item(item) => item_at.push((i, item)),
+            MenuToken::Fixed => fixed_at.push(i),
+        }
+    }
+    let flat: Vec<&ActionItem> = item_at.iter().map(|&(_, item)| item).collect();
     let wished = wished_places(&flat, order);
-    let kept = longest_increasing(&wished);
+    let seq = wished_menu(&wished, fixed_before, fixed_at.len());
+
+    let values: Vec<usize> = seq
+        .iter()
+        .map(|w| match *w {
+            Wished::Item(n) => item_at[wished[n].1].0,
+            Wished::Fixed(k) => fixed_at[k],
+        })
+        .collect();
+    // A fixed entry outweighs all items together: every one stays.
+    let heavy = seq.len() + 1;
+    let weights: Vec<usize> = seq
+        .iter()
+        .map(|w| match w {
+            Wished::Item(_) => 1,
+            Wished::Fixed(_) => heavy,
+        })
+        .collect();
+    let kept = heaviest_increasing(&values, &weights);
+
+    let item_ref = |w: Wished| match w {
+        Wished::Item(n) => Some(reference(flat[wished[n].1])),
+        Wished::Fixed(_) => None,
+    };
+    // The first item after `s` that stays, within its group or anywhere.
+    let next_kept = |s: usize, in_group: bool| {
+        seq.iter()
+            .enumerate()
+            .skip(s + 1)
+            .take_while(|(_, w)| !in_group || matches!(w, Wished::Item(_)))
+            .find(|&(t, w)| kept[t] && matches!(w, Wished::Item(_)))
+            .and_then(|(_, &w)| item_ref(w))
+    };
     let mut moves = Vec::new();
-    for (n, &place) in wished.iter().enumerate() {
-        if kept[n] {
+    for (s, &w) in seq.iter().enumerate() {
+        if kept[s] {
             continue;
         }
-        let to = if let Some(before) = n.checked_sub(1) {
-            MenuAnchor::After(reference(flat[wished[before]]))
-        } else {
-            // The run is never empty, and the first wished item is outside
-            // it: an item that stays follows.
-            let Some(next) = (1..wished.len()).find(|&m| kept[m]) else {
-                continue;
-            };
-            MenuAnchor::Before(reference(flat[wished[next]]))
-        };
-        moves.push(MenuMove {
-            item: reference(flat[place]),
-            to,
-        });
+        let Some(item) = item_ref(w) else { continue };
+        let before = s.checked_sub(1).and_then(|p| item_ref(seq[p]));
+        let to = before
+            .map(MenuAnchor::After)
+            .or_else(|| next_kept(s, true).map(MenuAnchor::Before))
+            .or_else(|| {
+                seq[..s]
+                    .iter()
+                    .rev()
+                    .find_map(|&w| item_ref(w))
+                    .map(MenuAnchor::After)
+            })
+            .or_else(|| next_kept(s, false).map(MenuAnchor::Before));
+        if let Some(to) = to {
+            moves.push(MenuMove { item, to });
+        }
     }
     moves
 }
@@ -229,16 +307,17 @@ fn unique(refs: &[MenuItemRef]) -> Vec<MenuItemRef> {
     out
 }
 
-/// The sparse changes that turn `default` into the wished menu (`order`
-/// and `hide` as in `LayoutPatch::CustomizeMenu`).
+/// The sparse changes that turn `default` into the wished menu (`order`,
+/// `fixed_before` and `hide` as in `LayoutPatch::CustomizeMenu`).
 pub(crate) fn changes_for(
     default: &[MenuItem],
     order: &[MenuItemRef],
+    fixed_before: &[u32],
     hide: &[MenuItemRef],
 ) -> MenuChanges {
     MenuChanges {
         hide: unique(hide),
-        moves: moves_for(&without_hides(default), order),
+        moves: moves_for(&without_hides(default), order, fixed_before),
     }
 }
 
@@ -259,6 +338,7 @@ pub(crate) fn customize_menu(
     editor: &mut LayoutEditor,
     menu: &str,
     order: &[MenuItemRef],
+    fixed_before: &[u32],
     hide: &[MenuItemRef],
 ) -> Result<(), EditError> {
     let defaults = default_layout();
@@ -268,7 +348,7 @@ pub(crate) fn customize_menu(
     let file = LayoutFile::parse_all(&editor.text(), LAYOUT_FILE).map_err(EditError::Config)?;
     let whole = file.menus.get(menu);
     if editor.sparse && whole.is_none() {
-        let changes = changes_for(default, order, hide);
+        let changes = changes_for(default, order, fixed_before, hide);
         editor.remove_named("menu", menu);
         if !changes.is_empty() {
             let style = editor.style.clone();
@@ -279,7 +359,7 @@ pub(crate) fn customize_menu(
         return Ok(());
     }
     let base = without_hides(whole.unwrap_or(default));
-    let items = apply(&base, &changes_for(&base, order, hide));
+    let items = apply(&base, &changes_for(&base, order, fixed_before, hide));
     editor.remove_named("menu", menu);
     editor.set_menu(menu, &items)
 }
@@ -304,6 +384,17 @@ mod tests {
     use super::*;
     use crate::DEFAULT_LAYOUT_KDL;
     use serde_json::json;
+
+    /// The action items of a menu, depth first.
+    fn action_items(items: &[MenuItem]) -> Vec<&ActionItem> {
+        menu_tokens(items)
+            .into_iter()
+            .filter_map(|t| match t {
+                MenuToken::Item(item) => Some(item),
+                MenuToken::Fixed => None,
+            })
+            .collect()
+    }
 
     fn item(action: &str) -> MenuItem {
         MenuItem::Action(ActionItem::new(action))
@@ -464,6 +555,7 @@ mod tests {
         nail_api::LayoutPatch::CustomizeMenu {
             menu: menu.into(),
             order,
+            fixed_before: vec![],
             hide,
         }
     }
@@ -485,7 +577,7 @@ mod tests {
             }
         }
         for order in &orders {
-            let changes = changes_for(&base(), order, &[]);
+            let changes = changes_for(&base(), order, &[], &[]);
             let menu = apply(&base(), &changes);
             assert_eq!(&item_refs(&menu), order, "{changes:?}");
             // The separator and the slot stay.
@@ -500,7 +592,7 @@ mod tests {
     fn only_the_items_out_of_order_move() {
         // The default order: nothing to write.
         assert_eq!(
-            changes_for(&base(), &item_refs(&base()), &[]),
+            changes_for(&base(), &item_refs(&base()), &[], &[]),
             MenuChanges::default()
         );
         // Archive to the top: one move, before the first item that stays;
@@ -512,7 +604,7 @@ mod tests {
             "print.message",
             "source.message",
         ]);
-        let changes = changes_for(&base(), &order, &[]);
+        let changes = changes_for(&base(), &order, &[], &[]);
         assert_eq!(
             changes.moves,
             [mv("mail.archive", MenuAnchor::Before(r("mail.reply")))]
@@ -537,7 +629,12 @@ mod tests {
             "mail.archive",
             "source.message",
         ]);
-        let changes = changes_for(&base(), &order, &[r("mail.forward"), r("mail.forward")]);
+        let changes = changes_for(
+            &base(),
+            &order,
+            &[],
+            &[r("mail.forward"), r("mail.forward")],
+        );
         assert_eq!(
             changes.moves,
             [mv("print.message", MenuAnchor::After(r("mail.reply")))]
@@ -546,11 +643,151 @@ mod tests {
     }
 
     #[test]
+    fn an_item_changes_its_group_past_a_separator_or_a_submenu_bound() {
+        let order = item_refs(&base());
+        assert_eq!(nail_api::menus::menu_fixed_before(&base()), [0, 0, 1, 2, 2]);
+        let cases: [(&[u32], MenuMove, &[&str]); 3] = [
+            // Archive up past the separator: last of the first group.
+            (
+                &[0, 0, 0, 2, 2],
+                mv("mail.archive", MenuAnchor::After(r("mail.forward"))),
+                &[
+                    "mail.reply",
+                    "mail.forward",
+                    "mail.archive",
+                    "-",
+                    "@menu.more[print.message source.message]",
+                    "slot:plugins",
+                ],
+            ),
+            // Forward down past it: first of the second group.
+            (
+                &[0, 1, 1, 2, 2],
+                mv("mail.forward", MenuAnchor::Before(r("mail.archive"))),
+                &[
+                    "mail.reply",
+                    "-",
+                    "mail.forward",
+                    "mail.archive",
+                    "@menu.more[print.message source.message]",
+                    "slot:plugins",
+                ],
+            ),
+            // Archive down into the submenu: its first item.
+            (
+                &[0, 0, 2, 2, 2],
+                mv("mail.archive", MenuAnchor::Before(r("print.message"))),
+                &[
+                    "mail.reply",
+                    "mail.forward",
+                    "-",
+                    "@menu.more[mail.archive print.message source.message]",
+                    "slot:plugins",
+                ],
+            ),
+        ];
+        for (fixed_before, wanted, menu) in cases {
+            let changes = changes_for(&base(), &order, fixed_before, &[]);
+            assert_eq!(changes.moves, [wanted]);
+            let merged = apply(&base(), &changes);
+            assert_eq!(names(&merged), menu);
+            assert_eq!(nail_api::menus::menu_fixed_before(&merged), fixed_before);
+        }
+        // The default groups: nothing to write.
+        assert_eq!(
+            changes_for(&base(), &order, &[0, 0, 1, 2, 2], &[]),
+            MenuChanges::default()
+        );
+    }
+
+    /// The menu editor's Move up / Move down: the item swaps places with
+    /// the entry before or after it (an item, or a fixed entry it passes).
+    fn stepped(tokens: &[Option<MenuItemRef>], at: usize, up: bool) -> Vec<Option<MenuItemRef>> {
+        let mut next = tokens.to_vec();
+        next.swap(at, if up { at - 1 } else { at + 1 });
+        next
+    }
+
+    /// The wish of `tokens`: the order and each item's fixed entries before it.
+    fn wish_of(tokens: &[Option<MenuItemRef>]) -> (Vec<MenuItemRef>, Vec<u32>) {
+        let mut fixed = 0;
+        let mut order = Vec::new();
+        let mut before = Vec::new();
+        for token in tokens {
+            match token {
+                Some(item) => {
+                    order.push(item.clone());
+                    before.push(fixed);
+                }
+                None => fixed += 1,
+            }
+        }
+        (order, before)
+    }
+
+    #[test]
+    fn every_step_of_the_row_menu_lands_where_the_editor_shows_it() {
+        let default = default_row();
+        let tokens: Vec<Option<MenuItemRef>> = menu_tokens(&default)
+            .into_iter()
+            .map(|t| match t {
+                MenuToken::Item(item) => Some(reference(item)),
+                MenuToken::Fixed => None,
+            })
+            .collect();
+        let mut checked = 0;
+        for at in 0..tokens.len() {
+            if tokens[at].is_none() {
+                continue;
+            }
+            for up in [true, false] {
+                if (up && at == 0) || (!up && at + 1 == tokens.len()) {
+                    continue;
+                }
+                let next = stepped(&tokens, at, up);
+                let (order, fixed_before) = wish_of(&next);
+                let merged = apply(&default, &changes_for(&default, &order, &fixed_before, &[]));
+                assert_eq!(item_refs(&merged), order);
+                // Its group keeps another item to stand next to: exactly
+                // as wished (an empty group cannot be anchored to).
+                let to = if up { at - 1 } else { at + 1 };
+                let lone = next.get(to.wrapping_sub(1)).is_none_or(Option::is_none)
+                    && next.get(to + 1).is_none_or(Option::is_none);
+                if !lone {
+                    assert_eq!(
+                        nail_api::menus::menu_fixed_before(&merged),
+                        fixed_before,
+                        "{:?} {}",
+                        tokens[at],
+                        if up { "up" } else { "down" }
+                    );
+                    checked += 1;
+                }
+            }
+        }
+        assert!(checked > 40, "{checked}");
+        // The review's case: "Mark as read/unread" up joins the first group
+        // as its last item; nothing else moves.
+        let at = tokens
+            .iter()
+            .position(|t| t.as_ref() == Some(&r("mail.toggle-read")))
+            .unwrap();
+        let (order, fixed_before) = wish_of(&stepped(&tokens, at, true));
+        assert_eq!(
+            changes_for(&default, &order, &fixed_before, &[]).moves,
+            [mv(
+                "mail.toggle-read",
+                MenuAnchor::After(r("mail.open-window"))
+            )]
+        );
+    }
+
+    #[test]
     fn items_the_order_leaves_out_keep_their_place() {
         // Only two items named, swapped; the rest stays where it is, and
         // references to plug-in entries (not in the menu) are ignored.
         let order = refs(&["source.message", "plugin.x.y", "mail.forward"]);
-        let menu = apply(&base(), &changes_for(&base(), &order, &[]));
+        let menu = apply(&base(), &changes_for(&base(), &order, &[], &[]));
         assert_eq!(
             names(&menu),
             [

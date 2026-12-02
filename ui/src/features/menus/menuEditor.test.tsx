@@ -18,7 +18,7 @@ import { createEnv, Providers, stubElementSizesEachTest, type Env } from "../../
 import { must } from "../../test/must";
 import { ContextMenuHost } from "./ContextMenuHost";
 import { MENU_CUSTOMIZE_ACTION, MENU_EDITOR_KIND, menuEditorStoreFor } from "./customize";
-import { editorRows, itemOrder } from "./editorModel";
+import { menuTokens, wishOf } from "./editorModel";
 import { actions } from "./index";
 import { pluginWith } from "./testUtil";
 
@@ -77,7 +77,12 @@ const patches = (env: Env): LayoutPatch[] =>
   env.transport.data.features.customization.layoutPatches;
 const pane = () => screen.getByText("pane");
 const menuItems = (env: Env): MenuItem[] => env.transport.data.layout.menus[MENU] ?? [];
-const order = (env: Env) => itemOrder(editorRows(menuItems(env))).map((r) => r.action);
+const order = (env: Env) => wishOf(menuTokens(menuItems(env))).order.map((r) => r.action);
+/** The menu's items with its fixed entries (separators, slot) as `|`. */
+const groups = (env: Env) =>
+  menuTokens(menuItems(env))
+    .map((t) => (t.kind === "item" ? t.ref.action : "|"))
+    .join(" ");
 
 async function rightClick(shiftKey = false): Promise<HTMLElement> {
   fireEvent.contextMenu(pane(), { clientX: 20, clientY: 30, button: 2, shiftKey });
@@ -127,6 +132,7 @@ describe("plug-in commands in menus", () => {
       op: "customize-menu",
       menu: MENU,
       order: ["sync.now", "mail.compose", "account.add"].map((action) => ({ action, args: [] })),
+      fixed_before: [0, 0, 1],
       hide: [{ action: "plugin.peek.look", args: [] }],
     });
     const menu = await rightClick();
@@ -201,21 +207,42 @@ describe("the menu editor", () => {
     expect(within(menu).queryByRole("menuitem", { name: "Check for new mail" })).toBeNull();
     fireEvent.keyDown(menu, { key: "Escape" });
 
-    // Ctrl+Down on an item's checkbox moves it, and it keeps the focus.
+    // Ctrl+Down on an item's checkbox moves it, and it keeps the focus:
+    // the last item of a group moves past the separator into the next
+    // group, then within it.
+    expect(groups(env)).toBe("sync.now mail.compose | account.add | |");
     const compose = within(list).getByRole("checkbox", { name: "New message" });
     compose.focus();
     fireEvent.keyDown(compose, { key: "ArrowDown", ctrlKey: true });
     await waitFor(() => {
-      expect(order(env)).toEqual(["sync.now", "account.add", "mail.compose"]);
+      expect(groups(env)).toBe("sync.now | mail.compose account.add | |");
     });
     await waitFor(() => {
       expect(within(list).getByRole("checkbox", { name: "New message" })).toHaveFocus();
     });
+    fireEvent.keyDown(within(list).getByRole("checkbox", { name: "New message" }), {
+      key: "ArrowDown",
+      ctrlKey: true,
+    });
+    await waitFor(() => {
+      expect(order(env)).toEqual(["sync.now", "account.add", "mail.compose"]);
+    });
+    // The real menu shows the same order (Check for new mail is hidden).
+    const moved = await rightClick();
+    const shown = within(moved)
+      .getAllByRole("menuitem")
+      .map((e) => e.textContent);
+    expect(shown.findIndex((text) => text.includes("New message"))).toBeGreaterThan(0);
+    fireEvent.keyDown(moved, { key: "Escape" });
 
-    // The arrow buttons.
+    // The arrow buttons: up within the group, then up into the first group.
     await userEvent.click(within(list).getByRole("button", { name: "Move “New message” up" }));
     await waitFor(() => {
-      expect(order(env)).toEqual(["sync.now", "mail.compose", "account.add"]);
+      expect(groups(env)).toBe("sync.now | mail.compose account.add | |");
+    });
+    await userEvent.click(within(list).getByRole("button", { name: "Move “New message” up" }));
+    await waitFor(() => {
+      expect(groups(env)).toBe("sync.now mail.compose | account.add | |");
     });
     expect(
       within(list).getByRole("button", { name: "Move “Check for new mail” up" }),

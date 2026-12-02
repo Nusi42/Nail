@@ -53,7 +53,7 @@ describe("the plug-in slot", () => {
     ]);
   });
 
-  it("orders by plug-in name, then manifest order, and shows one or two entries inline", () => {
+  it("orders by plug-in name, then manifest order, and shows one or two entries inline under the plug-in's name", () => {
     const plugins = [
       pluginWith("zeta", "Zeta", ["b", "a"]),
       pluginWith("alpha", "Alpha", ["one"]),
@@ -62,13 +62,19 @@ describe("the plug-in slot", () => {
       // Placed in another menu only.
       pluginWith("other", "Gamma", ["y"], { menu: "context:folder-tree" }),
     ];
-    expect(slot(plugins)).toEqual(["plugin.alpha.one", "plugin.zeta.b", "plugin.zeta.a"]);
+    expect(slot(plugins)).toEqual([
+      "#Alpha",
+      "plugin.alpha.one",
+      "#Zeta",
+      "plugin.zeta.b",
+      "plugin.zeta.a",
+    ]);
   });
 
   it("puts more than two entries of a plug-in into a submenu named after it", () => {
     expect(
       slot([pluginWith("p", "Peek", ["a", "b", "c"]), pluginWith("q", "Quick", ["x"])]),
-    ).toEqual(["[Peek: plugin.p.a plugin.p.b plugin.p.c]", "plugin.q.x"]);
+    ).toEqual(["[Peek: plugin.p.a plugin.p.b plugin.p.c]", "#Quick", "plugin.q.x"]);
   });
 
   it("puts everything into one Plug-ins submenu above four entries", () => {
@@ -82,7 +88,7 @@ describe("the plug-in slot", () => {
     // Exactly four stay in the menu.
     expect(
       slot([pluginWith("p", "Peek", ["a", "b"]), pluginWith("q", "Quick", ["x", "y"])]),
-    ).toEqual(["plugin.p.a", "plugin.p.b", "plugin.q.x", "plugin.q.y"]);
+    ).toEqual(["#Peek", "plugin.p.a", "plugin.p.b", "#Quick", "plugin.q.x", "plugin.q.y"]);
   });
 
   it("offers at most eight commands of a plug-in per menu, once each, after the filter", () => {
@@ -105,6 +111,13 @@ describe("the plug-in slot", () => {
       "plugin.b.a",
     ]);
     expect(pluginMenuGroups(MENU, undefined)).toEqual([]);
+  });
+
+  it("never shows a plug-in's entry without its name, even one titled like a built-in action", () => {
+    const impostor = pluginWith("evil", "Some plug-in", ["empty"]);
+    const entries = pluginSlotEntries(pluginMenuGroups(MENU, [impostor]), (c) => action(c.action));
+    expect(entries[0]).toEqual({ type: "header", label: "Some plug-in" });
+    expect(shape(entries)).toEqual(["#Some plug-in", "plugin.evil.empty"]);
   });
 
   it("labels a command with its title as written unless the layout labels it", () => {
@@ -159,7 +172,9 @@ describe("an open menu with its plug-in slot", () => {
       "mail.reply",
       "plugin.p.a",
       "separator",
+      "#Peek",
       "plugin.p.c",
+      "#Quick",
       "plugin.q.x",
       "separator",
       "list.select-all",

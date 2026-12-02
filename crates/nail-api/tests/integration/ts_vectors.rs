@@ -330,7 +330,13 @@ fn menus_vectors() {
             menus::context_menu_name(part),
         );
     }
-    for name in layout.menus.keys() {
+    for (name, items) in &layout.menus {
+        // R10 (ADR 0264): the menu editor's groups.
+        v.case(
+            "menuFixedBefore",
+            json!(["default-layout", name]),
+            menus::menu_fixed_before(items),
+        );
         for context in ["global", "list", "reader", "composer", "calendar"] {
             v.case(
                 "resolveMenu",
@@ -382,7 +388,13 @@ fn menus_vectors() {
         ]),
     ] {
         let mut custom = layout.clone();
-        custom.menus.insert("context:vector".into(), from(&items));
+        let menu: Vec<nail_api::MenuItem> = from(&items);
+        v.case(
+            "menuFixedBeforeItems",
+            json!([items]),
+            menus::menu_fixed_before(&menu),
+        );
+        custom.menus.insert("context:vector".into(), menu);
         v.case(
             "resolveMenuItems",
             json!([items, "reader"]),

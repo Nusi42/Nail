@@ -21,7 +21,9 @@
 
 use std::collections::{HashMap, HashSet};
 
-use nail_api::triage::{JUNK_KEYWORD, JunkSettings, JunkSource, JunkVerdict, NOT_JUNK_KEYWORD};
+use nail_api::triage::{
+    JUNK_KEYWORD, JUNK_RUN_SKIPPED_ROLES, JunkSettings, JunkSource, JunkVerdict, NOT_JUNK_KEYWORD,
+};
 use nail_api::{AccountId, FolderRole, MessageId};
 
 use crate::ops::{FolderTarget, TriageOp};
@@ -551,7 +553,7 @@ pub fn run_skips(facts: &MessageFacts<'_>, user_verdict: bool) -> bool {
     user_verdict
         || facts.has(JUNK_KEYWORD)
         || facts.has(NOT_JUNK_KEYWORD)
-        || matches!(facts.folder_role, FolderRole::Junk | FolderRole::Trash)
+        || JUNK_RUN_SKIPPED_ROLES.contains(&facts.folder_role)
 }
 
 /// What a run of the junk filter does with a message it did not skip
@@ -1214,6 +1216,22 @@ mod tests {
         assert!(skips(FolderRole::Trash, &[], false));
         assert!(skips(FolderRole::Archive, &["$junk"], false));
         assert!(skips(FolderRole::Archive, &[NOT_JUNK_KEYWORD], false));
+        // Exactly the shared roles are skipped (the UI hides the folder run there).
+        for role in [
+            FolderRole::Inbox,
+            FolderRole::Sent,
+            FolderRole::Drafts,
+            FolderRole::Archive,
+            FolderRole::Junk,
+            FolderRole::Trash,
+            FolderRole::Other,
+        ] {
+            assert_eq!(
+                skips(role, &[], false),
+                JUNK_RUN_SKIPPED_ROLES.contains(&role),
+                "{role:?}"
+            );
+        }
     }
 
     #[test]

@@ -112,6 +112,12 @@ export interface ActionHandler {
   run: (ctx: ActionContext, args: readonly JsonValue[]) => void | Promise<void>;
   /** Whether the action can run now (default: always). */
   enabled?: (ctx: ActionContext, args: readonly JsonValue[]) => boolean;
+  /**
+   * What a menu calls the action now, already localized, when that
+   * depends on the state (`null`: its usual label). A label the menu's
+   * layout item gives wins.
+   */
+  label?: (ctx: ActionContext, args: readonly JsonValue[]) => string | null;
 }
 
 function step(ctx: ActionContext, delta: number): void {
@@ -345,6 +351,8 @@ export function resolveAction(
 export interface ActionDispatcher {
   dispatch: (id: string, args?: readonly JsonValue[]) => Promise<void>;
   isEnabled: (id: string, args?: readonly JsonValue[]) => boolean;
+  /** The action's state-aware label ({@link ActionHandler.label}), else `null`. */
+  labelOf: (id: string, args?: readonly JsonValue[]) => string | null;
 }
 
 export function createDispatcher(
@@ -368,6 +376,10 @@ export function createDispatcher(
     isEnabled(id, args = []) {
       const { handler, args: finalArgs } = resolveAction(id, args, ctx.layout, handlers);
       return handler !== undefined && (handler.enabled?.(ctx, finalArgs) ?? true);
+    },
+    labelOf(id, args = []) {
+      const { handler, args: finalArgs } = resolveAction(id, args, ctx.layout, handlers);
+      return handler?.label?.(ctx, finalArgs) ?? null;
     },
   };
 }

@@ -1918,7 +1918,8 @@ The contract, integration and review notes of each wave, in short; the ADRs name
 - Core (ADR 0265): `junk_run.rs` scores with `nail_triage::classifier::{run_skips, plan_run, is_ready}` (no
   training, no verdicts), in parts of `MAIL_ACTION_PART_MESSAGES` through `Service::resolve_targets` /
   `apply_planned` into one `junk` batch; remote sessions in `remote_access.rs`. `nail-config` `menu_changes.rs`
-  `changes_for` (fewest moves: a longest run in default order stays) behind `CustomizeMenu` / `ResetMenu`
+  `changes_for` (fewest moves: the heaviest run in default order and groups stays, `menus::menu_tokens` /
+  `menu_fixed_before`) behind `CustomizeMenu` / `ResetMenu`
   (`LayoutEditor::set_menu` / `remove_named`); `LayoutFile::resolve` reports unknown actions of `hide` / `move`
   (`config-menu-action-unknown`, plug-in commands exempt).
 - Mail menus (ADR 0266): `features/folders/folderActions.ts` (`folder.*`: mark all read on the folder's unread

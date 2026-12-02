@@ -8,13 +8,16 @@ metadata:
 **Integrated (ADR 0264 contract, 0265 junk run + sparse menus, 0266 mail menus, 0267 PIM menus, 0268 menu editor),
 release notes "Nail 0.8.15":**
 
-- `RunJunkFilter` (`nail-core` `junk_run.rs`): targets like `ApplyMailAction`, one `junk` batch for one Undo, never
-  trains. Readiness is one rule, `nail_triage::classifier::is_ready` (classify, `GetJunkStatus.ready`, the run);
+- `RunJunkFilter` (`nail-core` `junk_run.rs`): targets like `ApplyMailAction`, one `junk-run` batch for one Undo,
+  never trains, so its undo untrains nothing (only `junk` / `not-junk` batches, the user's marks, untrain). The
+  roles it skips are `nail_api::triage::JUNK_RUN_SKIPPED_ROLES` (generated for the UI). Readiness is one rule, `nail_triage::classifier::is_ready` (classify, `GetJunkStatus.ready`, the run);
   the UI shows `junk.run*` only when `GetJunkStatus.ready`.
 - Menus: every default context menu ends with `slot "plugins"`; `features/menus/pluginSlot.ts` fills it from the
   `ListPlugins` manifests (plug-in install no longer writes menu items; old `item "plugin.…"` entries stay and are
-  not shown twice). A sparse override `menu … extends="default" { hide; move }` is written by `nail-config`
-  `menu_changes.rs` (fewest moves); unknown `hide` / `move` actions are layout errors
+  not shown twice). A plug-in's entries always show under its name (a heading, or a submenu named after it): no
+  merge dialog approves them any more. A sparse override `menu … extends="default" { hide; move }` is written by `nail-config`
+  `menu_changes.rs` (fewest moves; `CustomizeMenu.fixed_before` places each item in its group, the editor's moves
+  swap an item with the entry next to it, `editorModel.ts` `steppedItem` / `droppedItem`); unknown `hide` / `move` actions are layout errors
   (`config-menu-action-unknown`), so a new `hide` in `defaults/layout.kdl` must name a known action.
 - Every menu opens through `features/menus` `store.ts` (`openContextMenu`, `openTextMenu`, `openTargetMenu`);
   items whose menu acts on data they registered themselves (PIM: `features/pim/menuSubjects.ts` WeakMap) use
@@ -23,6 +26,9 @@ release notes "Nail 0.8.15":**
   history refresh) and `isEditConflict`; don't add a fourth copy.
 - `LayoutPatch::SetWidgetOption` sets / removes one widget option (the widget's rules are checked on the
   re-parse); `folder.toggle-favorite` patches every `folder-tree` (`customization/writeBack.ts` `widgetsOfKind`).
+- State-aware menu labels: `ActionHandler.label(ctx, args)` (a localized text or `null`), applied by
+  `ContextMenuHost` through `resolve.ts` `withStateLabels` unless the layout item has a label of its own
+  (`folder.toggle-favorite`: "Show / Remove “All inboxes” …").
 - `ExportSource::Contacts` exports chosen contacts into one vCard file; `contact.export` opens the export wizard
   with `portabilityStore.exportContacts` (the wizard's `contacts` source kind; `export.open` clears it).
 

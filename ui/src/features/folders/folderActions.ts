@@ -13,26 +13,33 @@
  * - `folder.properties`: a small window with the counts, path, role and
  *   sync policy (`./FolderProperties.tsx`).
  * - `folder.toggle-favorite`: the favorite a folder stands for
- *   ({@link favoriteOfRole}) added to or taken out of the Favorites of
- *   every folder tree of the layout: one `UpdateLayout` with a
+ *   ({@link favoriteOfRole}: All inboxes for every account's Inbox) added
+ *   to (at its default place) or taken out of the Favorites of every
+ *   folder tree of the layout, the menu naming it and which way it acts
+ *   ({@link favoriteLabel}): one `UpdateLayout` with a
  *   `set-widget-option` patch per folder tree (its `favorites=`), so the
  *   layout history undoes it.
  */
-import type {
-  FavoriteFolder,
-  FolderId,
-  FolderRole,
-  LayoutPatch,
-  MailAction,
-  MailList,
-  MessageTarget,
+import {
+  DEFAULT_FAVORITES,
+  FAVORITE_FOLDER_MESSAGE_IDS,
+  FAVORITE_FOLDER_VALUES,
+  LIST_FILTER_TERMS,
+  PERMANENT_DELETE_ROLES,
+  type FavoriteFolder,
+  type FolderId,
+  type FolderRole,
+  type LayoutPatch,
+  type MailAction,
+  type MailList,
+  type MessageTarget,
 } from "../../api/generated";
 import type { ActionContext } from "../../actions/registry";
 import { listSelectionFor } from "../../actions/mailTargets";
 import { cachedFolder } from "../../state/mailOps";
 import { searchQueryOf } from "../../state/queries";
 import { askDeletePermanently } from "../../widgets/DeletePermanently";
-import { favoritesOption } from "../../widgets/folderPane";
+import { favoritesOption, FOLDER_TREE_WIDGET } from "../../widgets/folderPane";
 import { FAVORITE_TARGETS } from "../../widgets/folderPaneState";
 import { updateLayout, widgetsOfKind } from "../customization/writeBack";
 import { runMailAction, runOptionsOf, showError, showMailNote } from "../mail-actions/run";
@@ -47,11 +54,8 @@ import {
 import { foldersStoreFor } from "./store";
 import { folderOf } from "./target";
 
-/** The query of a folder's unread messages (`is:unread` within it). */
-export const UNREAD_QUERY = "is:unread";
-
-/** Roles `folder.empty` works on. */
-export const EMPTIED_ROLES: readonly FolderRole[] = ["trash", "junk"];
+/** Roles `folder.empty` works on: those whose mail can be deleted for good. */
+export const EMPTIED_ROLES: readonly FolderRole[] = PERMANENT_DELETE_ROLES;
 
 /**
  * A folder's unread messages as a whole list. A list resolves all its rows,
@@ -60,7 +64,7 @@ export const EMPTIED_ROLES: readonly FolderRole[] = ["trash", "junk"];
 export function unreadList(folderId: FolderId): MailList {
   return {
     source: "search",
-    query: searchQueryOf({ text: UNREAD_QUERY, accountId: null, folderId }, 0, 1),
+    query: searchQueryOf({ text: LIST_FILTER_TERMS.unread, accountId: null, folderId }, 0, 1),
     conversations: false,
     listed_folder_id: folderId,
   };
@@ -76,7 +80,8 @@ export function folderList(ctx: Pick<ActionContext, "store">, folderId: FolderId
   return { source: "messages", folder_id: folderId };
 }
 
-const wholeList = (list: MailList): MessageTarget => ({
+/** `list` as a target that stands for all its rows. */
+export const wholeList = (list: MailList): MessageTarget => ({
   kind: "list",
   list,
   except: [],
@@ -120,25 +125,62 @@ export function favoriteOfRole(role: FolderRole): FavoriteFolder | null {
   return found ? (found[0] as FavoriteFolder) : null;
 }
 
-/** The favorites with `favorite` added at the end, or taken out when shown. */
+/**
+ * Where a favorite goes when it is added back: the default Favorites in
+ * their order, then the other favorites in theirs.
+ */
+const FAVORITE_RANKS: readonly FavoriteFolder[] = [
+  ...DEFAULT_FAVORITES,
+  ...FAVORITE_FOLDER_VALUES.filter((f) => !(DEFAULT_FAVORITES as readonly string[]).includes(f)),
+];
+
+/**
+ * The favorites with `favorite` taken out when shown, else added at its
+ * default place (before the first shown favorite that comes after it in
+ * {@link FAVORITE_RANKS}), so taking one out and adding it back keeps the
+ * order.
+ */
 export function toggledFavorites(
   current: readonly FavoriteFolder[],
   favorite: FavoriteFolder,
 ): FavoriteFolder[] {
-  return current.includes(favorite)
-    ? current.filter((f) => f !== favorite)
-    : [...current, favorite];
+  if (current.includes(favorite)) return current.filter((f) => f !== favorite);
+  const rank = (f: FavoriteFolder) => FAVORITE_RANKS.indexOf(f);
+  const at = current.findIndex((f) => rank(f) > rank(favorite));
+  const next = [...current];
+  next.splice(at < 0 ? next.length : at, 0, favorite);
+  return next;
 }
-
-/** The widget kind whose `favorites=` option `folder.toggle-favorite` edits. */
-const FOLDER_TREE = "folder-tree";
 
 /** The favorite the menu's folder stands for, when the layout has a folder tree. */
 function favoriteTarget(ctx: ActionContext): FavoriteFolder | null {
   const target = folderOf(ctx);
   const folder = target === null ? undefined : cachedFolder(ctx.queryClient, target.id);
-  if (folder === undefined || widgetsOfKind(ctx.layout, FOLDER_TREE).length === 0) return null;
+  if (folder === undefined || widgetsOfKind(ctx.layout, FOLDER_TREE_WIDGET).length === 0)
+    return null;
   return favoriteOfRole(folder.role);
+}
+
+/** Whether the layout's first folder tree shows `favorite` (`null`: it has none). */
+function favoriteShown(layout: ActionContext["layout"], favorite: FavoriteFolder): boolean | null {
+  const [first] = widgetsOfKind(layout, FOLDER_TREE_WIDGET);
+  return first === undefined
+    ? null
+    : favoritesOption(first.node.options.favorites).includes(favorite);
+}
+
+/**
+ * The menu's text for the favorite of the menu's folder: "Show “All
+ * inboxes” in Favorites" or "Remove “All inboxes” from Favorites" (the
+ * favorite stands for that folder of every account).
+ */
+function favoriteLabel(ctx: ActionContext): string | null {
+  const favorite = favoriteTarget(ctx);
+  const shown = favorite === null ? null : favoriteShown(ctx.layout, favorite);
+  if (favorite === null || shown === null) return null;
+  return ctx.t(shown ? "mail-menus-favorite-remove" : "mail-menus-favorite-add", {
+    favorite: ctx.t(FAVORITE_FOLDER_MESSAGE_IDS[favorite]),
+  });
 }
 
 /**
@@ -149,11 +191,10 @@ export function favoritePatches(
   layout: ActionContext["layout"],
   favorite: FavoriteFolder,
 ): LayoutPatch[] {
-  const trees = widgetsOfKind(layout, FOLDER_TREE);
-  const [first] = trees;
-  if (first === undefined) return [];
-  const add = !favoritesOption(first.node.options.favorites).includes(favorite);
-  return trees.map(({ ref, node }) => {
+  const shown = favoriteShown(layout, favorite);
+  if (shown === null) return [];
+  const add = !shown;
+  return widgetsOfKind(layout, FOLDER_TREE_WIDGET).map(({ ref, node }) => {
     const current = favoritesOption(node.options.favorites);
     const next = current.includes(favorite) === add ? current : toggledFavorites(current, favorite);
     return { op: "set-widget-option", node: ref, option: "favorites", value: next.join(" ") };
@@ -178,7 +219,7 @@ export const folderMenuActions: Feature["actions"] = {
       const folder = emptiable(ctx);
       if (folder === null) return;
       const targets = [wholeList(folderList(ctx, folder.id))];
-      await askDeletePermanently(ctx, { targets, source: "none" }, folder.name);
+      await askDeletePermanently(ctx, { targets, source: "none" }, folder);
     },
     enabled: (ctx) => {
       const folder = emptiable(ctx);
@@ -209,5 +250,6 @@ export const folderMenuActions: Feature["actions"] = {
     },
     // Hidden for folders no favorite stands for (e.g. a user folder).
     enabled: (ctx) => favoriteTarget(ctx) !== null,
+    label: favoriteLabel,
   },
 };

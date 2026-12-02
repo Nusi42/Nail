@@ -258,9 +258,12 @@ impl LayoutEditor {
                 layout_edit::remove_toolbar_item(self, toolbar, *from)
             }
             // R10 (ADR 0264): the menu editor (`menu_changes.rs`).
-            LayoutPatch::CustomizeMenu { menu, order, hide } => {
-                menu_changes::customize_menu(self, menu, order, hide)
-            }
+            LayoutPatch::CustomizeMenu {
+                menu,
+                order,
+                fixed_before,
+                hide,
+            } => menu_changes::customize_menu(self, menu, order, fixed_before, hide),
             LayoutPatch::ResetMenu { menu } => menu_changes::reset_menu(self, menu),
             LayoutPatch::SetWidgetOption {
                 node,

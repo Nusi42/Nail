@@ -7,12 +7,13 @@
  */
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { Folder } from "../../api/generated";
+import { LIST_FILTER_TERMS, type Folder } from "../../api/generated";
 import { listSelectionFor } from "../../actions/mailTargets";
 import { WindowLayer } from "../../layout/WindowLayer";
 import { createEnv, renderWithProviders, type Env } from "../../test/harness";
 import { must } from "../../test/must";
 import { INBOX } from "../../test/mockIds";
+import { mailActionsStoreFor } from "../mail-actions/store";
 import { MailActionToast } from "../mail-actions/Toast";
 import {
   ctxOf,
@@ -24,13 +25,7 @@ import {
   requestsOf,
   runAction,
 } from "../mail-actions/testing";
-import {
-  favoriteOfRole,
-  folderList,
-  toggledFavorites,
-  unreadList,
-  UNREAD_QUERY,
-} from "./folderActions";
+import { favoriteOfRole, folderList, toggledFavorites, unreadList } from "./folderActions";
 import { roleMessageId } from "./FolderProperties";
 import {
   FOLDER_EMPTY_ACTION,
@@ -40,6 +35,7 @@ import {
 } from "./names";
 import { folderOf } from "./target";
 import { widgetsOfKind } from "../customization/writeBack";
+import { appRegistry } from "../registry";
 import { favoritesOption } from "../../widgets/folderPane";
 
 const TRASH = `${PERSONAL}/Trash`;
@@ -86,7 +82,7 @@ describe("the folder a folder action is about", () => {
     });
     expect(unreadList(PERSONAL_JUNK)).toMatchObject({
       source: "search",
-      query: { text: UNREAD_QUERY, folder_id: PERSONAL_JUNK, account_id: null },
+      query: { text: LIST_FILTER_TERMS.unread, folder_id: PERSONAL_JUNK, account_id: null },
       conversations: false,
       listed_folder_id: PERSONAL_JUNK,
     });
@@ -197,11 +193,36 @@ describe("Empty folder (folder.empty)", () => {
     });
     expect(target?.kind === "list" && typeof target.as_of === "string").toBe(true);
   });
+
+  it("counts messages in the toast, as its question did, also from a conversation list", async () => {
+    const env = setup();
+    const user = userEvent.setup({ delay: null });
+    renderWithProviders(<WindowLayer layout={env.transport.data.layout} />, env);
+    const count = env.transport.data.messages.filter((m) => m.folder_id === PERSONAL_JUNK).length;
+    act(() => {
+      listSelectionFor(env.store)
+        .getState()
+        .setList({ source: "conversations", folder_id: PERSONAL_JUNK });
+    });
+    menuOnFolder(env, PERSONAL_JUNK);
+    await run(env, FOLDER_EMPTY_ACTION);
+    const question = await screen.findByRole("dialog", { name: "Empty folder?" });
+    await user.click(within(question).getByRole("button", { name: "Empty folder" }));
+    await waitFor(() => {
+      expect(mailActionsStoreFor(env.store).getState().notice).toMatchObject({
+        kind: "done",
+        conversations: 0,
+        messages: count,
+      });
+    });
+  });
 });
 
 describe("Properties (folder.properties)", () => {
   it("shows the folder's path, account, kind, counts and synchronization", async () => {
     const env = setup();
+    // A server's "INBOX" is headed with its role's name; the path stays raw.
+    folderNamed(env, INBOX).name = "INBOX";
     renderWithProviders(<WindowLayer layout={env.transport.data.layout} />, env);
     menuOnFolder(env, INBOX);
     expect(enabled(env, FOLDER_PROPERTIES_ACTION)).toBe(true);
@@ -213,6 +234,9 @@ describe("Properties (folder.properties)", () => {
     expect(fact("path")).toHaveTextContent(`Path${inbox.path}`);
     expect(fact("account")).toHaveTextContent("AccountPersonal");
     expect(fact("role")).toHaveTextContent("KindInbox");
+    expect(must(window.querySelector('[data-part="folder-dialog.intro"]'))).toHaveTextContent(
+      /^Inbox$/,
+    );
     expect(fact("total")).toHaveTextContent(`Messages${String(inbox.total)}`);
     expect(fact("unread")).toHaveTextContent(`Unread${String(inbox.unread)}`);
     await waitFor(() => {
@@ -227,6 +251,12 @@ describe("Properties (folder.properties)", () => {
   });
 });
 
+/** The favorites of every folder tree of the mock core's layout. */
+const favoritesIn = (env: Env) =>
+  widgetsOfKind(env.transport.data.layout, "folder-tree").map(({ node }) =>
+    favoritesOption(node.options.favorites),
+  );
+
 describe("favorites", () => {
   it("map a folder's role to its unified favorite and toggle it", () => {
     expect(favoriteOfRole("inbox")).toBe("all-inboxes");
@@ -239,14 +269,53 @@ describe("favorites", () => {
       "sent",
     ]);
     expect(toggledFavorites(["all-inboxes", "sent"], "all-inboxes")).toEqual(["sent"]);
+    // Added back at its default place, not at the end.
+    expect(toggledFavorites(["flagged", "snoozed", "drafts"], "all-inboxes")).toEqual([
+      "all-inboxes",
+      "flagged",
+      "snoozed",
+      "drafts",
+    ]);
+    expect(toggledFavorites(["all-inboxes", "snoozed", "sent"], "flagged")).toEqual([
+      "all-inboxes",
+      "flagged",
+      "snoozed",
+      "sent",
+    ]);
+  });
+
+  it("names the favorite and which way it acts, and keeps the order taking it out and back", async () => {
+    const env = setup();
+    const ctx = () => ({
+      ...ctxOf(env),
+      t: (id: string, args?: Record<string, unknown>) =>
+        args === undefined ? id : `${id} ${JSON.stringify(args)}`,
+    });
+    const label = () => must(appRegistry.actions[FOLDER_TOGGLE_FAVORITE_ACTION]).label?.(ctx(), []);
+    const favoritesOf = () => favoritesIn(env);
+    const before = favoritesOf();
+    expect(before.every((f) => f[0] === "all-inboxes")).toBe(true);
+    // An account's Inbox stands for "All inboxes" (every account's).
+    menuOnFolder(env, INBOX);
+    expect(label()).toBe('mail-menus-favorite-remove {"favorite":"favorite-folder-all-inboxes"}');
+    await run(env, FOLDER_TOGGLE_FAVORITE_ACTION);
+    await waitFor(() => {
+      expect(favoritesOf()).toEqual(before.map((f) => f.filter((x) => x !== "all-inboxes")));
+    });
+    menuOnFolder(env, INBOX);
+    expect(label()).toBe('mail-menus-favorite-add {"favorite":"favorite-folder-all-inboxes"}');
+    await run(env, FOLDER_TOGGLE_FAVORITE_ACTION);
+    await waitFor(() => {
+      expect(favoritesOf()).toEqual(before);
+    });
+    // No favorite: the usual label (the action is hidden anyway).
+    menuOnFolder(env, must(env.transport.data.folders.find((f) => f.name === "Receipts")).id);
+    expect(label()).toBe(null);
   });
 
   it("adds the folder's favorite to every folder tree and takes it out again", async () => {
     const env = setup();
-    const favoritesOf = () =>
-      widgetsOfKind(env.transport.data.layout, "folder-tree").map(({ node }) =>
-        favoritesOption(node.options.favorites),
-      );
+    const favoritesOf = () => favoritesIn(env);
     const before = favoritesOf();
     expect(before.length).toBeGreaterThan(0);
     expect(before.every((f) => !f.includes("sent"))).toBe(true);
@@ -257,7 +326,8 @@ describe("favorites", () => {
     expect(must(update).patches).toHaveLength(before.length);
     expect(must(update).patches[0]).toMatchObject({ op: "set-widget-option", option: "favorites" });
     await waitFor(() => {
-      expect(favoritesOf()).toEqual(before.map((f) => [...f, "sent"]));
+      expect(favoritesOf()).toEqual(before.map((f) => toggledFavorites(f, "sent")));
+      expect(favoritesOf().every((f) => f.includes("sent"))).toBe(true);
     });
     // Again: taken out of every folder tree.
     menuOnFolder(env, `${PERSONAL}/Sent`);

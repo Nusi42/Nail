@@ -987,7 +987,7 @@ layout "default" {
             item "composer.set-mode" "markdown" label="@composer.mode-markdown"
         }
         item "composer.toggle-preview"
-        item "popout.open"
+        item "popout.open" label="@popout.open"
         separator
         item "composer.discard"
         separator

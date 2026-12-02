@@ -161,15 +161,15 @@ test("Run junk filter on a folder moves the junk it finds; Undo brings it back",
   await expect.poll(() => subjectsIn("INBOX"), { timeout: 20_000 }).toContain(OLD_SPAM);
 });
 
-test("Add to or remove from Favorites shows a special folder's favorite and takes it out", async ({
+test("the folder menu shows a special folder's favorite and takes it out, naming it", async ({
   page,
 }) => {
   await openMail(page, server.url);
   const sentFavorite = page.locator('[data-part="folder-tree.favorite"][data-favorite="sent"]');
   await expect(sentFavorite).toHaveCount(0);
-  await folderMenu(page, "sent", "Add to or remove from Favorites");
+  await folderMenu(page, "sent", "Show “Sent” in Favorites");
   // Written into layout.kdl (`favorites=` of the folder tree) and shown at once.
   await expect(sentFavorite).toBeVisible();
-  await folderMenu(page, "sent", "Add to or remove from Favorites");
+  await folderMenu(page, "sent", "Remove “Sent” from Favorites");
   await expect(sentFavorite).toHaveCount(0);
 });

@@ -478,7 +478,8 @@ left out. Two more nodes:
 - `slot "plugins"` — where the commands of your plug-ins for this menu
   appear. A plug-in names the menus its commands belong in (its manifest);
   they show up there while the plug-in is enabled, without any change to
-  your `layout.kdl`. One or two commands of a plug-in show directly, more go
+  your `layout.kdl`. One or two commands of a plug-in show directly under a
+  heading with the plug-in's name, more go
   into a submenu named after the plug-in, and with more than four plug-in
   commands in one menu they all go into one **Plug-ins** submenu. Every
   default context menu has this slot; a menu without it shows no plug-in

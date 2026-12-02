@@ -22,6 +22,18 @@ export function folderRoleLabelId(folder: Pick<Folder, "role">): string | null {
   return ROLE_ORDER.includes(folder.role) ? `folder-role-${folder.role}` : null;
 }
 
+/**
+ * The name a folder is shown with: its role's name for a special-use
+ * folder ("Inbox" for a server's `INBOX`), else its own.
+ */
+export function folderDisplayName(
+  folder: Pick<Folder, "role" | "name">,
+  t: (id: string) => string,
+): string {
+  const id = folderRoleLabelId(folder);
+  return id === null ? folder.name : t(id);
+}
+
 /** Sort key: the role's position, other folders after every role. */
 function rank(folder: Pick<Folder, "role">): number {
   const index = ROLE_ORDER.indexOf(folder.role);

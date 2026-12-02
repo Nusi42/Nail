@@ -21,7 +21,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import type { ActionTargets } from "../actions/mailTargets";
-import type { MailTargetResolution } from "../api/generated";
+import type { Folder, MailTargetResolution } from "../api/generated";
 import { errorMessageOf } from "../api/client";
 import { mailActionsStoreFor } from "../features/mail-actions/store";
 import { runMailAction, runOptionsOf } from "../features/mail-actions/run";
@@ -31,6 +31,7 @@ import type { WriteContext } from "../state/mailOps";
 import { useClient } from "../state/queries";
 import { useUiStoreApi, type UiStore } from "../state/uiStore";
 import { askInWindow, ConfirmDialog, pendingSlot, usePendingQuestion } from "./dialog";
+import { folderDisplayName } from "./folderNames";
 
 /** The confirmation's window kind (dialog name). */
 export const DELETE_PERMANENTLY_DIALOG = "mail-delete-permanently";
@@ -54,7 +55,7 @@ export interface PendingDelete {
    * The folder being emptied (R10: `folder.empty` on Trash or Junk, the
    * folder's whole list): the question names it; `undefined` otherwise.
    */
-  folder?: string | undefined;
+  folder?: Pick<Folder, "role" | "name"> | undefined;
 }
 
 const pending = pendingSlot<PendingDelete>();
@@ -71,7 +72,7 @@ export function pendingPermanentDelete(store: UiStore): PendingDelete | null {
 export async function askDeletePermanently(
   ctx: WriteContext,
   targets: ActionTargets,
-  folder?: string,
+  folder?: Pick<Folder, "role" | "name">,
 ): Promise<void> {
   if (targets.targets.length === 0) return;
   try {
@@ -99,11 +100,12 @@ export async function confirmDeletePermanently(ctx: WriteContext): Promise<void>
   pending.clear(ctx.store);
   if (what === null) return;
   ctx.store.getState().closeWindow(windowOf(what));
+  // Emptying a folder counts messages in the toast, as its question did.
   await runMailAction(
     ctx,
     what.targets,
     { type: "delete-permanently" },
-    runOptionsOf(what.resolution),
+    { ...runOptionsOf(what.resolution), countMessages: what.folder !== undefined },
   );
 }
 
@@ -120,8 +122,9 @@ export function DeletePermanentlyDialog({ close }: DialogProps) {
   const conversations = what?.resolution.conversations ?? 0;
   const folder = what?.folder;
   let question: string;
-  if (folder !== undefined) question = t("mail-menus-empty-question", { folder });
-  else if (conversations > 0 && messages > 1) {
+  if (folder !== undefined) {
+    question = t("mail-menus-empty-question", { folder: folderDisplayName(folder, t) });
+  } else if (conversations > 0 && messages > 1) {
     question = t("mail-actions-delete-permanently-conversations", { messages, conversations });
   } else question = t("mail-delete-permanently-question", { count: messages });
   return (

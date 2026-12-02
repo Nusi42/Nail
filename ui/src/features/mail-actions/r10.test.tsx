@@ -7,7 +7,13 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { JunkRunResult, MessageBody } from "../../api/generated";
-import { DEFAULT_JUNK_SETTINGS, JUNK_KEYWORD } from "../../api/generated/constants";
+import {
+  DEFAULT_JUNK_SETTINGS,
+  JUNK_KEYWORD,
+  JUNK_RUN_SKIPPED_ROLES,
+} from "../../api/generated/constants";
+import { listSelectionFor } from "../../actions/mailTargets";
+import { folderList, wholeList } from "../folders/folderActions";
 import { queryKeys } from "../../state/queries";
 import { WindowInstanceContext } from "../../state/windows";
 import { createEnv, renderWithProviders, widget, type Env } from "../../test/harness";
@@ -28,7 +34,13 @@ import {
   LINK_COPY_ACTION,
   LINK_OPEN_ACTION,
 } from "./inMessage";
-import { JUNK_RUN_ACTION, JUNK_RUN_FOLDER_ACTION, junkReadyFor, junkRunNote } from "./junkRun";
+import {
+  isUncheckedRole,
+  JUNK_RUN_ACTION,
+  JUNK_RUN_FOLDER_ACTION,
+  junkReadyFor,
+  junkRunNote,
+} from "./junkRun";
 import {
   MESSAGE_WINDOW,
   messageOfWindow,
@@ -114,16 +126,24 @@ describe("the junk filter on demand", () => {
     expect(isEnabled(env, JUNK_RUN_FOLDER_ACTION)).toBe(false);
   });
 
+  /** Trains the classifier, runs the junk filter on the Inbox's menu; its request. */
+  async function runOnInbox(env: Env, before: () => void = () => undefined) {
+    const [ham, spam] = inbox(env).slice(1, 3);
+    await trained(env, [must(ham).id, must(spam).id]);
+    before();
+    menuOn(env, { part: "folder-tree.folder", folderId: INBOX, accountId: PERSONAL });
+    await runAction(env, JUNK_RUN_FOLDER_ACTION);
+    return must(requestsOf(env, "RunJunkFilter")[0]);
+  }
+
   it("runs on a folder's whole list, moves the junk, says what it found and undoes", async () => {
     const env = await setup();
     renderWithProviders(<MailActionToast />, env);
-    const [ham, spam, lottery] = inbox(env).slice(1, 4);
-    await trained(env, [must(ham).id, must(spam).id]);
-    must(lottery).subject = "You are our lottery winner";
-    menuOn(env, { part: "folder-tree.folder", folderId: INBOX, accountId: PERSONAL });
-    await runAction(env, JUNK_RUN_FOLDER_ACTION);
-    const [request] = requestsOf(env, "RunJunkFilter");
-    expect(must(request).targets).toEqual([
+    const lottery = inbox(env)[3];
+    const request = await runOnInbox(env, () => {
+      must(lottery).subject = "You are our lottery winner";
+    });
+    expect(request.targets).toEqual([
       { kind: "list", list: { source: "messages", folder_id: INBOX }, except: [], as_of: null },
     ]);
     expect(must(lottery).folder_id).toBe(PERSONAL_JUNK);
@@ -136,6 +156,22 @@ describe("the junk filter on demand", () => {
     await waitFor(() => {
       expect(must(lottery).folder_id).toBe(INBOX);
     });
+  });
+
+  it("runs on the list the message list shows for the folder, as the other folder actions do", async () => {
+    const env = await setup();
+    const shown = { source: "conversations", folder_id: INBOX } as const;
+    const request = await runOnInbox(env, () => {
+      listSelectionFor(env.store).getState().setList(shown);
+    });
+    expect(request.targets).toEqual([wholeList(folderList(ctxOf(env), INBOX))]);
+    expect(request.targets).toEqual([{ kind: "list", list: shown, except: [], as_of: null }]);
+  });
+
+  it("never offers the folder run where the core skips every message", () => {
+    for (const role of JUNK_RUN_SKIPPED_ROLES) expect(isUncheckedRole(role)).toBe(true);
+    expect(isUncheckedRole("inbox")).toBe(false);
+    expect(isUncheckedRole("archive")).toBe(false);
   });
 
   it("runs on the selection and says so when it finds nothing", async () => {
@@ -202,6 +238,15 @@ describe("a message in its own window", () => {
       env.store.getState().selectMessage(null);
     });
     expect(isEnabled(env, OPEN_WINDOW_ACTION)).toBe(false);
+    // Not offered inside a message window: its message is open there.
+    const reader = document.createElement("div");
+    reader.setAttribute("data-part", "message-view");
+    reader.setAttribute("data-state", "window");
+    const subject = reader.appendChild(document.createElement("span"));
+    menuOn(env, { part: "message-view", element: subject, messageId: FIRST, card: true });
+    expect(isEnabled(env, OPEN_WINDOW_ACTION)).toBe(false);
+    menuOn(env, { part: "message-view", messageId: FIRST });
+    expect(isEnabled(env, OPEN_WINDOW_ACTION)).toBe(true);
   });
 
   it("shows its own message, which becomes the selection when used", async () => {

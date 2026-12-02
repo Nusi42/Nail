@@ -39,8 +39,8 @@ use std::sync::Arc;
 use nail_api::agents::ActionActor;
 use nail_api::mail_actions::{
     MAIL_ACTION_PART_MESSAGES, MAIL_UNDO_SECS, MAX_MAIL_ACTION_TARGETS, MailActionIssue,
-    MailActionKind, MailActionResult, MailTargetResolution, explicit_target_count, has_list,
-    has_nested_list,
+    MailActionKind, MailActionResult, MailTargetResolution, PERMANENT_DELETE_ROLES,
+    explicit_target_count, has_list, has_nested_list,
 };
 use nail_api::{
     AccountId, ApiError, ErrorCode, Event, FolderId, FolderRole, LocalizedMessage, MailAction,
@@ -267,10 +267,7 @@ impl Service {
         out.messages
             .sort_by(|a, b| (&a.account_id, &a.folder_id).cmp(&(&b.account_id, &b.folder_id)));
         if matches!(action, MailAction::DeletePermanently)
-            && let Some(m) = out
-                .messages
-                .iter()
-                .find(|m| !matches!(m.role.as_str(), "trash" | "junk"))
+            && let Some(m) = out.messages.iter().find(|m| !deletes_permanently(&m.role))
         {
             return Err(issue(
                 MailActionIssue::NotInTrash,
@@ -991,6 +988,9 @@ impl Service {
             Some(MailActionKind::Snooze) => {
                 self.forget_snoozes(record.message_ids.clone()).await?;
             }
+            // A user's mark trained the classifier; a junk filter run
+            // (`JunkRun`) did not, so it has nothing to untrain and must not
+            // erase training done since (R10, ADR 0264).
             Some(MailActionKind::Junk | MailActionKind::NotJunk) => {
                 for account_id in self.untrain_junk(record.message_ids.clone()).await? {
                     self.broadcast(Event::JunkStatusChanged { account_id });
@@ -1002,10 +1002,27 @@ impl Service {
     }
 }
 
+/// Whether messages of a folder of `role` (its wire name) can be deleted
+/// for good ([`PERMANENT_DELETE_ROLES`]).
+fn deletes_permanently(role: &str) -> bool {
+    serde_json::from_value::<FolderRole>(serde_json::Value::String(role.to_owned()))
+        .is_ok_and(|role| PERMANENT_DELETE_ROLES.contains(&role))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::testing::TempService;
+
+    #[test]
+    fn only_trash_and_junk_delete_for_good() {
+        for role in ["trash", "junk"] {
+            assert!(deletes_permanently(role), "{role}");
+        }
+        for role in ["inbox", "sent", "drafts", "archive", "other", "", "Trash"] {
+            assert!(!deletes_permanently(role), "{role}");
+        }
+    }
     use nail_api::testing;
 
     /// Plain messages `ids` in `folder` of `account`, as the action resolved

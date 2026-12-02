@@ -4,7 +4,10 @@
  * the user's moves applied and their `hide` entries appended, so hidden
  * items are still there (shown unchecked). Every change is one
  * `customize-menu` patch naming the whole wish — every action item in the
- * wished order, depth first, and every entry to hide — from which the
+ * wished order, depth first, with its group (how many separators,
+ * headings, slots and submenu bounds stand before it: Move up on the first
+ * item of a group moves it into the group before), and every entry to
+ * hide — from which the
  * core writes only the differences to the default menu (a sparse override,
  * so later changes of the default still arrive); "Reset to default" is
  * `reset-menu`.
@@ -89,18 +92,116 @@ export function editorRows(items: readonly MenuItem[]): EditorRow[] {
   return rows;
 }
 
-/** The menu's action items in order, depth first (the patch's `order`). */
-export function itemOrder(rows: readonly EditorRow[]): MenuItemRef[] {
-  return rows.flatMap((row) => (row.kind === "item" ? [row.ref] : []));
+/**
+ * One entry of a menu in the editor's order (`nail_api::menus::MenuToken`):
+ * an action item, or a fixed entry customizing never moves — a separator,
+ * a heading, a slot, or the start or the end of a submenu.
+ */
+export type MenuToken = { kind: "item"; ref: MenuItemRef } | { kind: "fixed" };
+
+const FIXED_ENTRY: MenuToken = { kind: "fixed" };
+
+/** The entries of a menu in order, depth first, without its `hide` entries. */
+export function menuTokens(items: readonly MenuItem[]): MenuToken[] {
+  const out: MenuToken[] = [];
+  const walk = (list: readonly MenuItem[]) => {
+    for (const item of list) {
+      switch (item.type) {
+        case "action":
+          out.push({ kind: "item", ref: { action: item.action, args: item.args } });
+          break;
+        case "separator":
+        case "header":
+        case "slot":
+          out.push(FIXED_ENTRY);
+          break;
+        case "submenu":
+          out.push(FIXED_ENTRY);
+          walk(item.items);
+          out.push(FIXED_ENTRY);
+          break;
+        case "hide":
+          break;
+      }
+    }
+  };
+  walk(items);
+  return out;
 }
 
-/** `order` with the item at `from` moved to `to` (both clamped; a copy). */
-export function moveRef(order: readonly MenuItemRef[], from: number, to: number): MenuItemRef[] {
-  const next = [...order];
-  if (from < 0 || from >= next.length) return next;
-  const [moved] = next.splice(from, 1);
-  if (moved === undefined) return next;
-  next.splice(Math.max(0, Math.min(to, next.length)), 0, moved);
+/**
+ * What a `customize-menu` patch says of the order: the action items in
+ * order and, for each, how many fixed entries stand before it (its group
+ * or submenu).
+ */
+export interface MenuWish {
+  order: MenuItemRef[];
+  fixedBefore: number[];
+}
+
+/** The wish `tokens` stand for. */
+export function wishOf(tokens: readonly MenuToken[]): MenuWish {
+  const wish: MenuWish = { order: [], fixedBefore: [] };
+  let fixed = 0;
+  for (const token of tokens) {
+    if (token.kind === "fixed") {
+      fixed++;
+    } else {
+      wish.order.push(token.ref);
+      wish.fixedBefore.push(fixed);
+    }
+  }
+  return wish;
+}
+
+/** `nail_api::menus::menu_fixed_before`: each action item's group. */
+export function menuFixedBefore(items: readonly MenuItem[]): number[] {
+  return wishOf(menuTokens(items)).fixedBefore;
+}
+
+/** Where the `index`-th action item stands in `tokens` (-1: nowhere). */
+function tokenOf(tokens: readonly MenuToken[], index: number): number {
+  let seen = -1;
+  return tokens.findIndex((t) => t.kind === "item" && ++seen === index);
+}
+
+/**
+ * Move up (`step` -1) or down (1): the `index`-th action item swaps places
+ * with the entry next to it — another item, or a fixed entry it passes, so
+ * the first item of a group moves up into the group before and the last
+ * one down into the group after (or into and out of a submenu). `null` at
+ * either end of the menu.
+ */
+export function steppedItem(
+  tokens: readonly MenuToken[],
+  index: number,
+  step: -1 | 1,
+): MenuToken[] | null {
+  const at = tokenOf(tokens, index);
+  const to = at + step;
+  if (at < 0 || to < 0 || to >= tokens.length) return null;
+  const next = [...tokens];
+  [next[at], next[to]] = [tokens[to] ?? FIXED_ENTRY, tokens[at] ?? FIXED_ENTRY];
+  return next;
+}
+
+/**
+ * A drop: the `from`-th action item put directly before or after the
+ * `onto`-th one, so it joins that item's group.
+ */
+export function droppedItem(
+  tokens: readonly MenuToken[],
+  from: number,
+  onto: number,
+  before: boolean,
+): MenuToken[] {
+  const at = tokenOf(tokens, from);
+  const target = tokens[tokenOf(tokens, onto)];
+  const moved = tokens[at];
+  if (at < 0 || from === onto || target === undefined || moved === undefined) return [...tokens];
+  const next = tokens.filter((_, i) => i !== at);
+  const place = next.indexOf(target);
+  next.splice(before ? place : place + 1, 0, moved);
   return next;
 }
 
@@ -118,13 +219,19 @@ export function toggledHide(
   return [...hidden, { action: ref.action, args: [...ref.args] }];
 }
 
-/** The patch writing the wish: `order` and `hide` for `menu`. */
+/** The patch writing the wish: its order and groups, and `hide`, for `menu`. */
 export function customizePatch(
   menu: string,
-  order: readonly MenuItemRef[],
+  wish: MenuWish,
   hide: readonly MenuItemRef[],
 ): LayoutPatch {
-  return { op: "customize-menu", menu, order: [...order], hide: [...hide] };
+  return {
+    op: "customize-menu",
+    menu,
+    order: [...wish.order],
+    fixed_before: [...wish.fixedBefore],
+    hide: [...hide],
+  };
 }
 
 /** The patch of "Reset to default". */

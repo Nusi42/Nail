@@ -241,6 +241,45 @@
     {
       "args": [
         "default-layout",
+        "context:message-list.row"
+      ],
+      "fn": "menuFixedBefore",
+      "out": [
+        0,
+        0,
+        0,
+        0,
+        1,
+        1,
+        1,
+        1,
+        1,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        4,
+        4,
+        6,
+        6,
+        6,
+        6,
+        7,
+        8,
+        8,
+        8,
+        8,
+        12
+      ]
+    },
+    {
+      "args": [
+        "default-layout",
         "context:message-list.row",
         "global"
       ],
@@ -1696,6 +1735,31 @@
     {
       "args": [
         "default-layout",
+        "context:thread-view.message"
+      ],
+      "fn": "menuFixedBefore",
+      "out": [
+        0,
+        0,
+        0,
+        1,
+        1,
+        1,
+        2,
+        2,
+        2,
+        2,
+        2,
+        4,
+        4,
+        4,
+        6,
+        6
+      ]
+    },
+    {
+      "args": [
+        "default-layout",
         "context:thread-view.message",
         "global"
       ],
@@ -2542,6 +2606,44 @@
         ],
         "name": "context:thread-view.message"
       }
+    },
+    {
+      "args": [
+        "default-layout",
+        "context:message-view"
+      ],
+      "fn": "menuFixedBefore",
+      "out": [
+        0,
+        0,
+        0,
+        0,
+        1,
+        1,
+        1,
+        1,
+        1,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        4,
+        4,
+        6,
+        6,
+        6,
+        6,
+        8,
+        8,
+        8,
+        8,
+        8
+      ]
     },
     {
       "args": [
@@ -3946,6 +4048,18 @@
     {
       "args": [
         "default-layout",
+        "context:message-view.attachment"
+      ],
+      "fn": "menuFixedBefore",
+      "out": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "args": [
+        "default-layout",
         "context:message-view.attachment",
         "global"
       ],
@@ -4171,6 +4285,17 @@
     {
       "args": [
         "default-layout",
+        "context:message-view.link"
+      ],
+      "fn": "menuFixedBefore",
+      "out": [
+        0,
+        0
+      ]
+    },
+    {
+      "args": [
+        "default-layout",
         "context:message-view.link",
         "global"
       ],
@@ -4356,6 +4481,19 @@
     {
       "args": [
         "default-layout",
+        "context:message-view.address"
+      ],
+      "fn": "menuFixedBefore",
+      "out": [
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    {
+      "args": [
+        "default-layout",
         "context:message-view.address",
         "global"
       ],
@@ -4632,6 +4770,29 @@
         ],
         "name": "context:message-view.address"
       }
+    },
+    {
+      "args": [
+        "default-layout",
+        "context:folder-tree.folder"
+      ],
+      "fn": "menuFixedBefore",
+      "out": [
+        0,
+        0,
+        0,
+        0,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        2,
+        2,
+        2,
+        2
+      ]
     },
     {
       "args": [
@@ -5331,6 +5492,21 @@
     {
       "args": [
         "default-layout",
+        "context:folder-tree.account"
+      ],
+      "fn": "menuFixedBefore",
+      "out": [
+        0,
+        0,
+        0,
+        1,
+        1,
+        4
+      ]
+    },
+    {
+      "args": [
+        "default-layout",
         "context:folder-tree.account",
         "global"
       ],
@@ -5712,6 +5888,24 @@
         ],
         "name": "context:folder-tree.account"
       }
+    },
+    {
+      "args": [
+        "default-layout",
+        "context:composer"
+      ],
+      "fn": "menuFixedBefore",
+      "out": [
+        0,
+        0,
+        0,
+        2,
+        2,
+        2,
+        3,
+        3,
+        4
+      ]
     },
     {
       "args": [
@@ -5798,7 +5992,7 @@
             "action": "popout.open",
             "args": [],
             "icon": "external-link",
-            "label": "@popout.action.open",
+            "label": "@popout.open",
             "shortcut": null,
             "type": "action"
           },
@@ -5909,7 +6103,7 @@
             "action": "popout.open",
             "args": [],
             "icon": "external-link",
-            "label": "@popout.action.open",
+            "label": "@popout.open",
             "shortcut": null,
             "type": "action"
           },
@@ -6020,7 +6214,7 @@
             "action": "popout.open",
             "args": [],
             "icon": "external-link",
-            "label": "@popout.action.open",
+            "label": "@popout.open",
             "shortcut": null,
             "type": "action"
           },
@@ -6131,7 +6325,7 @@
             "action": "popout.open",
             "args": [],
             "icon": "external-link",
-            "label": "@popout.action.open",
+            "label": "@popout.open",
             "shortcut": null,
             "type": "action"
           },
@@ -6242,7 +6436,7 @@
             "action": "popout.open",
             "args": [],
             "icon": "external-link",
-            "label": "@popout.action.open",
+            "label": "@popout.open",
             "shortcut": null,
             "type": "action"
           },
@@ -6271,6 +6465,21 @@
     {
       "args": [
         "default-layout",
+        "context:nav-rail"
+      ],
+      "fn": "menuFixedBefore",
+      "out": [
+        1,
+        1,
+        1,
+        1,
+        2,
+        2
+      ]
+    },
+    {
+      "args": [
+        "default-layout",
         "context:nav-rail",
         "global"
       ],
@@ -6651,6 +6860,20 @@
     {
       "args": [
         "default-layout",
+        "context:nav-rail.account"
+      ],
+      "fn": "menuFixedBefore",
+      "out": [
+        0,
+        0,
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "args": [
+        "default-layout",
         "context:nav-rail.account",
         "global"
       ],
@@ -6981,6 +7204,18 @@
     {
       "args": [
         "default-layout",
+        "context:folder-tree"
+      ],
+      "fn": "menuFixedBefore",
+      "out": [
+        0,
+        0,
+        1
+      ]
+    },
+    {
+      "args": [
+        "default-layout",
         "context:folder-tree",
         "global"
       ],
@@ -7221,6 +7456,19 @@
     {
       "args": [
         "default-layout",
+        "context:text"
+      ],
+      "fn": "menuFixedBefore",
+      "out": [
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    {
+      "args": [
+        "default-layout",
         "context:text",
         "global"
       ],
@@ -7497,6 +7745,23 @@
         ],
         "name": "context:text"
       }
+    },
+    {
+      "args": [
+        "default-layout",
+        "context:calendar.event"
+      ],
+      "fn": "menuFixedBefore",
+      "out": [
+        0,
+        0,
+        1,
+        1,
+        1,
+        2,
+        2,
+        3
+      ]
     },
     {
       "args": [
@@ -7971,6 +8236,21 @@
     {
       "args": [
         "default-layout",
+        "context:contacts.row"
+      ],
+      "fn": "menuFixedBefore",
+      "out": [
+        0,
+        0,
+        0,
+        0,
+        1,
+        2
+      ]
+    },
+    {
+      "args": [
+        "default-layout",
         "context:contacts.row",
         "global"
       ],
@@ -8346,6 +8626,19 @@
     {
       "args": [
         "default-layout",
+        "context:tasks.row"
+      ],
+      "fn": "menuFixedBefore",
+      "out": [
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    {
+      "args": [
+        "default-layout",
         "context:tasks.row",
         "global"
       ],
@@ -8626,6 +8919,21 @@
     {
       "args": [
         "default-layout",
+        "context:calendar-list.calendar"
+      ],
+      "fn": "menuFixedBefore",
+      "out": [
+        0,
+        0,
+        0,
+        0,
+        1,
+        1
+      ]
+    },
+    {
+      "args": [
+        "default-layout",
         "context:calendar-list.calendar",
         "global"
       ],
@@ -8982,6 +9290,16 @@
         ],
         "name": "context:calendar-list.calendar"
       }
+    },
+    {
+      "args": [
+        "default-layout",
+        "context:toolbar"
+      ],
+      "fn": "menuFixedBefore",
+      "out": [
+        0
+      ]
     },
     {
       "args": [
@@ -9160,6 +9478,37 @@
             "args": [],
             "type": "action"
           }
+        ]
+      ],
+      "fn": "menuFixedBeforeItems",
+      "out": [
+        0,
+        3
+      ]
+    },
+    {
+      "args": [
+        [
+          {
+            "action": "mail.reply",
+            "args": [],
+            "type": "action"
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "name": "plugins",
+            "type": "slot"
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "action": "list.select-all",
+            "args": [],
+            "type": "action"
+          }
         ],
         "reader"
       ],
@@ -9214,6 +9563,28 @@
           {
             "type": "separator"
           }
+        ]
+      ],
+      "fn": "menuFixedBeforeItems",
+      "out": []
+    },
+    {
+      "args": [
+        [
+          {
+            "label": "@toolbar.group.message",
+            "type": "header"
+          },
+          {
+            "name": "plugins",
+            "type": "slot"
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "type": "separator"
+          }
         ],
         "reader"
       ],
@@ -9232,6 +9603,88 @@
         ],
         "name": "context:vector"
       }
+    },
+    {
+      "args": [
+        [
+          {
+            "action": "mail.reply",
+            "args": [],
+            "type": "action"
+          },
+          {
+            "action": "mail.forward",
+            "args": [],
+            "type": "action"
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "items": [
+              {
+                "action": "composer.set-mode",
+                "args": [
+                  "plain"
+                ],
+                "type": "action"
+              },
+              {
+                "action": "composer.set-mode",
+                "args": [
+                  "html"
+                ],
+                "type": "action"
+              },
+              {
+                "action": "composer.set-mode",
+                "args": [
+                  "html"
+                ],
+                "type": "hide"
+              }
+            ],
+            "label": "@menu.more",
+            "type": "submenu"
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "action": "print.message",
+            "args": [],
+            "type": "action"
+          },
+          {
+            "action": "print.message",
+            "args": [],
+            "type": "hide"
+          },
+          {
+            "action": "mail.forward",
+            "args": [],
+            "type": "hide"
+          },
+          {
+            "action": "plugin.example.translate",
+            "args": [],
+            "type": "hide"
+          },
+          {
+            "action": "mail.forward",
+            "args": [],
+            "type": "hide"
+          }
+        ]
+      ],
+      "fn": "menuFixedBeforeItems",
+      "out": [
+        0,
+        0,
+        2,
+        2,
+        4
+      ]
     },
     {
       "args": [
@@ -9360,6 +9813,26 @@
         ],
         "name": "context:vector"
       }
+    },
+    {
+      "args": [
+        [
+          {
+            "action": "mail.reply",
+            "args": [],
+            "type": "action"
+          },
+          {
+            "action": "mail.reply",
+            "args": [],
+            "type": "hide"
+          }
+        ]
+      ],
+      "fn": "menuFixedBeforeItems",
+      "out": [
+        0
+      ]
     },
     {
       "args": [

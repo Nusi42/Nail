@@ -255,6 +255,11 @@ export interface RunOptions {
   resolution?: MailTargetResolution;
   /** What a tag change calls its tags in the toast (Gmail labels, Exchange categories). */
   tagNoun?: TagNoun;
+  /**
+   * The toast counts messages, not conversations: an action on a whole
+   * folder (emptying it) says how many messages, as its question did.
+   */
+  countMessages?: boolean;
 }
 
 /**
@@ -377,7 +382,7 @@ export async function runMailAction(
   store.show({
     kind: "done",
     action: result.kind,
-    conversations: result.conversations,
+    conversations: options.countMessages === true ? 0 : result.conversations,
     messages: result.message_ids.length,
     batchId: result.batch_id,
     tags: action.type === "tags" ? tagToast(action.add, action.remove, options.tagNoun) : undefined,

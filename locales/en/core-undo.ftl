@@ -64,6 +64,10 @@ undo-agent-mail-not-junk = { $actor } marked { $count ->
     [one] a message
    *[other] { $count } messages
     } as not junk.
+undo-agent-mail-junk-run = { $actor } checked { $count ->
+    [one] a message
+   *[other] { $count } messages
+    } for junk.
 
 ## Undoing a calendar, contact or task change (PimUndoQuestion, PimUndoIssue)
 

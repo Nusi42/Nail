@@ -26,6 +26,7 @@ import {
   type ResolvedMenuEntry,
 } from "../../api/generated";
 import { sameJson } from "../../text/json";
+import { literalMenuLabel } from "./sources";
 export { CONTEXT_MENU_PARTS, CONTEXT_MENU_PREFIX } from "../../api/generated";
 
 /** `context:<part>`. */
@@ -183,6 +184,27 @@ export function withoutDisabled(
   return rebuild(items, (entry) =>
     entry.type === "action" && isEnabled(entry.action, entry.args) ? [entry] : [],
   );
+}
+
+/**
+ * `items` with the state-aware label of each action (`labelOf`, e.g.
+ * "Remove “All inboxes” from Favorites") where the layout's item gives no
+ * label of its own (its label is the action's usual one).
+ */
+export function withStateLabels(
+  items: readonly ResolvedMenuEntry[],
+  layout: ResolvedLayout,
+  labelOf: (action: string, args: readonly JsonValue[]) => string | null,
+): ResolvedMenuEntry[] {
+  return rebuild(items, (entry) => {
+    if (entry.type !== "action") return [entry];
+    const usual = Object.hasOwn(layout.actions, entry.action)
+      ? (layout.actions[entry.action]?.label ?? null)
+      : null;
+    if (entry.label !== null && entry.label !== usual) return [entry];
+    const text = labelOf(entry.action, entry.args);
+    return [text === null ? entry : { ...entry, label: literalMenuLabel(text) }];
+  });
 }
 
 /**

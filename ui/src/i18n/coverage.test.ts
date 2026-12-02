@@ -147,6 +147,8 @@ const NOT_MESSAGES = new Set([
   "status-bar",
   // M5b widget kind (`nail_api::views::SETTINGS_PAGE_WIDGET`).
   "settings-page",
+  // R10 review: the `MailActionKind` of a junk filter run (the mock core records it).
+  "junk-run",
   "window-layer",
   "virtual-accounts",
   "virtual-account-editor",

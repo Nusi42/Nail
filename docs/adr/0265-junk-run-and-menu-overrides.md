@@ -55,6 +55,14 @@ writer moved to `LayoutEditor::set_menu` (`write_back.rs`), next to `remove_name
    item that stays. Separators, headings and slots never move; an item therefore lands in the group of the item it
    follows (what the editor shows when it drags an item below another). Applying the moves to the default menu
    gives exactly the wished order of the named items.
+
+   *Review fix (groups):* with `fixed_before` (what the editor always sends) the wished menu is the items and the
+   fixed entries (separators, headings, slots, submenu starts and ends) in one sequence. The run that stays is the
+   heaviest increasing one in which every fixed entry stays (a fixed entry outweighs all items together); a moved
+   item goes `after=` the item before it in its group, or `before=` the next item of its group that stays, so it
+   changes group by passing a separator. A group left without an item to anchor to cannot be expressed by `move`
+   (anchors are items): such an item keeps its order next to the nearest item, in a neighbouring group. Without
+   `fixed_before` only the order counts, as before.
 3. **Where it is written.** A file that extends the defaults and does not define the menu whole gets `menu "<name>"
    extends="default" { hide …; move … }` (earlier nodes of the menu removed; no difference removes the node). A file
    without `extends`, or one that defines the menu whole, gets the whole menu: its own (else the default's) with the

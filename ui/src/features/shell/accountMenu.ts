@@ -15,6 +15,7 @@
 import { ALL_ACCOUNTS } from "../../api/contract";
 import type { Account, AccountId, JsonValue, ResolvedLayout } from "../../api/generated";
 import { usesWidget } from "../../layout/views";
+import { FOLDER_TREE_WIDGET } from "../../widgets/folderPane";
 import type { MenuEntry } from "../menus/ContextMenu";
 import { contextMenuName, resolveMenu, withoutDisabled } from "../menus/resolve";
 
@@ -30,14 +31,14 @@ export const ACCOUNT_MENU = contextMenuName(ACCOUNT_BUTTON_PART);
 /** The key context whose bindings the menu shows as shortcuts. */
 const ACCOUNT_MENU_KEYS = "global";
 
-/** The widget that lists the accounts' folders: its view shows an account. */
-const ACCOUNTS_WIDGET = "folder-tree";
-
-/** The view `SHOW_ACCOUNT_ACTION` shows: the first whose window lists folders. */
+/**
+ * The view `SHOW_ACCOUNT_ACTION` shows: the first whose window lists folders
+ * (has the folder pane, which lists the accounts' folders).
+ */
 export function accountView(layout: ResolvedLayout): string | null {
   for (const [id, def] of Object.entries(layout.views)) {
     const breakpoints = Object.hasOwn(layout.windows, def.window) ? layout.windows[def.window] : [];
-    if ((breakpoints ?? []).some((bp) => usesWidget(bp.root, ACCOUNTS_WIDGET))) return id;
+    if ((breakpoints ?? []).some((bp) => usesWidget(bp.root, FOLDER_TREE_WIDGET))) return id;
   }
   return null;
 }

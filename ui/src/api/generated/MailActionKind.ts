@@ -4,4 +4,4 @@
  * What an action did, for labels (`mail-action-kind-*` in
  * `core-mail-actions.ftl`), undo toasts, confirmations and audit lines.
  */
-export type MailActionKind = "archive" | "trash" | "delete-permanently" | "move" | "mark-read" | "mark-unread" | "flag" | "unflag" | "tags" | "snooze" | "junk" | "not-junk";
+export type MailActionKind = "archive" | "trash" | "delete-permanently" | "move" | "mark-read" | "mark-unread" | "flag" | "unflag" | "tags" | "snooze" | "junk" | "not-junk" | "junk-run";

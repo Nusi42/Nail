@@ -20,6 +20,7 @@ mail-action-kind-tags = Tags changed
 mail-action-kind-snooze = Snoozed
 mail-action-kind-junk = Marked as junk
 mail-action-kind-not-junk = Marked as not junk
+mail-action-kind-junk-run = Checked for junk
 
 ## Why an action or an undo was refused (MailActionIssue)
 
