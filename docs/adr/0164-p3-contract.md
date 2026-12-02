@@ -48,7 +48,8 @@ design with its security argument, and the slots of four parallel packages.
   conversations } }` (changes nothing; confirmations show the count).
   `Request::UndoMailAction { batch_id }` → `Response::Queued`.
 - Limits: `MAX_MAIL_ACTION_TARGETS` = 500 targets, `MAX_MAIL_ACTION_MESSAGES` =
-  10,000 resolved messages. Errors carry `localized` ids
+  10,000 resolved messages. (Replaced by ADRs 0235 / 0236: list targets and
+  actions in parts of 10,000 messages, with no overall cap.) Errors carry `localized` ids
   `mail-action-issue-*` (`MailActionIssue`: `no-targets`, `too-many-targets`,
   `too-many-messages`, `no-messages`, `nothing-to-change`, `not-in-trash`,
   `undo-expired`, `undone-already`, `not-undoable`); labels of what an action

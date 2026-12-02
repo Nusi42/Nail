@@ -11,41 +11,70 @@ recorded the item. **Size** is a rough estimate: S = hours to a day, M = a few d
 The release gates for 1.0 (security review, code signing, smartcard hardware, the update key, the external pentest,
 the encryption-at-rest default) live in `docs/release-checklist.md` "Human gates" and are not repeated here.
 
+## Before v1.0
+
+Decided for v1.0 (2026-12-02); the rest of this file waits until after v1.0 unless it is moved here.
+
+### Mail lost, duplicated or wrong without the user seeing it
+
+| Item | What is missing | Source | Size |
+| --- | --- | --- | --- |
+| Snooze across installations | Snoozes are per installation: two installations on one account whose hidden folders share a name return each other's snoozed mail to the Inbox. | plan.md M2c follow-ups | M |
+| Partial sends | When a Bcc copy fails after the visible copy went out, a retry sends the visible copy again. | plan.md M2a follow-ups (ADR 0034) | M |
+| Sieve while uploads fail | A rule edited while uploads fail runs in its old form on the server. | plan.md M2c follow-ups | M |
+| Atomic IMAP moves between accounts | Moves between IMAP accounts can duplicate a message (never lose it). (check) | plan.md "Carried items not in M2" | M |
+| Other write failures in the summary | Failures of folder, Gmail label and Exchange writes are not in `OpsSummary.failed`; bulk Retry / Dismiss act on message writes only. | plan.md R4 follow-ups (ADR 0231) | M |
+| MAPI registry values | Confirm which values the Windows MAPI stub reads (`DLLPathEx` vs `DLLPath`, HKCU vs HKLM default client) with a real `mapi32.dll` call. | plan.md M4b follow-ups (ADR 0088) | S |
+| MAPI install option | The NSIS MAPI option's elevated step runs only with a UAC prompt; updates do not refresh that copy. | plan.md M4b follow-ups (ADR 0089) | M |
+
+### Printing, S/MIME revocation and MCP attachments
+
+| Item | What is missing | Source | Size |
+| --- | --- | --- | --- |
+| Printing HTML mail | Print to PDF handles plain text only; HTML mail needs a measurable same-origin render. | plan.md M4c follow-ups (ADR 0099) | M |
+| Encrypted attachments over MCP | Attachments of encrypted mail are served from the raw (encrypted) message even with the `encrypted` grant. (check) | plan.md M2a follow-ups (ADR 0034) | M |
+| S/MIME revocation | No revocation checking for S/MIME certificates. | plan.md "Carried items not in M2" | M |
+
+### Small visible fixes
+
+| Item | What is missing | Source | Size |
+| --- | --- | --- | --- |
+| Plain text in High contrast | The plain-text reader double-wraps 72-character lines at 1280 px. (check) | plan.md M5b follow-ups | S |
+| Forwarding HTML with inline images | Forwards of HTML mail with inline images do not load previews. (check) | plan.md M2c follow-ups | S |
+| System keywords in rule conditions | Rule conditions still test the raw keyword set, so a hand-written `tag "$Junk"` keeps matching (pickers never offer it); decide whether conditions ignore system keywords too. | plan.md R11 follow-ups (ADR 0270) | S |
+| Event editor date line | In the compact event editor some shorter dates ("Tue, Dec 1, 2026", "Fri, Oct 2, 2026") leave a gap beside the time-zone select that the responsive check reports (`undersized-control`); the e2e sweep (`p1-windows` "pim") runs at a fixed date. | plan.md R8 review | S |
+| Free-time days | The free-time view lists days by the locale's weekend, while the core cuts by the preferences' work days. | plan.md R8 follow-ups (ADR 0252) | S |
+| Recent mail refresh | Recent mail on an open contact card does not refresh when new mail arrives. | plan.md R8 follow-ups (ADR 0252) | S |
+| Palette: two Select all | The command palette lists two different commands as "Select all" (the list's messages and a text field's text); names that tell them apart. Rows that run the same command are one row since R11. | plan.md R11 (README media review) | S |
+| Ungranted account in a picker | A hidden folder of an MCP account that is no longer granted shows its id as the chip. | plan.md R3 deferrals | S |
+| Settings drafts | The "New group" name of the contact groups window is not guarded (the window registers one close guard, the group editor's). | plan.md R6 follow-ups (ADR 0244) | S |
+| Login throttle window | 7 days because the store counts from the first failure; counting from the last failure would allow hours. | plan.md M2b follow-ups (ADR 0041) | S |
+| Composer instances | Decide whether `defaults/layout.kdl` alone gives the composer's `instances`. | plan.md Q2 follow-ups | S |
+
+### Real services
+
+The Google test account and the Outlook.com account in "Real-account and real-server testing" below run before v1.0.
+
 ## Mail and conversations
 
 | Item | What is missing | Source | Size |
 | --- | --- | --- | --- |
 | Tag line facts in the list | `MessageSummary` has no attachment count, invitation or warning fields for the row's tag line (needs a store migration). | plan.md M5a, M5b follow-ups | M |
-| Printing HTML mail | Print to PDF handles plain text only; HTML mail needs a measurable same-origin render. | plan.md M4c follow-ups (ADR 0099) | M |
 | Tag states for a whole list | The label window shows no tag states when the whole list is selected. | plan.md R5 follow-ups (ADR 0237) | M |
-| Snooze across installations | Snoozes are per installation: two installations on one account whose hidden folders share a name return each other's snoozed mail to the Inbox. | plan.md M2c follow-ups | M |
 | Link actions in the reader | No `LinkActionMenu` in the reader: links live in the sandboxed frame (documented). | plan.md M4a follow-ups (ADR 0084) | M |
-| Plain text in High contrast | The plain-text reader double-wraps 72-character lines at 1280 px. (check) | plan.md M5b follow-ups | S |
-| Forwarding HTML with inline images | Forwards of HTML mail with inline images do not load previews. (check) | plan.md M2c follow-ups | S |
-
-## Composer and sending
-
-| Item | What is missing | Source | Size |
-| --- | --- | --- | --- |
-| Partial sends | When a Bcc copy fails after the visible copy went out, a retry sends the visible copy again. | plan.md M2a follow-ups (ADR 0034) | M |
 
 ## Rules, search and junk
 
 | Item | What is missing | Source | Size |
 | --- | --- | --- | --- |
 | Other headers as rule values | `MessageFacts` offers no values of other headers. | plan.md R2 deferrals (ADR 0225) | M |
-| Sieve while uploads fail | A rule edited while uploads fail runs in its old form on the server. | plan.md M2c follow-ups | M |
-| System keywords in rule conditions | Rule conditions still test the raw keyword set, so a hand-written `tag "$Junk"` keeps matching (pickers never offer it); decide whether conditions ignore system keywords too. | plan.md R11 follow-ups (ADR 0270) | S |
 
 ## Calendar, contacts and tasks
 
 | Item | What is missing | Source | Size |
 | --- | --- | --- | --- |
-| Event editor date line | In the compact event editor some shorter dates ("Tue, Dec 1, 2026", "Fri, Oct 2, 2026") leave a gap beside the time-zone select that the responsive check reports (`undersized-control`); the e2e sweep (`p1-windows` "pim") runs at a fixed date. | plan.md R8 review | S |
 | Quick add in other languages | Reading a sentence into an event knows only English words: other languages need a keyword table in `nail-event-text` (`keywords.rs`, a match arm per language). | plan.md R8 follow-ups (ADR 0251) | M |
 | Colours picked in Nail | Only palette colours count as picked: a colour typed into "Other colour" can still be shown in another colour when it is close to another calendar's (`CalendarSettings` could record that the user chose it). | plan.md R8 follow-ups (ADR 0252) | S |
-| Free-time days | The free-time view lists days by the locale's weekend, while the core cuts by the preferences' work days. | plan.md R8 follow-ups (ADR 0252) | S |
-| Recent mail refresh | Recent mail on an open contact card does not refresh when new mail arrives. | plan.md R8 follow-ups (ADR 0252) | S |
 | Mock RDATE periods | The UI mock does not shift `Recurrence.periods` when it moves a series. | plan.md R8 follow-ups (ADR 0254) | S |
 | Snooze alarms on the server | RFC 9074 snooze alarms are not written to the server (snooze is local; dismiss writes `ACKNOWLEDGED`). | plan.md M3a follow-ups | M |
 | Task invitations | Only `VEVENT` scheduling; `VTODO` invitations show `no-event`. | plan.md M3b follow-ups (ADR 0066) | L |
@@ -58,7 +87,6 @@ the encryption-at-rest default) live in `docs/release-checklist.md` "Human gates
 | Series outside the window | No periodic re-read of series outside the calendar window. | plan.md M3c follow-ups | S |
 | Graph meeting creates | `MeetingSend::None` on Graph creates. | plan.md M3c follow-ups (ADR 0073) | S |
 | To Do and Exchange contacts | To Do linked resources are not written back, subtasks only one level deep, no nested contact folders. | plan.md M3c follow-ups (ADR 0073) | M |
-| Sealed PIM index | A sealed on-disk PIM index, if the in-memory one becomes too slow to build. | plan.md M3a follow-ups | L |
 
 ## Accounts and engines (IMAP, Gmail, Graph, EWS)
 
@@ -73,24 +101,19 @@ the encryption-at-rest default) live in `docs/release-checklist.md` "Human gates
 | Exchange delegate rights | Delegate rights (`GetDelegate`) are not shown in the UI. | plan.md M3c follow-ups | M |
 | Focused Inbox | The Focused Inbox switch is per session. | plan.md M3c follow-ups (ADR 0076) | S |
 | Discovery hardening | DNSSEC-validated SRV, a public-suffix list, DNS TXT discovery paths (needs a TXT lookup in `nail-discovery`). | plan.md "Carried items not in M2", M3a follow-ups | M |
-| Atomic IMAP moves between accounts | Moves between IMAP accounts can duplicate a message (never lose it). (check) | plan.md "Carried items not in M2" | M |
 
 ## Sync and operation queue
 
 | Item | What is missing | Source | Size |
 | --- | --- | --- | --- |
-| Other write failures in the summary | Failures of folder, Gmail label and Exchange writes are not in `OpsSummary.failed`; bulk Retry / Dismiss act on message writes only. | plan.md R4 follow-ups (ADR 0231) | M |
 | Replay and sync loop | Replay and sync stay sequenced in one loop (the replay connection only keeps the main connection's mailbox). | plan.md M2c follow-ups (ADR 0048) | M |
 
 ## Windows, dialogs, settings and layout
 
 | Item | What is missing | Source | Size |
 | --- | --- | --- | --- |
-| Palette: two Select all | The command palette lists two different commands as "Select all" (the list's messages and a text field's text); names that tell them apart. Rows that run the same command are one row since R11. | plan.md R11 (README media review) | S |
 | Remaining fields on the shared picker | Plug-in folder-picker nodes, Gmail's parent label, Exchange shared-mailbox address and room lists, the composer's From and the scheduling attendee field. | plan.md R3 deferrals (ADR 0228) | M |
-| Ungranted account in a picker | A hidden folder of an MCP account that is no longer granted shows its id as the chip. | plan.md R3 deferrals | S |
 | Appearance preview | Appearance has no live preview before Save. | plan.md R6 follow-ups (ADR 0242) | M |
-| Settings drafts | The "New group" name of the contact groups window is not guarded (the window registers one close guard, the group editor's). | plan.md R6 follow-ups (ADR 0244) | S |
 | Window close hook | A `beforeClose` hook in the window layer instead of the composer's session-sync close guard; a time-out for a pop-out page that never answers the OS close request. (check) | plan.md M5c follow-ups (ADR 0122) | M |
 | Pop-out preparers | Pop-out preparers for the remaining stateful editors so they can opt in (the rules window has one). | plan.md M5c follow-ups (ADR 0119) | M |
 | Window manager | Resize handles outside the frame (they sit over the body's scrollbar); snapping to the top edge / quarters; a backwards window cycle; per-session geometry for remote browsers. | plan.md M5c follow-ups (ADR 0117) | M |
@@ -117,15 +140,12 @@ the encryption-at-rest default) live in `docs/release-checklist.md` "Human gates
 | Hook filters | A per-message matcher for hook filters (now a folder search). | plan.md M4a follow-ups (ADR 0081) | M |
 | Hook state across restarts | Vetoes, before-send headers and MRTR request states are in memory (lost on restart). | plan.md M4a follow-ups (ADR 0081) | M |
 | Tool argument validation | Full JSON Schema validation of plug-in MCP tool arguments. | plan.md M4a follow-ups | M |
-| PDF preview example | A PDF attachment preview example plug-in. | plan.md M4a follow-ups | S |
 
 ## MCP and agents
 
 | Item | What is missing | Source | Size |
 | --- | --- | --- | --- |
-| Encrypted attachments over MCP | Attachments of encrypted mail are served from the raw (encrypted) message even with the `encrypted` grant. (check) | plan.md M2a follow-ups (ADR 0034) | M |
 | Activity view | An "all entries" MCP activity view for plug-in writes without a client. | plan.md M4a follow-ups (ADR 0083) | S |
-| Audit details | A sealed audit detail, if the activity log should name subjects. | plan.md M4a follow-ups | M |
 
 ## Security, encryption and remote UI
 
@@ -135,11 +155,9 @@ the encryption-at-rest default) live in `docs/release-checklist.md` "Human gates
 | Header-protected subjects | They stay `...` in the message list; showing them needs an opt-in cache like decrypted indexing. | plan.md M2a follow-ups | M |
 | Autocrypt from old mail | Autocrypt learns only from mail that arrives after a folder's first sync; an import of old mail builds no peer state. | plan.md M2a follow-ups (ADR 0030) | M |
 | `authserv-id` suggestions | Can name the receiving server's own domain when the provider adds no `Authentication-Results` and does not strip forged ones. | plan.md M2a follow-ups (ADR 0035) | S |
-| S/MIME revocation | No revocation checking for S/MIME certificates. | plan.md "Carried items not in M2" | M |
 | SSPI channel binding | TLS channel binding (Extended Protection) for the Windows integrated sign-in. | plan.md M3c follow-ups (ADR 0078) | M |
 | Smartcard keys | Keys that need the PIN for every use (`CKA_ALWAYS_AUTHENTICATE`) and EdDSA card keys. | plan.md M4c follow-ups (ADR 0099) | M |
 | Re-open locked data | Re-opening a locked data directory (and a hot re-open after a recovery-key restore) without a restart. | plan.md M4c follow-ups (ADR 0099) | M |
-| Login throttle window | 7 days because the store counts from the first failure; counting from the last failure would allow hours. | plan.md M2b follow-ups (ADR 0041) | S |
 | Passkeys | Discoverable-only (no `allowCredentials` for non-resident security keys); `credProtect` is requested, not enforced. | plan.md M2b follow-ups (ADR 0041) | M |
 | CSRF key | Per process: browsers fetch a new token after a restart. | plan.md M2b follow-ups | S |
 | Remote proxy limits | The proxy limit is per session on the app origin but per client address on the sandbox origin; "load once" lapses after 15 minutes. | plan.md M2c follow-ups (ADR 0048) | S |
@@ -150,10 +168,8 @@ the encryption-at-rest default) live in `docs/release-checklist.md` "Human gates
 
 | Item | What is missing | Source | Size |
 | --- | --- | --- | --- |
-| MAPI registry values | Confirm which values the Windows MAPI stub reads (`DLLPathEx` vs `DLLPath`, HKCU vs HKLM default client) with a real `mapi32.dll` call. | plan.md M4b follow-ups (ADR 0088) | S |
 | MAPI on ARM64 | An ARM64X `NailMapi.dll`, so emulated x64 programs on ARM64 can load it. | plan.md M4b follow-ups | M |
 | MAPI callers | A low-integrity pipe label if sandboxed (AppContainer) callers matter; elevated callers fail instead of asking the shell to start Nail de-elevated; a squatted pipe name is only logged. | plan.md M4b follow-ups (ADR 0088) | M |
-| MAPI install option | The NSIS MAPI option's elevated step runs only with a UAC prompt; updates do not refresh that copy. | plan.md M4b follow-ups (ADR 0089) | M |
 | Policies | Group policies are read once at start. | plan.md M4b follow-ups (ADR 0090) | S |
 
 ## Data portability
@@ -181,9 +197,6 @@ the encryption-at-rest default) live in `docs/release-checklist.md` "Human gates
 | Shared debounce | Move the remaining composer / merge-dialog debounces onto `state/debounce`. (check) | plan.md Q2 follow-ups (ADR 0177) | S |
 | Content lines | One content-line layer for `nail-dav` and `nail-ical`. (check) | plan.md Q2 follow-ups | S |
 | Shared test data and texts | Fixture instants out of `nail-util`; the iTIP / crypto texts into `common.ftl` once their test harnesses load it. | plan.md Q2 follow-ups | S |
-| Composer instances | Decide whether `defaults/layout.kdl` alone gives the composer's `instances`. | plan.md Q2 follow-ups | S |
-| ADR note | A note in ADR 0164 that ADRs 0235 / 0236 replace its limits. | plan.md R5 follow-ups | S |
-| README media | The README media still show five themes and the old rule list (`npm run readme:media`, then review). | plan.md R3 deferrals (ADR 0197) | S |
 
 ## Tests and flaky tests
 
@@ -224,12 +237,11 @@ the encryption-at-rest default) live in `docs/release-checklist.md` "Human gates
 
 ## Real-account and real-server testing
 
-Decided: the tests against real Google and Microsoft services wait in the backlog; until then the automated suites use mock servers and recorded fixtures.
+Decided: the Google and Outlook.com tests run before v1.0, the other real-service tests wait; until then the automated suites use mock servers and recorded fixtures.
 
 | Item | What it covers | Notes |
 | --- | --- | --- |
-| Google test account | Gmail API engine, Google CalDAV/CardDAV, OAuth sign-in | Whoever runs these tests creates the account (phone verification, Google's terms). Then: Google Cloud project, Gmail API enabled, OAuth consent screen in "Testing" mode with the account as test user (full Gmail scope without app review), desktop OAuth client id into `accounts.kdl` `oauth_providers`. In Testing mode refresh tokens expire after about 7 days (check), so a longer trial needs re-sign-in. Google CalDAV / CardDAV also need the calendar and contacts scopes on the client. |
-| Outlook.com account (free) | Graph engine for personal accounts: mail, calendar, contacts, To Do | Free Entra app registration. Does not cover shared mailboxes, rooms, business inbox rules / out of office, or EWS. |
+| Google test account (before v1.0) | Gmail API engine, Google CalDAV/CardDAV, OAuth sign-in | Whoever runs these tests creates the account (phone verification, Google's terms). Then: Google Cloud project, Gmail API enabled, OAuth consent screen in "Testing" mode with the account as test user (full Gmail scope without app review), desktop OAuth client id into `accounts.kdl` `oauth_providers`. In Testing mode refresh tokens expire after about 7 days (check), so a longer trial needs re-sign-in. Google CalDAV / CardDAV also need the calendar and contacts scopes on the client. |
+| Outlook.com account (free, before v1.0) | Graph engine for personal accounts: mail, calendar, contacts, To Do | Free Entra app registration. Does not cover shared mailboxes, rooms, business inbox rules / out of office, or EWS. |
 | Microsoft 365 Business tenant | All of Exchange Online: shared mailboxes, rooms, rules, out of office, invitations between users | Business Basic trial (about one month free, then a small per-user fee; check current prices) with the free `onmicrosoft.com` domain, 2–3 users. Alternative: Microsoft 365 Developer Program sandbox, if eligible (eligibility was restricted, e.g. to Visual Studio subscribers — check). |
 | grommunio in the interop run | EWS engine against a real EWS implementation | Open-source groupware with EWS, runs as a container next to Dovecot, Stalwart and Radicale. Complements, does not replace, a Microsoft Exchange Server. |
-| Exchange Server lab (optional) | EWS + Windows integrated sign-in (SSPI) against Microsoft's server | Hyper-V on Windows 11 Pro: Windows Server evaluation, Active Directory, Exchange Server Subscription Edition in trial mode; about 16 GB RAM for the VMs. Only if on-premises customers matter. |
