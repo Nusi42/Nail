@@ -26,17 +26,17 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react";
-import { NailError, errorMessageOf } from "../../api/client";
+import { errorMessageOf } from "../../api/client";
 import type { LayoutPatch, LocalizedMessage, MenuItem, MenuItemRef } from "../../api/generated";
 import { useLabel, useT } from "../../i18n/I18nProvider";
 import { useLayoutConfig } from "../../layout/LayoutContext";
 import {
-  cachedRevision,
+  isEditConflict,
   nextRedo,
   nextUndo,
-  refreshEditHistory,
   useEditHistory,
   useEditHistoryStep,
+  writeLayoutEdit,
 } from "../../state/editHistory";
 import { useClient } from "../../state/queries";
 import { useUiStoreApi } from "../../state/uiStore";
@@ -88,9 +88,8 @@ function useMenuWriter() {
     try {
       status = { tone: "done", message: await work() };
     } catch (error) {
-      const conflict = error instanceof NailError && error.code === "conflict";
       status = { tone: "error", message: errorMessageOf(error) };
-      if (conflict && retry) status.retry = retry;
+      if (isEditConflict(error) && retry) status.retry = retry;
     }
     setState({ busy: false, status });
     return status.tone === "done";
@@ -98,15 +97,7 @@ function useMenuWriter() {
 
   const send = (patch: LayoutPatch, done: LocalizedMessage) =>
     guarded(async () => {
-      const base = cachedRevision(queryClient, "layout");
-      await client.request(
-        base === undefined
-          ? { type: "UpdateLayout", patches: [patch] }
-          : { type: "UpdateLayout", patches: [patch], base_revision: base },
-        "Done",
-      );
-      // Written; its `EditHistoryChanged` may still be on its way.
-      await refreshEditHistory(queryClient, client, "layout").catch(() => undefined);
+      await writeLayoutEdit(client, queryClient, [patch]);
       return done;
     });
 

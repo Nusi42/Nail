@@ -31,6 +31,54 @@ decisions behind each change are in [`docs/adr/`](docs/adr/).
   links, addresses, events, contacts, tasks, `menu.customize`) with labels
   and icons, registered disabled until they are implemented.
 
+### Added — right-click menus, junk filter on demand, folder actions (ADRs 0265–0268)
+
+- **Run the junk filter** on the selection or a whole folder
+  (`RunJunkFilter`, `junk.run`, `junk.run-folder`): the trained classifier
+  scores the messages without training on them, leaves messages with a
+  verdict of the user (or a `$Junk` / `$NotJunk` keyword) and mail already
+  in Junk or Trash alone, moves found junk to Junk (or only marks it) as
+  the junk settings say, and the whole run is one Undo. The actions show
+  once the classifier has its minimum training (`GetJunkStatus.ready`
+  follows the same rule, `nail_triage::classifier::is_ready`).
+- **Folder menu:** Mark all as read (one undoable action, virtual folders
+  too), Empty folder for Trash and Junk (asks, permanent), Run junk filter,
+  Add to or remove from Favorites (writes the folder tree's `favorites=`
+  through the new layout patch `set-widget-option`), and a Properties
+  window (path, account, kind, counts, sync policy).
+- **Mail menus:** the row and reader menus regrouped (Find, Turn into and
+  More submenus), Open in new window (layout window `message`), Find
+  messages from the sender / with this subject, menus for attachment cards
+  (Open, Save as…, Save all attachments…), links (Open link, Copy link
+  address) and addresses (New message, Copy address, Add to contacts, Find
+  from sender) — the mail frame's script reports the link under the
+  pointer — and a composer menu.
+- **Calendar, contacts and tasks menus** come from `layout.kdl`
+  (`context:calendar.event`, `context:contacts.row`, `context:tasks.row`,
+  `context:calendar-list.calendar`) and gain Duplicate, Accept / Maybe /
+  Decline, New message, Export vCard… (`ExportSource::Contacts`: the chosen
+  contacts into one vCard file), Due today and a calendar colour submenu.
+- **Plug-in menu entries at run time:** a command whose manifest names a
+  menu shows in that menu's `slot "plugins"` while the plug-in is enabled
+  (by plug-in name, then manifest order; more than two in a submenu, more
+  than four in all in one "Plug-ins" submenu; at most 8 per plug-in and
+  menu); installing a plug-in no longer writes menu items into
+  `layout.kdl` (items earlier versions wrote keep working and are not shown
+  twice); `hide "plugin.<id>.<cmd>"` hides one.
+- **Menu editor** (`menu.customize`, "Customize menus…" in the rail's View
+  menu and the palette, Shift+right-click "Customize this menu…"): shows
+  and hides entries and reorders them; the core writes only the
+  differences (`menu … extends="default" { hide; move }`), so later
+  changes of the default menu still arrive; Reset to default removes the
+  override. Unknown action ids in `hide` / `move` are reported as layout
+  errors (`config-menu-action-unknown`).
+
+### Fixed — folder menus (ADR 0266)
+
+- An action on a folder's whole list from its menu no longer changes the
+  rows of another list on screen (emptying Junk while the Inbox was shown
+  hid the Inbox rows until the next reload).
+
 ## [0.8.14] — 2026-12-01
 
 ### Added — undo for agents and calendars, About window, contract (ADR 0259)

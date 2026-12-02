@@ -33,6 +33,7 @@ edit-kind-add-toolbar-item = Add toolbar button
 edit-kind-remove-toolbar-item = Remove toolbar button
 edit-kind-customize-menu = Customize menu
 edit-kind-reset-menu = Reset menu
+edit-kind-set-widget-option = Change pane option
 edit-kind-layout-edits = Change layout
 edit-kind-set-theme = Choose theme
 edit-kind-set-theme-preferences = Change appearance

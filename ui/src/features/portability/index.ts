@@ -76,6 +76,7 @@ export const actions: Feature["actions"] = {
   /** Opens the export wizard (the current folder / message preselected). */
   [EXPORT_ACTION]: {
     run: (ctx) => {
+      portabilityStoreFor(ctx.store).getState().setExportContacts([]);
       ctx.store.getState().openWindow(EXPORT_DIALOG);
     },
   },

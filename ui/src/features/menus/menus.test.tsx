@@ -151,6 +151,8 @@ describe("context targets", () => {
     expect(menu.items.map((e) => (e.type === "action" ? e.action : e.type))).toEqual([
       "header",
       "layout.customize",
+      // R10 (ADR 0268): the menu editor.
+      "menu.customize",
       "theme.edit",
       // M5d review (ADR 0138): the way back from an unreadable theme.
       "theme.reset",

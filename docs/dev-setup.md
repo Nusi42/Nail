@@ -901,7 +901,7 @@ customize-layout mode, the toolbar customizer, Settings → Appearance and the
 theme editor, and — P2 — a conversation in the card feed and the
 expandable conversation list, and — ADR 0190 — the connection log and the error
 details window, and — R9 — the rail's tooltip on a focused button, the account
-menu and About Nail; `e2e/visual/screens.ts`) for every built-in theme
+menu and About Nail, and — R10 — the menu editor; `e2e/visual/screens.ts`) for every built-in theme
 (Frost, Sage, Paper, Graphite, Nocturne, High contrast) × density (Comfortable,
 Compact), compared with reviewed baselines. Its own Playwright config
 (`e2e/visual/playwright.visual.config.ts`), not part of `npm run e2e`.

@@ -203,8 +203,10 @@ pub struct PluginCommandDef {
 ///
 /// * `{"toolbar": "reader", "command": "x", "after": "mail.forward"}` —
 ///   an item in a toolbar of `layout.kdl`.
-/// * `{"menu": "context:message-list.row", "command": "x"}` — an item in a
-///   menu (`app` or `context:<part>`).
+/// * `{"menu": "context:message-list.row", "command": "x"}` — the command
+///   shows in that menu's `slot "plugins"` at run time while the plug-in is
+///   enabled; it is not written into `layout.kdl` (`app` or
+///   `context:<part>`).
 /// * `{"panel": "due", "after": "message-view"}` — the panel after (or
 ///   before) the first widget of that kind; at the end of the main window
 ///   when there is none.
@@ -227,11 +229,13 @@ pub struct PluginPlacement {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub command: Option<String>,
-    /// Place after this action (toolbar / menu) or widget kind (panel).
+    /// Place after this action (toolbar) or widget kind (panel); menu
+    /// placements ignore it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub after: Option<String>,
-    /// Place before this action or widget kind.
+    /// Place before this action (toolbar) or widget kind (panel); menu
+    /// placements ignore it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub before: Option<String>,

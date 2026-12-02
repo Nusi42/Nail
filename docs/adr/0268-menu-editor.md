@@ -1,4 +1,4 @@
-# 0265 — R10 P4: plug-in entries in menus and the menu editor
+# 0268 — Plug-in entries in menus and the menu editor
 
 Status: accepted (2026-12-02)
 

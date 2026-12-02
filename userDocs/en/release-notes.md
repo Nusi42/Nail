@@ -11,7 +11,37 @@ attachments, links and addresses in a message, and customize any menu.
 
 ### New in 0.8.15
 
+- **Run the junk filter when you want** — right-click a message (or a
+  selection) or a folder and choose **Run junk filter**: Nail checks the
+  mail with what it has learned, moves the junk it finds to Junk and leaves
+  your own Junk / Not junk decisions alone. It does not learn from the run,
+  and **Undo** brings everything back. The entry shows once the filter is
+  trained.
+- **Folder actions** — a folder's menu has **Mark all as read** (with
+  Undo), **Empty folder** for Trash and Junk (asks first; permanent),
+  **Add to or remove from Favorites** and **Properties** (path, account,
+  counts and sync).
+- **Menus for what is in a message** — right-click an attachment (Open,
+  Save as…, Save all attachments…), a link (Open link, Copy link address)
+  or an address (New message, Copy address, Add to contacts, Find messages
+  from it). Messages also offer **Open in new window** and **Find**
+  messages from the sender or with the same subject.
+- **Calendar, contacts and tasks menus** — events can be duplicated and
+  answered (Accept, Maybe, Decline) from their menu, contacts get New
+  message and **Export vCard…**, tasks **Due today**, and calendars a
+  colour submenu.
+- **Customize menus** — **Customize menus…** in the rail's View menu (or
+  Shift+right-click → **Customize this menu…**) shows, hides and reorders
+  menu entries. Nail stores only what you changed, so new entries of later
+  versions still appear; **Reset to default** undoes it all.
+- **Plug-in commands in menus** — a plug-in's menu commands appear in a
+  plug-in group of the menu while the plug-in is on, without changing your
+  layout; hide any of them in the menu editor.
+
 ### Fixed in 0.8.15
+
+- Emptying Junk or Trash from its menu while another folder was shown no
+  longer hid that folder's messages until the next reload.
 
 ## Nail 0.8.14 (`0.8.14`)
 

@@ -13,24 +13,28 @@
  * - `folder.properties`: a small window with the counts, path, role and
  *   sync policy (`./FolderProperties.tsx`).
  * - `folder.toggle-favorite`: the favorite a folder stands for
- *   ({@link favoriteOfRole}); its write-back needs a layout patch for a
- *   widget option, so it stays disabled until the core has one.
+ *   ({@link favoriteOfRole}) added to or taken out of the Favorites of
+ *   every folder tree of the layout: one `UpdateLayout` with a
+ *   `set-widget-option` patch per folder tree (its `favorites=`), so the
+ *   layout history undoes it.
  */
 import type {
   FavoriteFolder,
   FolderId,
   FolderRole,
+  LayoutPatch,
   MailAction,
   MailList,
   MessageTarget,
 } from "../../api/generated";
 import type { ActionContext } from "../../actions/registry";
 import { listSelectionFor } from "../../actions/mailTargets";
-import { pendingActions } from "../../actions/pending";
 import { cachedFolder } from "../../state/mailOps";
 import { searchQueryOf } from "../../state/queries";
 import { askDeletePermanently } from "../../widgets/DeletePermanently";
+import { favoritesOption } from "../../widgets/folderPane";
 import { FAVORITE_TARGETS } from "../../widgets/folderPaneState";
+import { updateLayout, widgetsOfKind } from "../customization/writeBack";
 import { runMailAction, runOptionsOf, showError, showMailNote } from "../mail-actions/run";
 import type { Feature } from "../types";
 import {
@@ -126,6 +130,36 @@ export function toggledFavorites(
     : [...current, favorite];
 }
 
+/** The widget kind whose `favorites=` option `folder.toggle-favorite` edits. */
+const FOLDER_TREE = "folder-tree";
+
+/** The favorite the menu's folder stands for, when the layout has a folder tree. */
+function favoriteTarget(ctx: ActionContext): FavoriteFolder | null {
+  const target = folderOf(ctx);
+  const folder = target === null ? undefined : cachedFolder(ctx.queryClient, target.id);
+  if (folder === undefined || widgetsOfKind(ctx.layout, FOLDER_TREE).length === 0) return null;
+  return favoriteOfRole(folder.role);
+}
+
+/**
+ * The patches that add `favorite` to (or take it out of) every folder
+ * tree's favorites; whether it is added follows the first folder tree.
+ */
+export function favoritePatches(
+  layout: ActionContext["layout"],
+  favorite: FavoriteFolder,
+): LayoutPatch[] {
+  const trees = widgetsOfKind(layout, FOLDER_TREE);
+  const [first] = trees;
+  if (first === undefined) return [];
+  const add = !favoritesOption(first.node.options.favorites).includes(favorite);
+  return trees.map(({ ref, node }) => {
+    const current = favoritesOption(node.options.favorites);
+    const next = current.includes(favorite) === add ? current : toggledFavorites(current, favorite);
+    return { op: "set-widget-option", node: ref, option: "favorites", value: next.join(" ") };
+  });
+}
+
 /** The handlers. */
 export const folderMenuActions: Feature["actions"] = {
   [FOLDER_MARK_ALL_READ_ACTION]: {
@@ -163,7 +197,17 @@ export const folderMenuActions: Feature["actions"] = {
       return folder !== null && cachedFolder(ctx.queryClient, folder.id) !== undefined;
     },
   },
-  // Needs a layout patch that sets a widget option (`favorites=` of the
-  // folder tree); see `toggledFavorites`.
-  ...pendingActions([FOLDER_TOGGLE_FAVORITE_ACTION]),
+  [FOLDER_TOGGLE_FAVORITE_ACTION]: {
+    run: async (ctx) => {
+      const favorite = favoriteTarget(ctx);
+      if (favorite === null) return;
+      try {
+        await updateLayout(ctx.client, favoritePatches(ctx.layout, favorite));
+      } catch (error) {
+        showError(ctx, error);
+      }
+    },
+    // Hidden for folders no favorite stands for (e.g. a user folder).
+    enabled: (ctx) => favoriteTarget(ctx) !== null,
+  },
 };

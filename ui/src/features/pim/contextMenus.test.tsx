@@ -13,6 +13,7 @@ import userEvent from "@testing-library/user-event";
 import { userAddresses } from "../../api/mockAccounts";
 import { createEnv, settleQueries, widget, type Env } from "../../test/harness";
 import { must } from "../../test/must";
+import { EXPORT_DIALOG, portabilityStoreFor } from "../portability";
 import { PRINT_DIALOG } from "../print";
 import { undoNoticeStoreFor } from "../undo/store";
 import { renderWithMenus } from "./menuTesting";
@@ -32,8 +33,12 @@ const pimOf = (env: Env) => env.transport.data.features.pim;
 const windows = (env: Env) => env.store.getState().windows;
 
 /** Right-clicks `element` and answers the menu that opened. */
-async function rightClick(element: HTMLElement, name?: string): Promise<HTMLElement> {
-  const event = fireEvent.contextMenu(element, { clientX: 40, clientY: 60, button: 2 });
+async function rightClick(
+  element: HTMLElement,
+  name?: string,
+  shiftKey = false,
+): Promise<HTMLElement> {
+  const event = fireEvent.contextMenu(element, { clientX: 40, clientY: 60, button: 2, shiftKey });
   // Handled: the app's one contextmenu handler leaves it alone (ADR 0184).
   expect(event).toBe(false);
   return screen.findByRole("menu", name === undefined ? {} : { name });
@@ -85,6 +90,13 @@ describe("right-click menus of events", () => {
       eventId: "ev-lunch",
     });
     expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  it("Shift+right-click appends Customize this menu…, as everywhere", async () => {
+    const env = createEnv();
+    const lunch = await dayWithLunch(env);
+    const menu = await rightClick(lunch, "Event actions", true);
+    expect(menuItems(menu).at(-1)).toBe("Customize this menu…");
   });
 
   it("Shift+F10 opens the menu on its first item, Escape returns to the card, Delete deletes", async () => {
@@ -205,8 +217,14 @@ describe("right-click menus of contacts", () => {
     const { env, item: ada } = await listWith("contact-list", "option", /Ada Lovelace/);
     const id = must(ada.dataset.contact);
     const menu = await rightClick(ada, "Contact actions");
-    // Export waits for the core's export of single contacts.
-    expect(menuItems(menu)).toEqual(["Open", "Edit…", "New message", "Merge contacts", "Delete…"]);
+    expect(menuItems(menu)).toEqual([
+      "Open",
+      "Edit…",
+      "New message",
+      "Merge contacts",
+      "Export vCard…",
+      "Delete…",
+    ]);
     // The contact is the selection now.
     expect(pimStoreFor(env.store).getState().selectedContacts).toEqual([id]);
     await user.click(within(menu).getByRole("menuitem", { name: "Open" }));
@@ -241,6 +259,12 @@ describe("right-click menus of contacts", () => {
     await user.click(within(menu).getByRole("menuitem", { name: "Merge contacts" }));
     expect(windows(env)).toContain(MERGE_DIALOG);
     expect(pimStoreFor(env.store).getState().mergeIds).toEqual(selected);
+    // Export vCard… opens the export wizard on the selection.
+    await user.click(
+      within(await rightClick(grace)).getByRole("menuitem", { name: "Export vCard…" }),
+    );
+    expect(windows(env)).toContain(EXPORT_DIALOG);
+    expect(portabilityStoreFor(env.store).getState().exportContacts).toEqual(selected);
   });
 });
 

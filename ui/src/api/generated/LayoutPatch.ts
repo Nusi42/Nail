@@ -170,4 +170,16 @@ hide: Array<MenuItemRef>, } | { "op": "reset-menu",
 /**
  * The menu name.
  */
-menu: string, };
+menu: string, } | { "op": "set-widget-option", 
+/**
+ * The widget.
+ */
+node: LayoutNodeRef, 
+/**
+ * The option name, e.g. `"favorites"`.
+ */
+option: string, 
+/**
+ * The new value; `None` removes the option.
+ */
+value: JsonValue | null, };

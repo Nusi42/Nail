@@ -16,7 +16,9 @@
 import {
   ACCOUNT_COLOR_SLOTS,
   type AccountId,
+  DEFAULT_FAVORITES,
   type FavoriteFolder,
+  FAVORITE_FOLDER_VALUES,
   FAVORITES_SECTION_ID,
   type FolderPaneSectionKind,
   SMART_FOLDERS_SECTION_ID,
@@ -90,6 +92,11 @@ export function folderPaneSections(
     }
   }
   return out;
+}
+
+/** The favorites a folder tree shows (its `favorites=` option, else the default). */
+export function favoritesOption(value: unknown): FavoriteFolder[] {
+  return wordsOption(value, FAVORITE_FOLDER_VALUES, DEFAULT_FAVORITES);
 }
 
 /**

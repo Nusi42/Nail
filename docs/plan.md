@@ -2048,6 +2048,33 @@ the five new context parts, `slot "plugins"` in every default context menu, `hid
 write-back refused until P1), the mail frame's `link` report shape (the script changes in P2), the new actions
 registered disabled, the UI mock answers and the 0.8.15 release slots.
 
+*Status (P1):* done (ADR 0265). `RunJunkFilter` in `nail-core` `junk_run.rs` (resolved like `ApplyMailAction`, in
+parts, one `junk` batch, no training, user verdicts and `$Junk` / `$NotJunk` skipped; `is_ready` is the one readiness
+rule of `classify`, `GetJunkStatus` and the run); install no longer writes menu placements; `CustomizeMenu` /
+`ResetMenu` write sparse overrides with the fewest moves; unknown `hide` / `move` actions are layout errors.
+
+*Status (P2):* done (ADR 0266). Folder menu (Mark all as read, Empty Trash / Junk, Run junk filter, favorites,
+Properties), the regrouped mail menus, Open in new window (window `message`), Find from sender / same subject, the
+attachment, link and address menus (the mail frame script reports the link), the composer menu.
+
+*Status (P3):* done (ADR 0267). The calendar, contacts, tasks and calendar-list menus come from `layout.kdl`
+(`menuSubjects.ts`), with Duplicate, Accept / Maybe / Decline (the whole series), New message, Due today and the
+colour submenu.
+
+*Status (P4):* done (ADR 0268). Plug-in commands fill `slot "plugins"` at run time (`pluginSlot.ts`),
+Shift+right-click "Customize this menu…", the menu editor (`menu.customize`, window `menu-editor`, visual screen and
+baselines).
+
+*Status (integration):* done. The four packages rebased (ADRs renumbered 0265–0268); `LayoutPatch::SetWidgetOption`
+makes `folder.toggle-favorite` work (every folder tree's `favorites=`); `ExportSource::Contacts` makes Export vCard…
+work (the export wizard on the chosen contacts, one `.vcf`); PIM menus open through `features/menus`
+`openTargetMenu` (Shift+right-click works there too); one layout writer `writeLayoutEdit` for the layout editor, the
+toolbar customizer and the menu editor; the plug-in placement preview no longer proposes menu items; fixtures,
+ts-vectors and the plug-in API reference regenerated; release notes 0.8.15 and `CHANGELOG.md`. Follow-ups: the
+`message` window shows only the message view (security badges, remote-content bar and junk verdict read the main
+selection); Save all attachments asks once per file (a `SaveAttachments` request could take one folder); event
+answers from the menu answer the whole series; `scheduling.*` still answer the selected message.
+
 ## 11. Later milestones (outline; each gets a detailed section before it starts)
 
 - **M2:** detailed in section 7.

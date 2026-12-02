@@ -601,8 +601,14 @@ async fn a_thunderbird_profile_proposes_accounts_and_imports_mail_and_contacts()
             .any(|i| i.code == PortabilityIssueCode::DeletedInSource)
     );
     // The contacts are in the default address book.
+    let contacts = all_contacts(&service).await;
+    assert!(contacts.len() >= 4, "{contacts:?}");
+}
+
+/// Every contact (the first 100).
+async fn all_contacts(service: &Service) -> Vec<nail_api::pim::ContactSummary> {
     let Response::Contacts { contacts, .. } = ok(
-        &service,
+        service,
         Request::ListContacts {
             address_book_ids: None,
             group_id: None,
@@ -614,7 +620,7 @@ async fn a_thunderbird_profile_proposes_accounts_and_imports_mail_and_contacts()
     else {
         panic!("contacts expected");
     };
-    assert!(contacts.len() >= 4, "{contacts:?}");
+    contacts
 }
 
 async fn write_local_pim(service: &Service) {
@@ -874,4 +880,83 @@ async fn the_diagnostics_bundle_holds_exactly_the_preview() {
     };
     assert_eq!(bundle.size_bytes, std::fs::metadata(&path).unwrap().len());
     assert_eq!(std::fs::read_dir(out.path()).unwrap().count(), 1);
+}
+
+/// R10: a contact's "Export vCard…" writes only the chosen contacts into
+/// one file.
+#[tokio::test(flavor = "multi_thread")]
+async fn chosen_contacts_export_into_one_vcard_file() {
+    let (service, _data, _config) = TempService::quiet().into_parts();
+    write_local_pim(&service).await;
+    let more = "BEGIN:VCARD\r\nVERSION:4.0\r\nUID:urn:uuid:c-2\r\nFN:Ada Lovelace\r\nEMAIL:ada@example.org\r\nEND:VCARD\r\n";
+    ok(
+        &service,
+        Request::ImportPim {
+            source: nail_api::pim::PimImportSource::Data {
+                content: more.into(),
+                file_name: Some("more.vcf".into()),
+            },
+            calendar_id: None,
+            address_book_id: None,
+        },
+    )
+    .await;
+    let contacts = all_contacts(&service).await;
+    let grace = contacts
+        .iter()
+        .find(|c| c.display_name == "Grace Hopper")
+        .expect("Grace");
+    let out = tempfile::tempdir().unwrap();
+    let file = out.path().join("Grace Hopper.vcf");
+    let report = run_job(
+        &service,
+        Request::StartExport {
+            source: ExportSource::Contacts {
+                contact_ids: vec![grace.id.clone()],
+            },
+            format: ExportFormat::Vcard,
+            path: file.display().to_string(),
+            options: ExportOptions::default(),
+        },
+    )
+    .await;
+    assert_eq!(report.state, JobState::Completed, "{:?}", report.issues);
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert_eq!(text.matches("BEGIN:VCARD").count(), 1, "{text}");
+    assert!(text.contains("Grace Hopper"), "{text}");
+    assert!(!text.contains("Ada Lovelace"), "{text}");
+    // Only vCard; nothing chosen and unknown contacts are refused.
+    let export = |contact_ids: Vec<nail_api::ContactId>, format| Request::StartExport {
+        source: ExportSource::Contacts { contact_ids },
+        format,
+        path: out.path().join("x.vcf").display().to_string(),
+        options: ExportOptions::default(),
+    };
+    assert_eq!(
+        error_of(
+            service
+                .handle(export(vec![grace.id.clone()], ExportFormat::Ics))
+                .await
+        ),
+        (
+            ErrorCode::InvalidRequest,
+            Some("portability-error-format-mismatch".into())
+        )
+    );
+    assert_eq!(
+        error_of(service.handle(export(vec![], ExportFormat::Vcard)).await),
+        (
+            ErrorCode::InvalidRequest,
+            Some("portability-error-nothing-chosen".into())
+        )
+    );
+    assert_eq!(
+        error_of(
+            service
+                .handle(export(vec!["nobody".into()], ExportFormat::Vcard))
+                .await
+        )
+        .0,
+        ErrorCode::NotFound
+    );
 }

@@ -130,7 +130,24 @@ export function exportAccepts(format: ExportFormat, source: ExportSource["type"]
     case "calendars":
       return format === "ics";
     case "address-books":
+    case "contacts":
       return format === "vcard";
+  }
+}
+
+/** What an export source names (folders, messages, calendars, address books or contacts). */
+export function exportSourceIds(source: ExportSource): readonly string[] {
+  switch (source.type) {
+    case "folders":
+      return source.folder_ids;
+    case "messages":
+      return source.message_ids;
+    case "calendars":
+      return source.calendar_ids;
+    case "address-books":
+      return source.address_book_ids;
+    case "contacts":
+      return source.contact_ids;
   }
 }
 
@@ -309,4 +326,6 @@ export const EXPORT_SOURCE_KINDS: readonly ExportSource["type"][] = [
   "messages",
   "calendars",
   "address-books",
+  // R10: the contacts a contact's menu exported ("Export vCard…").
+  "contacts",
 ];

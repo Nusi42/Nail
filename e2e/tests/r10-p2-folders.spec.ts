@@ -16,8 +16,8 @@ import {
  * R10 (ADR 0264): the folder pane menu's new actions in web mode against
  * `--seed demo-multi` — Mark all as read (one change, no question, Undo
  * restores), Empty Trash (asks, says it is permanent, the server's Trash
- * is empty afterwards) and the junk filter on demand on a folder (moves
- * the junk it finds, Undo brings it back).
+ * is empty afterwards), the junk filter on demand on a folder (moves
+ * the junk it finds, Undo brings it back) and the favorites toggle.
  */
 
 const server = nailPerTest({ seed: "demo-multi" });
@@ -159,4 +159,17 @@ test("Run junk filter on a folder moves the junk it finds; Undo brings it back",
   await toast(page).getByRole("button", { name: "Undo" }).click();
   await expect(messageRow(page, OLD_SPAM)).toHaveCount(1, { timeout: 20_000 });
   await expect.poll(() => subjectsIn("INBOX"), { timeout: 20_000 }).toContain(OLD_SPAM);
+});
+
+test("Add to or remove from Favorites shows a special folder's favorite and takes it out", async ({
+  page,
+}) => {
+  await openMail(page, server.url);
+  const sentFavorite = page.locator('[data-part="folder-tree.favorite"][data-favorite="sent"]');
+  await expect(sentFavorite).toHaveCount(0);
+  await folderMenu(page, "sent", "Add to or remove from Favorites");
+  // Written into layout.kdl (`favorites=` of the folder tree) and shown at once.
+  await expect(sentFavorite).toBeVisible();
+  await folderMenu(page, "sent", "Add to or remove from Favorites");
+  await expect(sentFavorite).toHaveCount(0);
 });

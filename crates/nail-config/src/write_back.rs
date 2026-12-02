@@ -262,6 +262,11 @@ impl LayoutEditor {
                 menu_changes::customize_menu(self, menu, order, hide)
             }
             LayoutPatch::ResetMenu { menu } => menu_changes::reset_menu(self, menu),
+            LayoutPatch::SetWidgetOption {
+                node,
+                option,
+                value,
+            } => layout_edit::set_widget_option(self, node, option, value.as_ref()),
             LayoutPatch::SplitSizes { node, sizes } => {
                 for size in sizes {
                     if size.is_empty() || size.contains(char::is_whitespace) {

@@ -28,7 +28,7 @@ import {
   type DragEvent,
   type KeyboardEvent,
 } from "react";
-import { NailError, errorMessageOf } from "../../api/client";
+import { errorMessageOf } from "../../api/client";
 import {
   ACTION_AVAILABILITY_MESSAGE_IDS,
   type ActionAvailability,
@@ -44,11 +44,12 @@ import type { MessageArgs } from "../../i18n/localizer";
 import type { DialogProps } from "../../layout/dialogRegistry";
 import { useLayoutConfig } from "../../layout/LayoutContext";
 import {
-  applyEditHistory,
+  isEditConflict,
   nextRedo,
   nextUndo,
   useEditHistory,
   useEditHistoryStep,
+  writeLayoutEdit,
 } from "../../state/editHistory";
 import { useClient } from "../../state/queries";
 import { Icon } from "../../widgets/Icon";
@@ -275,22 +276,12 @@ function useToolbarWriter() {
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<Status | null>(null);
 
-  const refreshHistory = async () => {
-    const answer = await client.call({ type: "GetEditHistory", scope: "layout" });
-    if (answer.type === "EditHistory") applyEditHistory(queryClient, answer.history);
-  };
-
   /** Sends `patches`; resolves `true` once written. */
   const send = async (patches: LayoutPatch[], done: LocalizedMessage): Promise<boolean> => {
     setBusy(true);
     try {
-      const base = history.data?.revision;
-      await client.request(
-        { type: "UpdateLayout", patches, ...(base === undefined ? {} : { base_revision: base }) },
-        "Done",
-      );
+      await writeLayoutEdit(client, queryClient, patches);
       setStatus({ tone: "done", message: done });
-      await refreshHistory();
       return true;
     } catch (error) {
       setStatus({ tone: "error", message: errorMessageOf(error) });
@@ -313,7 +304,7 @@ function useToolbarWriter() {
         });
       }
     } catch (error) {
-      const conflict = error instanceof NailError && error.code === "conflict";
+      const conflict = isEditConflict(error);
       setStatus({
         tone: "error",
         message: errorMessageOf(error),

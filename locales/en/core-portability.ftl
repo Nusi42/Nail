@@ -149,3 +149,4 @@ portability-error-nothing-chosen = Choose what to export.
 portability-job-unknown = This job is not known (any more).
 local-folders-account = Local Folders
 portability-export-messages-folder = { common-messages }
+portability-export-contacts-name = { common-contacts }

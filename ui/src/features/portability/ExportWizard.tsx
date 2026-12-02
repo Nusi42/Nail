@@ -1,7 +1,8 @@
 /**
  * The export wizard (dialog `export-wizard`, action `export.open`): what
  * (folders of an account with or without subfolders, the selected
- * message, calendars, address books), the format (only the ones that can
+ * message, calendars, address books, or the contacts a contact's menu
+ * chose — R10, `contact.export`), the format (only the ones that can
  * write it: `ExportFormat::accepts`), the target file or folder, then the
  * job with progress and its report. An existing target is refused unless
  * "Replace" is ticked (`conflict`).
@@ -23,12 +24,14 @@ import {
   exportFilters,
   exportFormatId,
   exportIsDirectory,
+  exportSourceIds,
   isAbsolutePath,
   mboxVariantId,
   EXPORT_SOURCE_KINDS,
 } from "./model";
 import { PathField, useSavePath } from "./PathField";
 import { rememberJob, useAddressBooks, useCalendars } from "./queries";
+import { usePortabilityState } from "./store";
 import { useBusyAction } from "../../state/busyAction";
 import { DialogFooter } from "../../widgets/dialog";
 import { AccountChoiceField, PickerListField } from "../../widgets/pickers";
@@ -46,7 +49,8 @@ export function ExportWizard({ close }: { close: () => void }) {
   const activeFolder = useUi((s) => s.activeFolderId);
   const accounts = useAccounts();
   const real = (accounts.data ?? []).filter((a) => a.kind !== "virtual");
-  const [kind, setKind] = useState<SourceKind>("folders");
+  const chosenContacts = usePortabilityState((s) => s.exportContacts);
+  const [kind, setKind] = useState<SourceKind>(chosenContacts.length > 0 ? "contacts" : "folders");
   const [accountId, setAccountId] = useState<string | null>(
     activeAccount && real.some((a) => a.id === activeAccount) ? activeAccount : null,
   );
@@ -76,20 +80,18 @@ export function ExportWizard({ close }: { close: () => void }) {
         ? { type: "messages", message_ids: selectedMessage ? [selectedMessage] : [] }
         : kind === "calendars"
           ? { type: "calendars", calendar_ids: calendarIds }
-          : { type: "address-books", address_book_ids: bookIds };
-  const count =
-    source.type === "folders"
-      ? source.folder_ids.length
-      : source.type === "messages"
-        ? source.message_ids.length
-        : source.type === "calendars"
-          ? source.calendar_ids.length
-          : source.address_book_ids.length;
+          : kind === "contacts"
+            ? { type: "contacts", contact_ids: chosenContacts }
+            : { type: "address-books", address_book_ids: bookIds };
+  const count = exportSourceIds(source).length;
   const formats = EXPORT_FORMATS.filter((f) => exportAccepts(f, kind));
   const chosenFormat = formats.includes(format) ? format : (formats[0] ?? "mbox");
-  // Several folders / collections, or a folder format: the target is a folder.
+  // Several folders / collections, or a folder format: the target is a folder
+  // (chosen contacts are always one file).
   const toFolder =
-    exportIsDirectory(chosenFormat) || count > 1 || (kind === "folders" && subfolders);
+    exportIsDirectory(chosenFormat) ||
+    (count > 1 && kind !== "contacts") ||
+    (kind === "folders" && subfolders);
   const ext = exportExtension(chosenFormat);
 
   const start = async () => {
@@ -137,7 +139,9 @@ export function ExportWizard({ close }: { close: () => void }) {
           choices={SOURCE_KINDS.map((k) => ({
             value: k,
             label: t(`portability-export-source-${k}`),
-            disabled: k === "messages" && selectedMessage === null,
+            disabled:
+              (k === "messages" && selectedMessage === null) ||
+              (k === "contacts" && chosenContacts.length === 0),
           }))}
         />
         {kind === "folders" && (
@@ -168,6 +172,11 @@ export function ExportWizard({ close }: { close: () => void }) {
         {kind === "messages" && (
           <p data-part="form.hint" data-field="messages">
             {t("portability-export-selected-message")}
+          </p>
+        )}
+        {kind === "contacts" && (
+          <p data-part="form.hint" data-field="contacts">
+            {t("portability-export-chosen-contacts", { count: chosenContacts.length })}
           </p>
         )}
         {kind === "calendars" && (

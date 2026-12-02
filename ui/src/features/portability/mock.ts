@@ -52,6 +52,7 @@ import {
   baseName,
   diagnosticsIssues,
   exportAccepts,
+  exportSourceIds,
   isAbsolutePath,
   passphraseIssues,
 } from "./model";
@@ -569,20 +570,13 @@ function exportCount(core: MockCore, source: ExportSource): number {
       return source.calendar_ids.length * 12;
     case "address-books":
       return source.address_book_ids.length * 30;
+    case "contacts":
+      return source.contact_ids.length;
   }
 }
 
 function sourceIsEmpty(source: ExportSource): boolean {
-  switch (source.type) {
-    case "folders":
-      return source.folder_ids.length === 0;
-    case "messages":
-      return source.message_ids.length === 0;
-    case "calendars":
-      return source.calendar_ids.length === 0;
-    case "address-books":
-      return source.address_book_ids.length === 0;
-  }
+  return exportSourceIds(source).length === 0;
 }
 
 function startExport(

@@ -755,6 +755,23 @@
           "source": null
         }
       }
+    ],
+    "message": [
+      {
+        "min_width": null,
+        "max_width": null,
+        "root": {
+          "type": "widget",
+          "id": "message-window",
+          "label": null,
+          "kind": "message-view",
+          "options": {
+            "headers": "from to cc reply-to date"
+          },
+          "rows": [],
+          "source": null
+        }
+      }
     ]
   },
   "actions": {
@@ -1772,6 +1789,66 @@
     },
     "task.delete": {
       "label": "@pim-menus.action.task-delete",
+      "icon": "trash",
+      "alias_of": null,
+      "args": []
+    },
+    "event.accept": {
+      "label": "@pim-menus.action.event-accept",
+      "icon": "check",
+      "alias_of": null,
+      "args": []
+    },
+    "event.tentative": {
+      "label": "@pim-menus.action.event-tentative",
+      "icon": "circle-question-mark",
+      "alias_of": null,
+      "args": []
+    },
+    "event.decline": {
+      "label": "@pim-menus.action.event-decline",
+      "icon": "x",
+      "alias_of": null,
+      "args": []
+    },
+    "calendars.settings": {
+      "label": "@pim-menus.action.calendars-settings",
+      "icon": "settings",
+      "alias_of": null,
+      "args": []
+    },
+    "calendars.show": {
+      "label": "@pim-menus.action.calendars-show",
+      "icon": "eye",
+      "alias_of": null,
+      "args": []
+    },
+    "calendars.hide": {
+      "label": "@pim-menus.action.calendars-hide",
+      "icon": "eye-off",
+      "alias_of": null,
+      "args": []
+    },
+    "calendars.color": {
+      "label": "@pim-menus.action.calendars-color",
+      "icon": "palette",
+      "alias_of": null,
+      "args": []
+    },
+    "calendars.set-color": {
+      "label": "@pim-menus.action.calendars-set-color",
+      "icon": "palette",
+      "alias_of": null,
+      "args": []
+    },
+    "calendars.remove": {
+      "label": "@pim-menus.action.calendars-remove",
+      "icon": "trash",
+      "alias_of": null,
+      "args": []
+    },
+    "calendars.unsubscribe": {
+      "label": "@pim-menus.action.calendars-unsubscribe",
       "icon": "trash",
       "alias_of": null,
       "args": []
@@ -2820,25 +2897,18 @@
         "icon": null
       },
       {
+        "type": "action",
+        "action": "mail.open-window",
+        "args": [],
+        "label": null,
+        "icon": null
+      },
+      {
         "type": "separator"
       },
       {
         "type": "action",
-        "action": "mail.archive",
-        "args": [],
-        "label": null,
-        "icon": null
-      },
-      {
-        "type": "action",
-        "action": "mail.delete",
-        "args": [],
-        "label": null,
-        "icon": null
-      },
-      {
-        "type": "action",
-        "action": "mail.move",
+        "action": "mail.toggle-read",
         "args": [],
         "label": null,
         "icon": null
@@ -2875,12 +2945,22 @@
         "type": "separator"
       },
       {
-        "type": "header",
-        "label": "@toolbar.group.message"
+        "type": "action",
+        "action": "mail.archive",
+        "args": [],
+        "label": null,
+        "icon": null
       },
       {
         "type": "action",
-        "action": "mail.toggle-read",
+        "action": "mail.move",
+        "args": [],
+        "label": null,
+        "icon": null
+      },
+      {
+        "type": "action",
+        "action": "mail.delete",
         "args": [],
         "label": null,
         "icon": null
@@ -2901,7 +2981,7 @@
       },
       {
         "type": "action",
-        "action": "sync.download-message",
+        "action": "junk.run",
         "args": [],
         "label": null,
         "icon": null
@@ -2928,60 +3008,61 @@
         "icon": null
       },
       {
-        "type": "action",
-        "action": "print.message",
-        "args": [],
-        "label": null,
-        "icon": null
-      },
-      {
-        "type": "action",
-        "action": "print.thread",
-        "args": [],
-        "label": null,
-        "icon": null
-      },
-      {
-        "type": "action",
-        "action": "source.message",
-        "args": [],
-        "label": null,
-        "icon": null
-      },
-      {
         "type": "separator"
       },
       {
-        "type": "header",
-        "label": "@toolbar.group.turn-into"
+        "type": "submenu",
+        "label": "@mail-menus.find",
+        "items": [
+          {
+            "type": "action",
+            "action": "search.from-sender",
+            "args": [],
+            "label": null,
+            "icon": null
+          },
+          {
+            "type": "action",
+            "action": "search.same-subject",
+            "args": [],
+            "label": null,
+            "icon": null
+          }
+        ]
       },
       {
-        "type": "action",
-        "action": "calendar.event-from-message",
-        "args": [],
-        "label": null,
-        "icon": null
-      },
-      {
-        "type": "action",
-        "action": "tasks.from-message",
-        "args": [],
-        "label": null,
-        "icon": null
-      },
-      {
-        "type": "action",
-        "action": "rules.create-from-message",
-        "args": [],
-        "label": null,
-        "icon": null
-      },
-      {
-        "type": "action",
-        "action": "rules.add-to-rule",
-        "args": [],
-        "label": null,
-        "icon": null
+        "type": "submenu",
+        "label": "@toolbar.group.turn-into",
+        "items": [
+          {
+            "type": "action",
+            "action": "calendar.event-from-message",
+            "args": [],
+            "label": null,
+            "icon": null
+          },
+          {
+            "type": "action",
+            "action": "tasks.from-message",
+            "args": [],
+            "label": null,
+            "icon": null
+          },
+          {
+            "type": "action",
+            "action": "rules.create-from-message",
+            "args": [],
+            "label": null,
+            "icon": null
+          },
+          {
+            "type": "action",
+            "action": "rules.add-to-rule",
+            "args": [],
+            "label": null,
+            "icon": null
+          }
+        ]
       },
       {
         "type": "action",
@@ -2989,6 +3070,40 @@
         "args": [],
         "label": null,
         "icon": null
+      },
+      {
+        "type": "submenu",
+        "label": "@mail-menus.more",
+        "items": [
+          {
+            "type": "action",
+            "action": "sync.download-message",
+            "args": [],
+            "label": null,
+            "icon": null
+          },
+          {
+            "type": "action",
+            "action": "print.message",
+            "args": [],
+            "label": null,
+            "icon": null
+          },
+          {
+            "type": "action",
+            "action": "print.thread",
+            "args": [],
+            "label": null,
+            "icon": null
+          },
+          {
+            "type": "action",
+            "action": "source.message",
+            "args": [],
+            "label": null,
+            "icon": null
+          }
+        ]
       },
       {
         "type": "separator"
@@ -3086,14 +3201,61 @@
         "icon": null
       },
       {
-        "type": "separator"
-      },
-      {
         "type": "action",
-        "action": "source.message",
+        "action": "junk.not-junk",
         "args": [],
         "label": null,
         "icon": null
+      },
+      {
+        "type": "separator"
+      },
+      {
+        "type": "submenu",
+        "label": "@toolbar.group.turn-into",
+        "items": [
+          {
+            "type": "action",
+            "action": "calendar.event-from-message",
+            "args": [],
+            "label": null,
+            "icon": null
+          },
+          {
+            "type": "action",
+            "action": "tasks.from-message",
+            "args": [],
+            "label": null,
+            "icon": null
+          },
+          {
+            "type": "action",
+            "action": "rules.create-from-message",
+            "args": [],
+            "label": null,
+            "icon": null
+          }
+        ]
+      },
+      {
+        "type": "submenu",
+        "label": "@mail-menus.more",
+        "items": [
+          {
+            "type": "action",
+            "action": "print.message",
+            "args": [],
+            "label": null,
+            "icon": null
+          },
+          {
+            "type": "action",
+            "action": "source.message",
+            "args": [],
+            "label": null,
+            "icon": null
+          }
+        ]
       },
       {
         "type": "separator"
@@ -3126,25 +3288,18 @@
         "icon": null
       },
       {
+        "type": "action",
+        "action": "mail.open-window",
+        "args": [],
+        "label": null,
+        "icon": null
+      },
+      {
         "type": "separator"
       },
       {
         "type": "action",
-        "action": "mail.archive",
-        "args": [],
-        "label": null,
-        "icon": null
-      },
-      {
-        "type": "action",
-        "action": "mail.delete",
-        "args": [],
-        "label": null,
-        "icon": null
-      },
-      {
-        "type": "action",
-        "action": "mail.move",
+        "action": "mail.toggle-read",
         "args": [],
         "label": null,
         "icon": null
@@ -3181,12 +3336,22 @@
         "type": "separator"
       },
       {
-        "type": "header",
-        "label": "@toolbar.group.message"
+        "type": "action",
+        "action": "mail.archive",
+        "args": [],
+        "label": null,
+        "icon": null
       },
       {
         "type": "action",
-        "action": "mail.toggle-read",
+        "action": "mail.move",
+        "args": [],
+        "label": null,
+        "icon": null
+      },
+      {
+        "type": "action",
+        "action": "mail.delete",
         "args": [],
         "label": null,
         "icon": null
@@ -3207,7 +3372,7 @@
       },
       {
         "type": "action",
-        "action": "sync.download-message",
+        "action": "junk.run",
         "args": [],
         "label": null,
         "icon": null
@@ -3234,29 +3399,129 @@
         "icon": null
       },
       {
+        "type": "separator"
+      },
+      {
+        "type": "submenu",
+        "label": "@mail-menus.find",
+        "items": [
+          {
+            "type": "action",
+            "action": "search.from-sender",
+            "args": [],
+            "label": null,
+            "icon": null
+          },
+          {
+            "type": "action",
+            "action": "search.same-subject",
+            "args": [],
+            "label": null,
+            "icon": null
+          }
+        ]
+      },
+      {
+        "type": "submenu",
+        "label": "@toolbar.group.turn-into",
+        "items": [
+          {
+            "type": "action",
+            "action": "calendar.event-from-message",
+            "args": [],
+            "label": null,
+            "icon": null
+          },
+          {
+            "type": "action",
+            "action": "tasks.from-message",
+            "args": [],
+            "label": null,
+            "icon": null
+          },
+          {
+            "type": "action",
+            "action": "rules.create-from-message",
+            "args": [],
+            "label": null,
+            "icon": null
+          },
+          {
+            "type": "action",
+            "action": "rules.add-to-rule",
+            "args": [],
+            "label": null,
+            "icon": null
+          }
+        ]
+      },
+      {
+        "type": "submenu",
+        "label": "@mail-menus.more",
+        "items": [
+          {
+            "type": "action",
+            "action": "sync.download-message",
+            "args": [],
+            "label": null,
+            "icon": null
+          },
+          {
+            "type": "action",
+            "action": "security.autocrypt.import",
+            "args": [],
+            "label": null,
+            "icon": null
+          },
+          {
+            "type": "action",
+            "action": "print.message",
+            "args": [],
+            "label": null,
+            "icon": null
+          },
+          {
+            "type": "action",
+            "action": "print.save-pdf",
+            "args": [],
+            "label": null,
+            "icon": null
+          },
+          {
+            "type": "action",
+            "action": "source.message",
+            "args": [],
+            "label": null,
+            "icon": null
+          }
+        ]
+      },
+      {
+        "type": "separator"
+      },
+      {
+        "type": "slot",
+        "name": "plugins"
+      }
+    ],
+    "context:message-view.attachment": [
+      {
         "type": "action",
-        "action": "security.autocrypt.import",
+        "action": "attachment.open",
         "args": [],
         "label": null,
         "icon": null
       },
       {
         "type": "action",
-        "action": "print.message",
+        "action": "attachment.save",
         "args": [],
         "label": null,
         "icon": null
       },
       {
         "type": "action",
-        "action": "print.save-pdf",
-        "args": [],
-        "label": null,
-        "icon": null
-      },
-      {
-        "type": "action",
-        "action": "source.message",
+        "action": "attachment.save-all",
         "args": [],
         "label": null,
         "icon": null
@@ -3265,33 +3530,61 @@
         "type": "separator"
       },
       {
-        "type": "header",
-        "label": "@toolbar.group.turn-into"
-      },
+        "type": "slot",
+        "name": "plugins"
+      }
+    ],
+    "context:message-view.link": [
       {
         "type": "action",
-        "action": "calendar.event-from-message",
+        "action": "link.open",
         "args": [],
         "label": null,
         "icon": null
       },
       {
         "type": "action",
-        "action": "tasks.from-message",
+        "action": "link.copy",
+        "args": [],
+        "label": null,
+        "icon": null
+      },
+      {
+        "type": "separator"
+      },
+      {
+        "type": "slot",
+        "name": "plugins"
+      }
+    ],
+    "context:message-view.address": [
+      {
+        "type": "action",
+        "action": "address.compose",
         "args": [],
         "label": null,
         "icon": null
       },
       {
         "type": "action",
-        "action": "rules.create-from-message",
+        "action": "address.copy",
         "args": [],
         "label": null,
         "icon": null
       },
       {
         "type": "action",
-        "action": "rules.add-to-rule",
+        "action": "address.add-contact",
+        "args": [],
+        "label": null,
+        "icon": null
+      },
+      {
+        "type": "separator"
+      },
+      {
+        "type": "action",
+        "action": "search.from-sender",
         "args": [],
         "label": null,
         "icon": null
@@ -3307,35 +3600,28 @@
     "context:folder-tree.folder": [
       {
         "type": "action",
-        "action": "sync.now",
+        "action": "folder.mark-all-read",
         "args": [],
         "label": null,
         "icon": null
       },
       {
         "type": "action",
-        "action": "sync.folder-policy",
+        "action": "folder.empty",
         "args": [],
         "label": null,
         "icon": null
       },
       {
         "type": "action",
-        "action": "gmail.new-label",
+        "action": "junk.run-folder",
         "args": [],
         "label": null,
         "icon": null
       },
       {
         "type": "action",
-        "action": "exchange.add-mailbox",
-        "args": [],
-        "label": null,
-        "icon": null
-      },
-      {
-        "type": "action",
-        "action": "exchange.new-category",
+        "action": "rules.run-menu",
         "args": [],
         "label": null,
         "icon": null
@@ -3348,6 +3634,20 @@
         "action": "folder.new",
         "args": [],
         "label": "@folders.action.new-subfolder",
+        "icon": null
+      },
+      {
+        "type": "action",
+        "action": "gmail.new-label",
+        "args": [],
+        "label": null,
+        "icon": null
+      },
+      {
+        "type": "action",
+        "action": "exchange.new-category",
+        "args": [],
+        "label": null,
         "icon": null
       },
       {
@@ -3376,7 +3676,28 @@
       },
       {
         "type": "action",
-        "action": "rules.run-menu",
+        "action": "folder.toggle-favorite",
+        "args": [],
+        "label": null,
+        "icon": null
+      },
+      {
+        "type": "action",
+        "action": "sync.now",
+        "args": [],
+        "label": null,
+        "icon": null
+      },
+      {
+        "type": "action",
+        "action": "sync.folder-policy",
+        "args": [],
+        "label": null,
+        "icon": null
+      },
+      {
+        "type": "action",
+        "action": "folder.properties",
         "args": [],
         "label": null,
         "icon": null
@@ -3406,6 +3727,16 @@
       },
       {
         "type": "action",
+        "action": "gmail.new-label",
+        "args": [],
+        "label": null,
+        "icon": null
+      },
+      {
+        "type": "separator"
+      },
+      {
+        "type": "action",
         "action": "exchange.automatic-replies",
         "args": [],
         "label": null,
@@ -3414,13 +3745,6 @@
       {
         "type": "action",
         "action": "exchange.add-mailbox",
-        "args": [],
-        "label": null,
-        "icon": null
-      },
-      {
-        "type": "action",
-        "action": "gmail.new-label",
         "args": [],
         "label": null,
         "icon": null
@@ -3445,6 +3769,96 @@
         "icon": "user-round"
       }
     ],
+    "context:composer": [
+      {
+        "type": "action",
+        "action": "composer.send",
+        "args": [],
+        "label": null,
+        "icon": null
+      },
+      {
+        "type": "action",
+        "action": "composer.save",
+        "args": [],
+        "label": null,
+        "icon": null
+      },
+      {
+        "type": "action",
+        "action": "composer.attach",
+        "args": [],
+        "label": null,
+        "icon": null
+      },
+      {
+        "type": "separator"
+      },
+      {
+        "type": "submenu",
+        "label": "@composer.format-label",
+        "items": [
+          {
+            "type": "action",
+            "action": "composer.set-mode",
+            "args": [
+              "plain"
+            ],
+            "label": "@composer.mode-plain",
+            "icon": null
+          },
+          {
+            "type": "action",
+            "action": "composer.set-mode",
+            "args": [
+              "html"
+            ],
+            "label": "@composer.mode-html",
+            "icon": null
+          },
+          {
+            "type": "action",
+            "action": "composer.set-mode",
+            "args": [
+              "markdown"
+            ],
+            "label": "@composer.mode-markdown",
+            "icon": null
+          }
+        ]
+      },
+      {
+        "type": "action",
+        "action": "composer.toggle-preview",
+        "args": [],
+        "label": null,
+        "icon": null
+      },
+      {
+        "type": "action",
+        "action": "popout.open",
+        "args": [],
+        "label": null,
+        "icon": null
+      },
+      {
+        "type": "separator"
+      },
+      {
+        "type": "action",
+        "action": "composer.discard",
+        "args": [],
+        "label": null,
+        "icon": null
+      },
+      {
+        "type": "separator"
+      },
+      {
+        "type": "slot",
+        "name": "plugins"
+      }
+    ],
     "context:nav-rail": [
       {
         "type": "header",
@@ -3453,6 +3867,13 @@
       {
         "type": "action",
         "action": "layout.customize",
+        "args": [],
+        "label": null,
+        "icon": null
+      },
+      {
+        "type": "action",
+        "action": "menu.customize",
         "args": [],
         "label": null,
         "icon": null
@@ -3606,6 +4027,231 @@
       {
         "type": "action",
         "action": "edit.select-all",
+        "args": [],
+        "label": null,
+        "icon": null
+      },
+      {
+        "type": "separator"
+      },
+      {
+        "type": "slot",
+        "name": "plugins"
+      }
+    ],
+    "context:calendar.event": [
+      {
+        "type": "action",
+        "action": "event.open",
+        "args": [],
+        "label": null,
+        "icon": null
+      },
+      {
+        "type": "action",
+        "action": "event.edit",
+        "args": [],
+        "label": null,
+        "icon": null
+      },
+      {
+        "type": "separator"
+      },
+      {
+        "type": "action",
+        "action": "event.accept",
+        "args": [],
+        "label": null,
+        "icon": null
+      },
+      {
+        "type": "action",
+        "action": "event.tentative",
+        "args": [],
+        "label": null,
+        "icon": null
+      },
+      {
+        "type": "action",
+        "action": "event.decline",
+        "args": [],
+        "label": null,
+        "icon": null
+      },
+      {
+        "type": "separator"
+      },
+      {
+        "type": "action",
+        "action": "event.duplicate",
+        "args": [],
+        "label": null,
+        "icon": null
+      },
+      {
+        "type": "action",
+        "action": "print.event",
+        "args": [],
+        "label": null,
+        "icon": null
+      },
+      {
+        "type": "separator"
+      },
+      {
+        "type": "action",
+        "action": "event.delete",
+        "args": [],
+        "label": null,
+        "icon": null
+      },
+      {
+        "type": "separator"
+      },
+      {
+        "type": "slot",
+        "name": "plugins"
+      }
+    ],
+    "context:contacts.row": [
+      {
+        "type": "action",
+        "action": "contact.open",
+        "args": [],
+        "label": null,
+        "icon": null
+      },
+      {
+        "type": "action",
+        "action": "contact.edit",
+        "args": [],
+        "label": null,
+        "icon": null
+      },
+      {
+        "type": "action",
+        "action": "contact.compose",
+        "args": [],
+        "label": null,
+        "icon": null
+      },
+      {
+        "type": "action",
+        "action": "contacts.merge",
+        "args": [],
+        "label": null,
+        "icon": null
+      },
+      {
+        "type": "separator"
+      },
+      {
+        "type": "action",
+        "action": "contact.export",
+        "args": [],
+        "label": null,
+        "icon": null
+      },
+      {
+        "type": "separator"
+      },
+      {
+        "type": "action",
+        "action": "contact.delete",
+        "args": [],
+        "label": null,
+        "icon": null
+      },
+      {
+        "type": "separator"
+      },
+      {
+        "type": "slot",
+        "name": "plugins"
+      }
+    ],
+    "context:tasks.row": [
+      {
+        "type": "action",
+        "action": "task.edit",
+        "args": [],
+        "label": null,
+        "icon": null
+      },
+      {
+        "type": "action",
+        "action": "task.complete",
+        "args": [],
+        "label": null,
+        "icon": null
+      },
+      {
+        "type": "action",
+        "action": "task.due-today",
+        "args": [],
+        "label": null,
+        "icon": null
+      },
+      {
+        "type": "separator"
+      },
+      {
+        "type": "action",
+        "action": "task.delete",
+        "args": [],
+        "label": null,
+        "icon": null
+      },
+      {
+        "type": "separator"
+      },
+      {
+        "type": "slot",
+        "name": "plugins"
+      }
+    ],
+    "context:calendar-list.calendar": [
+      {
+        "type": "action",
+        "action": "calendars.settings",
+        "args": [],
+        "label": null,
+        "icon": null
+      },
+      {
+        "type": "action",
+        "action": "calendars.show",
+        "args": [],
+        "label": null,
+        "icon": null
+      },
+      {
+        "type": "action",
+        "action": "calendars.hide",
+        "args": [],
+        "label": null,
+        "icon": null
+      },
+      {
+        "type": "action",
+        "action": "calendars.color",
+        "args": [],
+        "label": null,
+        "icon": null
+      },
+      {
+        "type": "separator"
+      },
+      {
+        "type": "action",
+        "action": "calendars.remove",
+        "args": [],
+        "label": null,
+        "icon": null
+      },
+      {
+        "type": "action",
+        "action": "calendars.unsubscribe",
         "args": [],
         "label": null,
         "icon": null
@@ -4465,6 +5111,20 @@
       },
       "pop_out": true,
       "instances": null
+    },
+    "message": {
+      "modal": null,
+      "resizable": null,
+      "min_size": {
+        "width": 420,
+        "height": 320
+      },
+      "size": {
+        "width": 820,
+        "height": 720
+      },
+      "pop_out": true,
+      "instances": "multiple"
     }
   },
   "presets": [

@@ -1,12 +1,13 @@
 /**
  * UI state of this feature, one store per UI store: which finished job the
  * report dialog shows, whether the system file dialog is unavailable (web
- * mode: paths are typed), and what the diagnostics dialog should include
- * when it was opened for particular messages.
+ * mode: paths are typed), what the diagnostics dialog should include
+ * when it was opened for particular messages, and the contacts the export
+ * wizard was opened for.
  */
 import { useStore } from "zustand";
 import { createStore, type StoreApi } from "zustand/vanilla";
-import type { JobId, MessageId } from "../../api/generated";
+import type { ContactId, JobId, MessageId } from "../../api/generated";
 import { useUiStoreApi, type UiStore, UiStoreMap } from "../../state/uiStore";
 
 export interface PortabilityUiState {
@@ -16,9 +17,12 @@ export interface PortabilityUiState {
   pickerUnavailable: boolean;
   /** Messages the diagnostics dialog offers to include (opt-in). */
   diagnosticsMessages: MessageId[];
+  /** Contacts the export wizard exports (R10: a contact's "Export vCard…"); empty = none. */
+  exportContacts: ContactId[];
   showReport: (jobId: JobId) => void;
   setPickerUnavailable: () => void;
   setDiagnosticsMessages: (ids: MessageId[]) => void;
+  setExportContacts: (ids: ContactId[]) => void;
 }
 
 const stores = new UiStoreMap<StoreApi<PortabilityUiState>>();
@@ -28,6 +32,7 @@ export function createPortabilityStore(): StoreApi<PortabilityUiState> {
     reportJobId: null,
     pickerUnavailable: false,
     diagnosticsMessages: [],
+    exportContacts: [],
     showReport: (reportJobId) => {
       set({ reportJobId });
     },
@@ -36,6 +41,9 @@ export function createPortabilityStore(): StoreApi<PortabilityUiState> {
     },
     setDiagnosticsMessages: (diagnosticsMessages) => {
       set({ diagnosticsMessages });
+    },
+    setExportContacts: (exportContacts) => {
+      set({ exportContacts });
     },
   }));
 }

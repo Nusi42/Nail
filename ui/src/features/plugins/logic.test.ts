@@ -448,7 +448,7 @@ describe("placement text", () => {
     expect(insertItem(items, "a", {})).toBe(items);
   });
 
-  it("writes the changed toolbars, menus, keys and panels", () => {
+  it("writes the changed toolbars, keys and panels, never menus", () => {
     const text = placementText(
       base(),
       plugin({
@@ -478,9 +478,6 @@ describe("placement text", () => {
         '        item "plugin.follow-up.remind"',
         "        spacer",
         '        item "mail.archive"',
-        "    }",
-        '    menu "context:message-list.row" {',
-        '        item "plugin.follow-up.remind"',
         "    }",
         "    keys {",
         '        bind "ctrl+shift+f" "plugin.follow-up.remind"',

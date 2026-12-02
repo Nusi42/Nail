@@ -1716,7 +1716,7 @@ A command.
 
 ### `PluginPlacement`
 
-A suggested placement. Exactly one of `toolbar`, `menu` and `panel` is set; at most one of `after` and `before`. • `{"toolbar": "reader", "command": "x", "after": "mail.forward"}` — an item in a toolbar of `layout.kdl`. • `{"menu": "context:message-list.row", "command": "x"}` — an item in a menu (`app` or `context:<part>`). • `{"panel": "due", "after": "message-view"}` — the panel after (or before) the first widget of that kind; at the end of the main window when there is none.
+A suggested placement. Exactly one of `toolbar`, `menu` and `panel` is set; at most one of `after` and `before`. • `{"toolbar": "reader", "command": "x", "after": "mail.forward"}` — an item in a toolbar of `layout.kdl`. • `{"menu": "context:message-list.row", "command": "x"}` — the command shows in that menu's `slot "plugins"` at run time while the plug-in is enabled; it is not written into `layout.kdl` (`app` or `context:<part>`). • `{"panel": "due", "after": "message-view"}` — the panel after (or before) the first widget of that kind; at the end of the main window when there is none.
 
 | Member | Type | Description |
 | --- | --- | --- |
@@ -1724,8 +1724,8 @@ A suggested placement. Exactly one of `toolbar`, `menu` and `panel` is set; at m
 | `menu?` | `string` | A menu name. |
 | `panel?` | `string` | A panel of this plug-in. |
 | `command?` | `string` | The command (toolbar and menu placements). |
-| `after?` | `string` | Place after this action (toolbar / menu) or widget kind (panel). |
-| `before?` | `string` | Place before this action or widget kind. |
+| `after?` | `string` | Place after this action (toolbar) or widget kind (panel); menu placements ignore it. |
+| `before?` | `string` | Place before this action (toolbar) or widget kind (panel); menu placements ignore it. |
 
 ### `PluginKeyDef`
 

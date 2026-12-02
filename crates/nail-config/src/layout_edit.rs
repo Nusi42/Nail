@@ -42,8 +42,8 @@ use nail_api::plugins::PLUGIN_PANEL_WIDGET;
 use nail_api::{LayoutNodeRef, LocalizedMessage, Orientation, PresetNode, ToolbarItem};
 
 use crate::kdl_edit::{
-    Style, block_of, detach, ensure_multiline, extracted, first_arg, json_text, parse_one,
-    parse_rendered, put, reindent, remove_prop, replace_with, set_prop, str_prop,
+    Style, block_of, detach, ensure_multiline, extracted, first_arg, json_kdl_value, json_text,
+    parse_one, parse_rendered, put, reindent, remove_prop, replace_with, set_prop, str_prop,
 };
 use crate::kdl_util::{children, is_kebab};
 use crate::kdl_write::quote;
@@ -838,6 +838,40 @@ pub(crate) fn set_hidden(
         set_prop(target, "hidden", KdlValue::Bool(true));
     } else {
         remove_prop(target, "hidden");
+    }
+    Ok(())
+}
+
+/// `set-widget-option`: sets (or removes) one option of a widget node; the
+/// widget's option rules are checked when the edited file is parsed again.
+pub(crate) fn set_widget_option(
+    editor: &mut LayoutEditor,
+    node: &LayoutNodeRef,
+    option: &str,
+    value: Option<&serde_json::Value>,
+) -> Result<(), EditError> {
+    if !is_kebab(option) || option == "id" || option == "hidden" {
+        return Err(EditError::Invalid(
+            msg("config-edit-option-invalid").arg("option", option),
+        ));
+    }
+    let value = value
+        .map(|v| json_kdl_value(v).ok_or_else(not_plain))
+        .transpose()?;
+    let win = Win::open(editor, node)?;
+    let mut tree = win.tree(editor);
+    let path = tree.resolve(node)?;
+    let target = tree.at(&path)?;
+    if is_container(target) {
+        return Err(EditError::Invalid(
+            msg("config-edit-not-widget")
+                .arg("node", format!("{node:?}"))
+                .arg("name", target.name().value()),
+        ));
+    }
+    match value {
+        Some(value) => set_prop(target, option, value),
+        None => remove_prop(target, option),
     }
     Ok(())
 }

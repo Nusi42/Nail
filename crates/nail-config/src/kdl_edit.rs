@@ -90,6 +90,22 @@ pub(crate) fn json_text(value: &serde_json::Value) -> Option<String> {
     })
 }
 
+/// A JSON scalar as a KDL value; `None` for arrays and objects, which KDL
+/// values cannot hold.
+pub(crate) fn json_kdl_value(value: &serde_json::Value) -> Option<KdlValue> {
+    use serde_json::Value;
+    Some(match value {
+        Value::String(s) => KdlValue::String(s.clone()),
+        Value::Number(n) => match n.as_i64() {
+            Some(i) => KdlValue::Integer(i128::from(i)),
+            None => KdlValue::Float(n.as_f64()?),
+        },
+        Value::Bool(b) => KdlValue::Bool(*b),
+        Value::Null => KdlValue::Null,
+        Value::Array(_) | Value::Object(_) => return None,
+    })
+}
+
 /// The first string argument of a node.
 pub(crate) fn first_arg(node: &KdlNode) -> Option<&str> {
     node.entries()

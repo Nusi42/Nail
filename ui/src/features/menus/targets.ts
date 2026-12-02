@@ -110,6 +110,25 @@ function activeDescendant(element: Element): Element | null {
   return id ? element.ownerDocument.getElementById(id) : null;
 }
 
+/**
+ * The target of an element whose menu acts on something the element
+ * registered itself (R10: the PIM items, `features/pim/menuSubjects.ts`),
+ * not on a message or folder.
+ */
+export function elementTarget(part: string, element: HTMLElement): ContextTarget {
+  return {
+    part,
+    element,
+    messageId: null,
+    threadId: null,
+    folderId: null,
+    accountId: null,
+    attachment: null,
+    child: false,
+    card: false,
+  };
+}
+
 function targetOf(element: HTMLElement, part: string): ContextTarget {
   const message =
     attr(element, "data-message") ??

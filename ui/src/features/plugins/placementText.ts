@@ -3,10 +3,12 @@
  * mock core's answer to `PreviewPluginPlacements`, and the reference the
  * core's implementation (`nail-config/src/plugins.rs`) follows.
  *
- * - toolbar / menu placement: `item "plugin.<id>.<command>"` after (or
- *   before) the item with the named action, else at the end; a toolbar or
- *   menu that does not exist yet is created with just that item; an item
- *   already there is not added twice;
+ * - toolbar placement: `item "plugin.<id>.<command>"` after (or before)
+ *   the item with the named action, else at the end; a toolbar that does
+ *   not exist yet is created with just that item; an item already there is
+ *   not added twice;
+ * - menu placement: nothing is written; the command shows in the menu's
+ *   `slot "plugins"` at run time while the plug-in is enabled (ADR 0265);
  * - key: `bind "<key>" "plugin.<id>.<command>"` in its context, unless the
  *   layout already binds that key in that context (the user's key wins);
  * - panel: `plugin-panel "<id>.<panel>"` after (or before) the first widget
@@ -19,7 +21,6 @@
  */
 import type {
   JsonValue,
-  MenuItem,
   PluginInfo,
   PluginPlacement,
   ResolvedLayout,
@@ -43,35 +44,6 @@ function toolbarItems(items: readonly ToolbarItem[]): Item[] {
     i.type === "action"
       ? { type: "action", action: i.action, args: i.args }
       : { type: "other", text: i.type },
-  );
-}
-
-function menuItemText(item: MenuItem, indent: string): string {
-  switch (item.type) {
-    case "action":
-      return `${indent}item ${quote(item.action)}${argsText(item.args)}`;
-    case "separator":
-      return `${indent}separator`;
-    case "header":
-      return `${indent}header ${quote(item.label)}`;
-    case "slot":
-      return `${indent}slot ${quote(item.name)}`;
-    case "hide":
-      return `${indent}hide ${quote(item.action)}${argsText(item.args)}`;
-    case "submenu":
-      return [
-        `${indent}submenu ${quote(item.label)} {`,
-        ...item.items.map((i) => menuItemText(i, `${indent}    `)),
-        `${indent}}`,
-      ].join("\n");
-  }
-}
-
-function menuItems(items: readonly MenuItem[]): Item[] {
-  return items.map((i) =>
-    i.type === "action"
-      ? { type: "action", action: i.action, args: i.args }
-      : { type: "other", text: menuItemText(i, "").trimStart() },
   );
 }
 
@@ -103,7 +75,6 @@ function itemsText(items: readonly Item[], indent: string): string[] {
 export function placementText(layout: ResolvedLayout, plugin: PluginInfo): string | null {
   const contributes = plugin.manifest.contributes;
   const toolbars = new Map<string, Item[]>();
-  const menus = new Map<string, Item[]>();
   const panels: string[] = [];
   for (const placement of contributes?.placements ?? []) {
     if (placement.toolbar !== undefined && placement.command !== undefined) {
@@ -111,12 +82,6 @@ export function placementText(layout: ResolvedLayout, plugin: PluginInfo): strin
         toolbars.get(placement.toolbar) ?? toolbarItems(layout.toolbars[placement.toolbar] ?? []);
       toolbars.set(
         placement.toolbar,
-        insertItem(current, pluginCommandId(plugin.id, placement.command), placement),
-      );
-    } else if (placement.menu !== undefined && placement.command !== undefined) {
-      const current = menus.get(placement.menu) ?? menuItems(layout.menus[placement.menu] ?? []);
-      menus.set(
-        placement.menu,
         insertItem(current, pluginCommandId(plugin.id, placement.command), placement),
       );
     } else if (placement.panel !== undefined) {
@@ -140,23 +105,12 @@ export function placementText(layout: ResolvedLayout, plugin: PluginInfo): strin
   const changedToolbars = [...toolbars].filter(
     ([name, items]) => !sameJson(items, toolbarItems(layout.toolbars[name] ?? [])),
   );
-  const changedMenus = [...menus].filter(
-    ([name, items]) => !sameJson(items, menuItems(layout.menus[name] ?? [])),
-  );
-  if (
-    changedToolbars.length === 0 &&
-    changedMenus.length === 0 &&
-    keys.size === 0 &&
-    panels.length === 0
-  ) {
+  if (changedToolbars.length === 0 && keys.size === 0 && panels.length === 0) {
     return null;
   }
   const lines = [`layout ${quote(layout.name)} {`];
   for (const [name, items] of changedToolbars) {
     lines.push(`    toolbar ${quote(name)} {`, ...itemsText(items, "        "), "    }");
-  }
-  for (const [name, items] of changedMenus) {
-    lines.push(`    menu ${quote(name)} {`, ...itemsText(items, "        "), "    }");
   }
   for (const [context, binds] of keys) {
     const head = context === "global" ? "    keys {" : `    keys context=${quote(context)} {`;

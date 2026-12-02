@@ -7,13 +7,13 @@
  */
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
-import { NailError, errorMessageOf } from "../../api/client";
+import { errorMessageOf } from "../../api/client";
 import type { LayoutPatch, LocalizedMessage } from "../../api/generated";
 import {
-  cachedRevision,
-  refreshEditHistory,
+  isEditConflict,
   useEditHistory,
   useEditHistoryStep,
+  writeLayoutEdit,
 } from "../../state/editHistory";
 import { useClient } from "../../state/queries";
 import { editorStore, setMessage } from "./store";
@@ -36,14 +36,8 @@ export function useLayoutEdit(): (
     async (patches, done, focusPane = null) => {
       if (patches.length === 0) return false;
       editorStore.setState({ busy: true, moving: null, dragging: false, hover: null });
-      const revision = cachedRevision(queryClient, "layout");
       try {
-        await client.request(
-          revision === undefined
-            ? { type: "UpdateLayout", patches }
-            : { type: "UpdateLayout", patches, base_revision: revision },
-          "Done",
-        );
+        await writeLayoutEdit(client, queryClient, patches);
       } catch (error) {
         editorStore.setState({
           busy: false,
@@ -51,8 +45,6 @@ export function useLayoutEdit(): (
         });
         return false;
       }
-      // Written; its `EditHistoryChanged` may still be on its way.
-      await refreshEditHistory(queryClient, client, "layout").catch(() => undefined);
       editorStore.setState({ busy: false, message: { kind: "status", text: done }, focusPane });
       return true;
     },
@@ -87,7 +79,7 @@ export function useLayoutStep(): (direction: "undo" | "redo", force?: boolean) =
             });
           },
           onError: (error) => {
-            const conflict = error instanceof NailError && error.code === "conflict";
+            const conflict = isEditConflict(error);
             setMessage({
               kind: "error",
               text: errorMessageOf(error),

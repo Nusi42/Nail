@@ -242,6 +242,22 @@ next to the size. **Preview** appears
 when a plug-in can show that type, and the **…** button has the plug-ins'
 attachment actions.
 
+### Right-click in a message
+
+- **An attachment card:** **Open**, **Save as…** and **Save all
+  attachments…** (one Save dialog per file in the desktop app; in a
+  browser each file is downloaded).
+- **A link:** **Open link** and **Copy link address**. Links of plain-text
+  messages have the same menu.
+- **An address** (in the message's header, a `mailto:` link, or the sender
+  of a card in a conversation): **New message**, **Copy address**, **Add to
+  contacts** and **Find messages from this sender**.
+- **The message** (in the list or the reader): besides replying, moving
+  and marking, **Open in new window** shows the message in a window of its
+  own (in the desktop app a separate window), and **Find** → **Messages from
+  this sender** / **Messages with this subject** puts the search into the
+  search field. **More** holds the less used entries.
+
 Pictures the message shows in its text (a newsletter's logo, a photo
 placed between paragraphs) are not listed as cards. **Show all
 attachments** lists them too, so you can save them; **Hide images shown
@@ -374,6 +390,22 @@ in Nail (POP3 and local accounts):
   renamed, moved or deleted. Gmail accounts have labels instead (**New
   label** in the same menu). Exchange accounts on your own server (EWS)
   cannot change folders from Nail yet.
+
+The same menu has:
+
+- **Mark all as read** — every unread message of the folder at once (also
+  in All Inboxes and the other favorites); the notice offers **Undo**.
+- **Empty folder** — only for Trash and Junk. Nail asks first, naming the
+  folder and how many messages it holds, and then deletes them for good
+  (this cannot be undone). Subfolders of Trash stay.
+- **Run junk filter on this folder** — see [Junk mail](#junk-mail).
+- **Add to or remove from Favorites** — for Inbox, Sent, Drafts and the
+  other special folders: shows (or hides) the matching favorite of every
+  account at the top of the folder pane. The change is written to your
+  `layout.kdl` (the folder pane's `favorites=`) and Undo in customize mode
+  takes it back.
+- **Properties** — the folder's path, account, kind, message counts and
+  what it downloads.
 
 The window stays open until the server has made the change. When the
 server cannot be reached, Nail says so and makes the change as soon as it

@@ -55,9 +55,8 @@ import { useUi } from "../state/uiStore";
 import { useAccountName } from "./AccountSwitcher";
 import { folderIcon, Icon } from "./Icon";
 import {
-  DEFAULT_FAVORITES,
-  FAVORITE_FOLDERS,
   FOLDER_SECTION_KINDS,
+  favoritesOption,
   folderPaneSections,
   wordsOption,
   type FolderPaneSection,
@@ -715,7 +714,7 @@ function FolderPane({ node }: WidgetProps) {
   const [focused, setFocused] = useState<string | null>(null);
 
   const kinds = wordsOption(node.options.sections, FOLDER_SECTION_KINDS, FOLDER_SECTION_KINDS);
-  const favorites = wordsOption(node.options.favorites, FAVORITE_FOLDERS, DEFAULT_FAVORITES);
+  const favorites = favoritesOption(node.options.favorites);
   const collapsible = optionBool(node, "collapsible", true);
   const accountColors = optionBool(node, "account-colors", true);
   const showUnread = optionBool(node, "show-unread", true);

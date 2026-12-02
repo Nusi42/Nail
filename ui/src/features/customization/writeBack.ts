@@ -77,6 +77,32 @@ export function writeColumnOrder(client: NailClient, node: LayoutNodeRef, column
   return updateLayout(client, [{ op: "column-order", node, columns }]);
 }
 
+/** A widget of the layout with its address (`widgetsOfKind`). */
+export interface WidgetAt {
+  ref: LayoutNodeRef;
+  node: Extract<LayoutNode, { type: "widget" }>;
+}
+
+/** Every widget of `kind` in every window and breakpoint of `layout`. */
+export function widgetsOfKind(layout: ResolvedLayout, kind: string): WidgetAt[] {
+  const found: WidgetAt[] = [];
+  const visit = (node: LayoutNode, window: string, breakpoint: number, path: number[]) => {
+    if (node.type === "widget") {
+      if (node.kind === kind) found.push({ ref: { window, breakpoint, path }, node });
+      return;
+    }
+    node.children.forEach((child, i) => {
+      visit(child, window, breakpoint, [...path, i]);
+    });
+  };
+  for (const [window, breakpoints] of Object.entries(layout.windows)) {
+    breakpoints.forEach((b, breakpoint) => {
+      visit(b.root, window, breakpoint, []);
+    });
+  }
+  return found;
+}
+
 /**
  * Split-size patches for the entries of `sizes` that differ from what was
  * written last (`written` is updated). Keys without a layout node are

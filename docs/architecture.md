@@ -1921,3 +1921,23 @@ The contract, integration and review notes of each wave, in short; the ADRs name
   `changes_for` (fewest moves: a longest run in default order stays) behind `CustomizeMenu` / `ResetMenu`
   (`LayoutEditor::set_menu` / `remove_named`); `LayoutFile::resolve` reports unknown actions of `hide` / `move`
   (`config-menu-action-unknown`, plug-in commands exempt).
+- Mail menus (ADR 0266): `features/folders/folderActions.ts` (`folder.*`: mark all read on the folder's unread
+  list, empty Trash / Junk through `askDeletePermanently`, favorites through `set-widget-option` on every
+  `folder-tree`, `customization/writeBack.ts` `widgetsOfKind`) + `FolderProperties.tsx`;
+  `features/mail-actions/r10.ts`, `junkRun.ts` (`junk.run*`, shown when `GetJunkStatus.ready`), `messageWindow.ts`
+  (window `message`), `findRelated.ts`, `inMessage.ts` (attachment / link / address actions); the mail frame
+  script reports the link under the pointer (`nail-api` `mail_frame.rs`, CSP hash in `tauri.conf.json`);
+  `features/menus/targets.ts` maps attachment cards, plain-text links, header addresses and card senders to parts
+  (`frameLinkTarget`, `openTargetMenu` in `store.ts`). Layout patch `LayoutPatch::SetWidgetOption`
+  (`nail-config` `layout_edit::set_widget_option`; the widget's option rules apply on the re-parse).
+- PIM menus (ADR 0267): `features/pim/menuSubjects.ts` (each item element registers its occurrence / contact /
+  task / calendar in a `WeakMap`), `PimMenu.tsx` `usePimContextMenu` (opens the part's layout menu through
+  `features/menus` `openTargetMenu` + `elementTarget`), `itemCommands.ts` (shared with the views), `r10.ts`
+  (`event.*`, `contact.*`, `task.*`, `calendars.*`; `contact.export` opens the export wizard on
+  `ExportSource::Contacts`, `nail-core` `portability/pim.rs` `StorePimSource::contacts`).
+- Menu infrastructure (ADR 0268): `features/menus/pluginSlot.ts` (fills `slot "plugins"` from `ListPlugins`
+  manifests; inline / per-plug-in submenu / one "Plug-ins" submenu; items the menu already has are left out),
+  Shift+right-click `customize` in `store.ts` `OpenOptions`, the editor `MenuEditor.tsx` + `editorModel.ts` +
+  `customize.ts` + `menuTitles.ts` (window `menu-editor`; every change one `customize-menu` patch through
+  `state/editHistory.ts` `writeLayoutEdit`, which the layout editor and the toolbar customizer share);
+  `features/plugins/placementText.ts` (the mock's `PreviewPluginPlacements`) no longer proposes menu items.

@@ -348,6 +348,8 @@ labeled_enum! {
         CustomizeMenu = "customize-menu",
         /// A menu reset to the default (R10).
         ResetMenu = "reset-menu",
+        /// One option of a widget set or removed (R10).
+        SetWidgetOption = "set-widget-option",
         /// Several layout edits at once.
         LayoutEdits = "layout-edits",
         /// A fixed theme chosen.

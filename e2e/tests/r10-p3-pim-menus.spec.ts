@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { eventChip, openCalendar } from "../support/calendar";
 import { deliver, repliedWith, request } from "../support/invitations";
@@ -102,6 +103,7 @@ test("a contact's menu opens from the pointer and the keyboard", async ({ page }
     "Edit…",
     "New message",
     "Merge contacts",
+    "Export vCard…",
     "Delete…",
   ]);
   await expect(menu.getByRole("menuitem", { name: "Open" })).toBeFocused();
@@ -115,6 +117,26 @@ test("a contact's menu opens from the pointer and the keyboard", async ({ page }
     .getByRole("menuitem", { name: "Edit…" })
     .click();
   await expect(page.getByRole("dialog", { name: "Contact", exact: true })).toBeVisible();
+});
+
+test("Export vCard… writes the contact into one vCard file", async ({ page }, testInfo) => {
+  await openApp(page);
+  const contacts = await showView(page, "Contacts");
+  const grace = contacts.getByRole("option", { name: /Grace Hopper/ }).first();
+  await (
+    await rightClick(page, grace, "Contact actions")
+  )
+    .getByRole("menuitem", { name: "Export vCard…" })
+    .click();
+  const dialog = page.getByRole("dialog", { name: "Export" });
+  await expect(dialog.getByRole("radio", { name: "The chosen contacts" })).toBeChecked();
+  const file = testInfo.outputPath("grace.vcf");
+  await dialog.getByLabel("Save as").fill(file);
+  await dialog.getByRole("button", { name: "Export", exact: true }).click();
+  await expect(dialog.getByText(/^Export: Done/)).toBeVisible({ timeout: 20_000 });
+  const text = readFileSync(file, "utf8");
+  expect(text.match(/BEGIN:VCARD/g)).toHaveLength(1);
+  expect(text).toContain("Grace Hopper");
 });
 
 test("a task's menu makes it due today and completes it", async ({ page }) => {

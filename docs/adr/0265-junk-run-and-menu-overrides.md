@@ -1,4 +1,4 @@
-# 0265 — R10 core: junk filter on demand, plug-in menu entries at run time, menu customization
+# 0265 — Junk filter on demand, plug-in menu entries at run time, menu customization
 
 Status: accepted (2026-12-02)
 

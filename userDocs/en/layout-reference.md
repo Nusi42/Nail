@@ -346,6 +346,18 @@ Actions in the default layout:
 | `import.open`, `export.open` | The import and export assistants |
 | `backup.create`, `backup.restore` | Back up Nail; restore from a backup |
 | `diagnostics.open` | Create a diagnostics bundle |
+| `folder.mark-all-read`, `folder.empty`, `folder.toggle-favorite`, `folder.properties` | In a folder's menu: mark every message read (Undo), empty Trash or Junk (asks; permanent), add the folder's favorite to the folder pane or take it out, show the folder's properties (see [Mail](mail.md#folders)) |
+| `junk.run`, `junk.run-folder` | Run the junk filter on the selected messages / the folder, without training it (shown once it is trained; see [Junk mail](junk-snooze-notifications.md)) |
+| `mail.open-window` | Open the message in a window of its own (window `message`) |
+| `search.from-sender`, `search.same-subject` | Search for messages from the sender / with the same subject |
+| `attachment.open`, `attachment.save`, `attachment.save-all` | In an attachment's menu: open it, save it, save every attachment of the message |
+| `link.open`, `link.copy` | In a link's menu: open it, copy its address |
+| `address.compose`, `address.copy`, `address.add-contact` | In an address's menu: new message to it, copy it, add it to the contacts |
+| `event.open`, `event.edit`, `event.duplicate`, `event.delete`, `event.accept`, `event.tentative`, `event.decline` | In an event's menu: quick look, editor, a copy in the editor, delete, answer its invitation (the whole series) |
+| `contact.open`, `contact.edit`, `contact.compose`, `contact.export`, `contact.delete` | In a contact's menu: show, edit, new message, export as vCard, delete (`contacts.merge` merges the selection) |
+| `task.edit`, `task.complete`, `task.due-today`, `task.delete` | In a task's menu: edit, mark complete, set the due date to today, delete |
+| `calendars.settings`, `calendars.show`, `calendars.hide`, `calendars.color`, `calendars.set-color`, `calendars.remove`, `calendars.unsubscribe` | In a calendar's menu: its settings, show or hide it, the colour submenu (its entries are `calendars.set-color "<colour>"`), remove it or end the subscription |
+| `menu.customize` | Open the menu editor; argument: the menu's name (none: choose one; see [Customize menus](customization.md#customize-menus)) |
 
 ```kdl
 actions {

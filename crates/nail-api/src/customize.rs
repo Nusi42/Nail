@@ -286,6 +286,20 @@ pub enum LayoutPatch {
         /// The menu name.
         menu: String,
     },
+    /// Set one option of a widget node (`value`: a string, boolean or
+    /// number, written as that KDL value) or remove it (`None`, so the
+    /// widget's default applies), e.g. the folder tree's `favorites` (R10).
+    /// The widget's option rules apply: `invalid_request` when the result
+    /// is invalid, or for a container node.
+    SetWidgetOption {
+        /// The widget.
+        node: LayoutNodeRef,
+        /// The option name, e.g. `"favorites"`.
+        option: String,
+        /// The new value; `None` removes the option.
+        #[serde(default)]
+        value: Option<Value>,
+    },
 }
 
 impl LayoutPatch {
@@ -311,6 +325,7 @@ impl LayoutPatch {
             Self::RemoveToolbarItem { .. } => EditKind::RemoveToolbarItem,
             Self::CustomizeMenu { .. } => EditKind::CustomizeMenu,
             Self::ResetMenu { .. } => EditKind::ResetMenu,
+            Self::SetWidgetOption { .. } => EditKind::SetWidgetOption,
         }
     }
 

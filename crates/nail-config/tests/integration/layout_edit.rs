@@ -1209,3 +1209,45 @@ fn a_failed_patch_writes_nothing_and_records_nothing() {
     );
     assert_eq!(manager.edit_history(HistoryScope::Layout).undo.len(), 0);
 }
+
+#[test]
+fn setting_a_widget_option_writes_only_that_property() {
+    let set = |option: &str, value: Option<serde_json::Value>| LayoutPatch::SetWidgetOption {
+        node: mail(&[0, 0]),
+        option: option.into(),
+        value,
+    };
+    let with = apply(
+        Some(MAIL),
+        &[set("favorites", Some(json!("all-inboxes drafts")))],
+    );
+    assert_eq!(
+        with,
+        MAIL.replace(
+            "folder-tree id=\"folders\" show-unread=#true // unread counts",
+            "folder-tree id=\"folders\" show-unread=#true favorites=\"all-inboxes drafts\" // unread counts"
+        )
+    );
+    let flipped = apply(Some(&with), &[set("show-unread", Some(json!(false)))]);
+    assert!(flipped.contains("folder-tree id=\"folders\" show-unread=#false favorites="));
+    let removed = apply(Some(&with), &[set("favorites", None)]);
+    assert_eq!(removed, MAIL);
+    // The widget's option rules apply.
+    let (code, id) = refused(Some(MAIL), set("favorites", Some(json!("nonsense"))));
+    assert_eq!(code, ErrorCode::InvalidRequest);
+    assert_eq!(id, "config-edit-makes-invalid");
+    // Only plain values, real option names and widgets.
+    let (_, id) = refused(Some(MAIL), set("favorites", Some(json!(["drafts"]))));
+    assert_eq!(id, "config-edit-plain-values");
+    let (_, id) = refused(Some(MAIL), set("id", Some(json!("other"))));
+    assert_eq!(id, "config-edit-option-invalid");
+    let (_, id) = refused(
+        Some(MAIL),
+        LayoutPatch::SetWidgetOption {
+            node: mail(&[0]),
+            option: "favorites".into(),
+            value: Some(json!("drafts")),
+        },
+    );
+    assert_eq!(id, "config-edit-not-widget");
+}

@@ -8,7 +8,7 @@
 
 mail-menus-action-folder-mark-all-read = Mark all as read
 mail-menus-action-folder-empty = Empty folder…
-mail-menus-action-folder-toggle-favorite = Add to favorites
+mail-menus-action-folder-toggle-favorite = Add to or remove from Favorites
 mail-menus-action-folder-properties = Properties
 mail-menus-action-junk-run = Run junk filter
 mail-menus-action-junk-run-folder = Run junk filter on this folder

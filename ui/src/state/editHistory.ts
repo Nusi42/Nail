@@ -14,8 +14,8 @@
  * a file changed on disk; offer "Undo anyway" (`force`).
  */
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import type { NailClient } from "../api/client";
-import type { EditHistory, HistoryScope } from "../api/generated";
+import { NailError, type NailClient } from "../api/client";
+import type { EditHistory, HistoryScope, LayoutPatch } from "../api/generated";
 import { useClient } from "./queries";
 
 /** The query key of a scope's history. */
@@ -66,6 +66,33 @@ export async function refreshEditHistory(
   scope: HistoryScope,
 ): Promise<void> {
   applyEditHistory(queryClient, await fetchEditHistory(client, scope));
+}
+
+/** Whether a write or an undo step failed because the file changed on disk ("Undo anyway"). */
+export function isEditConflict(error: unknown): boolean {
+  return error instanceof NailError && error.code === "conflict";
+}
+
+/**
+ * The in-app layout editors' write (the layout editor, the toolbar
+ * customizer, the menu editor): `UpdateLayout` with the layout history's
+ * revision as `base_revision`, then the history refreshed (its
+ * `EditHistoryChanged` may still be on its way). Throws what the core
+ * answered (`conflict`: {@link isEditConflict}).
+ */
+export async function writeLayoutEdit(
+  client: NailClient,
+  queryClient: QueryClient,
+  patches: LayoutPatch[],
+): Promise<void> {
+  const base = cachedRevision(queryClient, "layout");
+  await client.request(
+    base === undefined
+      ? { type: "UpdateLayout", patches }
+      : { type: "UpdateLayout", patches, base_revision: base },
+    "Done",
+  );
+  await refreshEditHistory(queryClient, client, "layout").catch(() => undefined);
 }
 
 /** The next entry Undo / Redo would take, `null` when there is none. */

@@ -23,6 +23,7 @@ import {
   handlePortabilityEvent,
 } from ".";
 import { advancePortabilityJobs, finishPortabilityJobs } from "./mock";
+import { portabilityStoreFor } from "./store";
 import { defaultBackupContents } from "./model";
 import { must } from "../../test/must";
 import { arrayContaining, notArrayContaining } from "../../test/matchers";
@@ -293,6 +294,8 @@ describe("export wizard", () => {
     await user.click(within(dialog).getByRole("button", { name: "Remove Inbox/Receipts" }));
     expect(chipsOf(dialog, "Folders")).toEqual(["Inbox"]);
     expect(within(dialog).getByRole("radio", { name: "The selected message" })).toBeDisabled();
+    // Only a contact's menu chooses contacts.
+    expect(within(dialog).getByRole("radio", { name: "The chosen contacts" })).toBeDisabled();
     await user.click(within(dialog).getByRole("checkbox", { name: "Include subfolders" }));
     expect(within(dialog).queryByRole("radio", { name: "Calendar file (.ics)" })).toBeNull();
     await user.type(within(dialog).getByLabelText("Save as"), "C:\\out\\inbox.mbox");
@@ -309,6 +312,30 @@ describe("export wizard", () => {
       format: "mbox",
       source: { type: "folders", folder_ids: ["acc-personal/Inbox"], include_subfolders: false },
       options: { overwrite: true, mbox_variant: "mboxrd" },
+    });
+    stop();
+  });
+
+  it("exports the contacts a contact's menu chose into one vCard file", async () => {
+    const { env, stop } = setup();
+    const user = userEvent.setup();
+    renderDialogs(env);
+    act(() => {
+      portabilityStoreFor(env.store).getState().setExportContacts(["c-ada", "c-grace"]);
+      env.store.getState().openWindow(EXPORT_DIALOG);
+    });
+    const dialog = await screen.findByRole("dialog", { name: "Export" });
+    expect(within(dialog).getByRole("radio", { name: "The chosen contacts" })).toBeChecked();
+    expect(within(dialog).getByText(/The 2 contacts you chose/)).toBeVisible();
+    // Two contacts are still one file.
+    await user.type(within(dialog).getByLabelText("Save as"), "C:\\out\\people.vcf");
+    await user.click(within(dialog).getByRole("button", { name: "Export" }));
+    finish(env);
+    expect(await within(dialog).findByText(/^Export: Done/)).toBeVisible();
+    expect(env.transport.requests.filter((r) => r.type === "StartExport").at(-1)).toMatchObject({
+      format: "vcard",
+      source: { type: "contacts", contact_ids: ["c-ada", "c-grace"] },
+      path: "C:\\out\\people.vcf",
     });
     stop();
   });

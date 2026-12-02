@@ -357,6 +357,13 @@ async fn start_export(
                     let single = pim.collection_count() == 1;
                     Exported::Pim(pim, single)
                 }
+                ExportSource::Contacts { contact_ids } => {
+                    let name = crate::strings::message(
+                        locale.as_deref(),
+                        "portability-export-contacts-name",
+                    );
+                    Exported::Pim(StorePimSource::contacts(s, &contact_ids, &name)?, true)
+                }
             })
         })
         .await?;

@@ -39,7 +39,7 @@ use ts_rs::TS;
 use crate::accounts::AccountConfig;
 use crate::backup::{BackupManifest, RestoreReport};
 use crate::error::ErrorCode;
-use crate::ids::{AccountId, AddressBookId, CalendarId, FolderId, JobId, MessageId};
+use crate::ids::{AccountId, AddressBookId, CalendarId, ContactId, FolderId, JobId, MessageId};
 use crate::localized::LocalizedMessage;
 use crate::rules::Rule;
 
@@ -129,7 +129,9 @@ impl ExportFormat {
                 matches!(self, Self::Mbox | Self::Eml | Self::Maildir)
             }
             ExportSource::Calendars { .. } => self == Self::Ics,
-            ExportSource::AddressBooks { .. } => self == Self::Vcard,
+            ExportSource::AddressBooks { .. } | ExportSource::Contacts { .. } => {
+                self == Self::Vcard
+            }
         }
     }
 
@@ -373,6 +375,11 @@ pub enum ExportSource {
         /// The address books.
         address_book_ids: Vec<AddressBookId>,
     },
+    /// Chosen contacts (one vCard file; R10, a contact's "Export vCard…").
+    Contacts {
+        /// The contacts.
+        contact_ids: Vec<ContactId>,
+    },
 }
 
 impl ExportSource {
@@ -383,6 +390,7 @@ impl ExportSource {
             Self::Messages { message_ids } => message_ids.is_empty(),
             Self::Calendars { calendar_ids } => calendar_ids.is_empty(),
             Self::AddressBooks { address_book_ids } => address_book_ids.is_empty(),
+            Self::Contacts { contact_ids } => contact_ids.is_empty(),
         }
     }
 }

@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 
 use nail_api::pim::{AddressBook, Calendar, CalendarComponent, PimItemRef};
 use nail_api::portability::{ImportCollectionKind, ItemRef, JobReport, PortabilityIssueCode};
-use nail_api::{AddressBookId, CalendarId, PimSourceId};
+use nail_api::{AddressBookId, CalendarId, ContactId, PimSourceId};
 use nail_ical::import::ImportData;
 use nail_ical::vcard::{ParsedCards, ParsedContact, ParsedGroup};
 use nail_ical::{ParsedCalendar, ParsedEvent, ParsedTask};
@@ -284,9 +284,14 @@ async fn ensure_address_book(service: &Service, key: &str, name: &str) -> Result
 
 /// The store's calendars or address books, read for an export or a
 /// backup.
+/// The key of the collection of chosen items ([`StorePimSource::contacts`]).
+const CHOSEN_KEY: &str = "chosen";
+
 pub(crate) struct StorePimSource {
     service: Service,
     collections: Vec<(ExportCollection, ImportCollectionKind)>,
+    /// Chosen items: the one collection holds only these (R10, contacts).
+    chosen: Option<Vec<PimItemRef>>,
 }
 
 impl StorePimSource {
@@ -310,6 +315,7 @@ impl StorePimSource {
         Ok(Self {
             service: service.clone(),
             collections,
+            chosen: None,
         })
     }
 
@@ -333,6 +339,34 @@ impl StorePimSource {
         Ok(Self {
             service: service.clone(),
             collections,
+            chosen: None,
+        })
+    }
+
+    /// Chosen contacts (blocking): one collection named `name` holding only
+    /// them.
+    pub(crate) fn contacts(service: &Service, ids: &[ContactId], name: &str) -> Result<Self> {
+        let store = service.store();
+        let mut chosen = Vec::new();
+        for id in ids {
+            store
+                .contact(id)?
+                .ok_or_else(|| nail_api::ApiError::not_found(format!("contact {id}")))?;
+            chosen.push(PimItemRef::Contact {
+                contact_id: id.clone(),
+            });
+        }
+        Ok(Self {
+            service: service.clone(),
+            collections: vec![(
+                ExportCollection {
+                    key: CHOSEN_KEY.to_owned(),
+                    name: name.to_owned(),
+                    items: Some(chosen.len() as u64),
+                },
+                ImportCollectionKind::AddressBook,
+            )],
+            chosen: Some(chosen),
         })
     }
 
@@ -382,7 +416,9 @@ impl PimExportSource for StorePimSource {
             return Ok(());
         };
         let store = self.service.store();
-        let refs: Vec<PimItemRef> = if kind == &ImportCollectionKind::AddressBook {
+        let refs: Vec<PimItemRef> = if let Some(chosen) = &self.chosen {
+            chosen.clone()
+        } else if kind == &ImportCollectionKind::AddressBook {
             let books = [AddressBookId::new(collection.key.clone())];
             let mut refs: Vec<PimItemRef> = store
                 .contacts(Some(&books))

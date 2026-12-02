@@ -18,17 +18,17 @@
  * - `calendars.*`: the calendar list's former "…" menu items; the colours
  *   are a dynamic submenu (`calendars.color`, `menuSources`) of
  *   `calendars.set-color "<palette id>"` entries.
- * - `contact.export` stays registered disabled until the core can export
- *   single contacts as vCard (`ExportSource` has no contacts yet).
+ * - `contact.export` opens the export wizard on the contacts the menu acts
+ *   on (`ExportSource::Contacts`, one vCard file; the wizard asks where).
  */
 import type { ActionInfo } from "../../actions/palette";
 import type { ActionContext, ActionHandler } from "../../actions/registry";
-import { pendingActions } from "../../actions/pending";
 import type { Calendar, InvitationResponse, ResolvedMenuEntry } from "../../api/generated";
 import { nonEmpty } from "../../text/empty";
 import { anchorOf } from "../../widgets/Popover";
 import { startMailtoCompose } from "../composer";
 import { literalMenuLabel, type MenuSource } from "../menus";
+import { EXPORT_DIALOG, portabilityStoreFor } from "../portability";
 import { responseOfStatus } from "../scheduling/model";
 import { scheduleWrite } from "../scheduling/queries";
 import { requestDelete, type ChangeContext } from "./changes";
@@ -252,6 +252,16 @@ const contactActions: Record<string, ActionHandler> = {
     },
     enabled: on(contactOf, (contact) => nonEmpty(contact.email) !== undefined),
   },
+  /** The export wizard on the contacts the menu acts on (one vCard file). */
+  "contact.export": {
+    run: (ctx) => {
+      const contact = contactOf(ctx);
+      if (contact === null) return;
+      portabilityStoreFor(ctx.store).getState().setExportContacts(contactTargets(ctx, contact.id));
+      ctx.store.getState().openWindow(EXPORT_DIALOG);
+    },
+    enabled: on(contactOf),
+  },
   /** Asks first (R6), then deletes the selection holding the contact (the undo notice offers it back). */
   "contact.delete": {
     run: (ctx) => {
@@ -365,7 +375,6 @@ export const r10PimActions: Record<string, ActionHandler> = {
   ...eventActions,
   ...answerActions,
   ...contactActions,
-  ...pendingActions(["contact.export"]),
   ...taskActions,
   ...calendarActions,
 };

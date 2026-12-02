@@ -1,6 +1,6 @@
 # e2e/visual — visual-regression harness (M5a WP154)
 
-Playwright screenshots of 29 screens — the main window (navigation rail
+Playwright screenshots of 30 screens — the main window (navigation rail
 and mail view) with a message open, the reader's More menu (M5b), the composer,
 the settings page, the calendar's week, month, year, agenda and free-time views,
 the Contacts and Tasks views, the main window and the calendar at 1024 px (M5b
@@ -12,7 +12,7 @@ theme editor) and the P2 conversation (its row and the reader's card feed,
 collapsed and with every card open), the connection log and an error's
 details (ADR 0190; its time-dependent lines are masked), and the rail's tooltip
 on a focused button, the account menu and About Nail (R9; the build's facts
-are masked) — for every
+are masked), and the menu editor (R10) — for every
 built-in theme (Frost, Sage, Paper, Graphite, Nocturne, High contrast) × density
 (Comfortable, Compact), compared with reviewed baselines. ADR 0106 (package),
 contract ADR 0102.

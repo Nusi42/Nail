@@ -1,6 +1,6 @@
 /**
  * Placements proposed on install (ADR 0050): the core writes the plug-in's
- * suggested toolbar / menu items, key bindings and panels into a copy of
+ * suggested toolbar items, key bindings and panels into a copy of
  * the user's `layout.kdl` and compares it with the real file
  * (`PreviewPluginPlacements` → the merge dialog's `ConfigMergePreview`).
  * The user picks the changes to take — all proposed ones are preselected —

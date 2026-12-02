@@ -1,4 +1,4 @@
-# 0265 — R10 P2: the mail menus and their actions
+# 0266 — Mail menus and their actions
 
 Status: accepted (2026-12-02)
 
@@ -20,9 +20,13 @@ frame script's side. A few choices go beyond the contract.
      own window kind `mail-empty-folder` ("Empty folder?"), naming the folder and saying it is permanent; it
      deletes the folder's whole list with the confirmation's `as_of`. Subfolders stay.
    - *Properties* is a small window (`folder-properties`): path, account, kind, counts, sync policy.
-   - *Add to favorites* stays disabled: the Favorites are the folder tree's `favorites=` option, and no
-     `LayoutPatch` sets a widget option yet. The model (`favoriteOfRole`, `toggledFavorites`) is ready for a
-     `set-widget-option` patch.
+   - *Add to or remove from Favorites* (`folder.toggle-favorite`): the Favorites are the folder tree's
+     `favorites=` option. A new layout patch `set-widget-option { node, option, value }` (value a string,
+     boolean or number; `null` removes the option; the widget's option rules apply when the edited file is
+     parsed again) writes it; the action sends one `UpdateLayout` with a patch per `folder-tree` of the layout
+     (added or removed as the first folder tree has it), so the layout history undoes it. Folders no favorite
+     stands for (user folders) do not show the entry. One toggling entry rather than two: a layout menu item has
+     one label.
 2. **Only the shown list's rows change at once.** `runMailAction` expands a list target into the list's loaded
    rows only when it is the list the message list shows; a folder's list run from its menu leaves another
    folder's rows alone (before, emptying Junk while the Inbox was shown removed the Inbox's rows until the
@@ -54,7 +58,7 @@ frame script's side. A few choices go beyond the contract.
 ## Consequences
 
 - The window `message` and the menus are in the default layout; a user's layout with its own menus keeps them.
-- *Add to favorites* and *Save all into a folder* wait for core additions (a widget-option layout patch, a
-  multi-attachment save).
+- *Save all into a folder* waits for a multi-attachment save in the core.
+- `set-widget-option` is a general patch: other menu or settings entries that change one widget option can use it.
 - The message window shows the reader alone: the security badges, the remote-content bar and the junk verdict
   read the main selection and are not in it.

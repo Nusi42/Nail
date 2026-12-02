@@ -132,6 +132,26 @@ defined in `layout.kdl` with `menu "context:<part>"`; see the
 [layout reference](layout-reference.md#menus) and
 [Accessibility](accessibility.md#context-menus).
 
+### Customize menus
+
+**Customize menus…** in the rail's View menu (right-click the rail) or the
+command palette opens the menu editor; Shift+right-click anywhere adds
+**Customize this menu…** at the end of the menu that opens, which opens the
+editor on that menu.
+
+- Pick a menu; its entries are listed as the menu shows them (submenus
+  and groups indented). Untick an entry to hide it, tick it to show it
+  again.
+- Reorder by dragging, with **Move up** / **Move down**, or Ctrl+Up /
+  Ctrl+Down on an entry's checkbox.
+- **Plug-in commands** lists the commands plug-ins add to this menu; they
+  can be hidden, not moved.
+- Every change is written at once. Nail stores only what differs from the
+  default menu ([Changing a default menu](layout-reference.md#changing-a-default-menu)),
+  so entries later versions add still appear. **Undo** / **Redo** step
+  through the layout's history; **Reset to default** removes your changes
+  to the menu.
+
 ## Applying someone else's theme or layout: the merge dialog
 
 Open the dialog with **Apply a theme or layout…** in **Settings →

@@ -1,4 +1,4 @@
-# 0265 — R10 P3: calendar, contacts and tasks menus from `layout.kdl`
+# 0267 — Calendar, contacts and tasks menus from `layout.kdl`
 
 Status: accepted (2026-12-02)
 
@@ -44,9 +44,11 @@ registered the PIM menu actions disabled.
    `calendars.set-color "<palette id>"` entries; the current colour is named "(current)" and has a check icon (a
    layout menu has no radio items). Run as an item, `calendars.color` opens the calendar's settings.
 8. **Not in the palette.** The menu actions act only on a menu's item, so their palette descriptions are hidden.
-9. **`contact.export` stays disabled** (hidden from the menu): `ExportSource` has no single contacts, and the
-   portability export covers whole address books only. It needs `ExportSource::Contacts { contact_ids }` in the
-   core first.
+9. **`contact.export` opens the export wizard** on the contacts the menu acts on (the selection when it holds
+   the contact). The core gained `ExportSource::Contacts { contact_ids }` (one vCard file whatever the count;
+   `StorePimSource::contacts`); the wizard got the source kind `contacts`, enabled only when a contact's menu
+   opened it (`portabilityStore.exportContacts`), so the target path, the Save dialog, the job and its report
+   are the wizard's as for every export.
 10. The calendar list's "…" button opens the same layout menu under itself (`aria-expanded` follows the open menu);
     the `actions=buttons` option keeps its settings and remove buttons.
 
@@ -55,7 +57,8 @@ registered the PIM menu actions disabled.
 - The PIM menus can be changed, hidden and extended in `layout.kdl` like every other menu, and plug-in commands
   appear in their slot.
 - PIM items open their menus with their own `contextmenu` and Shift+F10 handlers (the DOM parts of events vary by
-  view and the context menu targets carry no PIM ids); the menu itself is the host's. Mapping the parts in
-  `features/menus/targets.ts` would let the host's handler open them directly.
-- Until `default-layout.json` is regenerated from `defaults/layout.kdl`, the Vitest helper
-  `features/pim/menuTesting.tsx` adds the PIM menus to the test layout where the fixture has none.
+  view and the context menu targets carry no PIM ids); they open the menu through `features/menus`
+  `openTargetMenu` with `elementTarget(part, element)`, so position, focus return and Shift+right-click
+  "Customize this menu…" are the host's.
+- The Vitest helper `features/pim/menuTesting.tsx` renders PIM widgets with the host against the regenerated
+  `default-layout.json`, so the tests read the shipped menus.

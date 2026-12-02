@@ -291,6 +291,29 @@ When you open one occurrence of a repeating event, choose what to change:
 
 The delete button follows the same choice.
 
+## Right-click menus
+
+Right-click an item (or press Shift+F10 or the menu key on it) for its
+menu. The menus are the layout's (`context:calendar.event`,
+`context:contacts.row`, `context:tasks.row`,
+`context:calendar-list.calendar`), so you can change them with
+[Customize menus](customization.md#customize-menus).
+
+- **An event:** **Open** (the quick look), **Edit…**, **Accept**,
+  **Maybe** and **Decline** for an invitation you have not answered that
+  way yet (the whole series), **Duplicate** (the editor opens on a copy
+  without the people, at the same time), **Print the event…** and
+  **Delete** (not for read-only events; Undo in the notice).
+- **A contact:** **Open**, **Edit…**, **New message**, **Merge
+  contacts** (the selection), **Export vCard…** (the export assistant on
+  the contact, or on the selection when it holds the contact: one `.vcf`
+  file) and **Delete…**.
+- **A task:** **Edit…**, **Mark as complete**, **Due today** and
+  **Delete**.
+- **A calendar** in the calendar list (also its **…** button): its
+  settings, show or hide it, a **Colour** submenu, and remove or
+  unsubscribe.
+
 ## Undoing a change
 
 Every event, contact and task you create, change, move or delete can be

@@ -199,8 +199,13 @@ portability-export-source-folders = Mail folders
 portability-export-source-messages = The selected message
 portability-export-source-calendars = { common-calendars }
 portability-export-source-address-books = { portability-export-address-books }
+portability-export-source-contacts = The chosen contacts
 portability-export-subfolders = Include subfolders
 portability-export-selected-message = The message selected in the message list is exported.
+portability-export-chosen-contacts = { $count ->
+    [one] The contact you chose is exported into one vCard file.
+   *[other] The { $count } contacts you chose are exported into one vCard file.
+}
 portability-export-address-books = Address books
 portability-export-mbox-variant = mbox variant
 portability-export-target-file = Save as

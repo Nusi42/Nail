@@ -24,7 +24,14 @@ import { Icon } from "../../widgets/Icon";
 import { opensContextMenu } from "../../widgets/toolbarModel";
 import { type MenuEntry } from "../menus/ContextMenu";
 import { useMenuButton } from "../menus/MenuButton";
-import { contextMenuName, keyContextOf, menuStoreFor, resolveMenu } from "../menus";
+import {
+  contextMenuName,
+  elementTarget,
+  keyContextOf,
+  menuStoreFor,
+  openTargetMenu,
+  resolveMenu,
+} from "../menus";
 import { literalMenuLabel } from "../menus/sources";
 import { Swatch } from "./common";
 import { subjectElement, subjectOf, type PimSubject, type PimSubjectKind } from "./menuSubjects";
@@ -162,8 +169,9 @@ function selectSubject(pim: StoreApi<PimState>, subject: PimSubject): void {
  * through the app's one context menu host (`features/menus`), with the
  * item as the menu's target, so the plug-in slot and every layout rule
  * apply. The handler takes the event before the app's own `contextmenu`
- * handler (ADR 0184), opens at the pointer — or under the item from the
- * keyboard — on its first item, and gives the focus back when it closes.
+ * handler (ADR 0184) and opens the menu through the menus feature's
+ * `openTargetMenu` (position, focus return, Shift+right-click "Customize
+ * this menu…"), at the pointer — or under the item from the keyboard.
  */
 export function usePimContextMenu(): PimContextMenu {
   const layout = useLayoutConfig();
@@ -174,41 +182,19 @@ export function usePimContextMenu(): PimContextMenu {
     from: EventTarget,
     point: { x: number; y: number } | null,
     keyboard: boolean,
+    customize = false,
   ): boolean => {
     const element = from instanceof Element ? subjectElement(from) : null;
     const subject = subjectOf(element);
     if (element === null || subject === null) return false;
     const part = PIM_MENU_PARTS[subject.kind];
-    const menu = resolveMenu(layout, contextMenuName(part), keyContextOf(part));
-    if (!menu) return false;
+    if (!resolveMenu(layout, contextMenuName(part), keyContextOf(part))) return false;
     selectSubject(pim, subject);
-    const rect = element.getBoundingClientRect();
-    const active = element.ownerDocument.activeElement;
-    const focused = active instanceof HTMLElement && active !== element.ownerDocument.body;
-    // By keyboard: back to what had focus; by pointer: the item when it takes the focus.
-    const focusable = element.hasAttribute("tabindex") || element.tabIndex >= 0;
-    const returnFocus = keyboard && focused ? active : focusable ? element : null;
-    menuStoreFor(ui)
-      .getState()
-      .show({
-        menu,
-        target: {
-          part,
-          element,
-          messageId: null,
-          threadId: null,
-          folderId: null,
-          accountId: null,
-          attachment: null,
-          child: false,
-          card: false,
-        },
-        x: Math.round(point?.x ?? rect.left),
-        y: Math.round(point?.y ?? rect.bottom),
-        returnFocus,
-        keyboard,
-      });
-    return true;
+    return openTargetMenu(ui, layout, elementTarget(part, element), {
+      point,
+      keyboard,
+      customize,
+    });
   };
 
   const onContextMenu = (event: MouseEvent<HTMLElement>) => {
@@ -216,7 +202,8 @@ export function usePimContextMenu(): PimContextMenu {
     // A keyboard-invoked event (the menu key) has no pointer position.
     const keyboard = event.clientX === 0 && event.clientY === 0 && event.button !== 2;
     const point = keyboard ? null : { x: event.clientX, y: event.clientY };
-    if (show(event.target, point, keyboard)) event.preventDefault();
+    // Shift+right-click: "Customize this menu…" too, as everywhere (R10).
+    if (show(event.target, point, keyboard, event.shiftKey && !keyboard)) event.preventDefault();
   };
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (!opensContextMenu(layout, comboFromEvent(event))) return false;

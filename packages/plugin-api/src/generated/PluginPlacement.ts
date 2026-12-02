@@ -6,8 +6,10 @@
  *
  * * `{"toolbar": "reader", "command": "x", "after": "mail.forward"}` —
  *   an item in a toolbar of `layout.kdl`.
- * * `{"menu": "context:message-list.row", "command": "x"}` — an item in a
- *   menu (`app` or `context:<part>`).
+ * * `{"menu": "context:message-list.row", "command": "x"}` — the command
+ *   shows in that menu's `slot "plugins"` at run time while the plug-in is
+ *   enabled; it is not written into `layout.kdl` (`app` or
+ *   `context:<part>`).
  * * `{"panel": "due", "after": "message-view"}` — the panel after (or
  *   before) the first widget of that kind; at the end of the main window
  *   when there is none.
@@ -30,10 +32,12 @@ panel?: string,
  */
 command?: string, 
 /**
- * Place after this action (toolbar / menu) or widget kind (panel).
+ * Place after this action (toolbar) or widget kind (panel); menu
+ * placements ignore it.
  */
 after?: string, 
 /**
- * Place before this action or widget kind.
+ * Place before this action (toolbar) or widget kind (panel); menu
+ * placements ignore it.
  */
 before?: string, };

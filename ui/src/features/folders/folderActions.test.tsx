@@ -3,7 +3,7 @@
  * — Mark all as read (one batch on the folder's unread list, no question,
  * Undo), Empty (Trash / Junk only, asks naming the folder, deletes exactly
  * what was counted), Properties (counts, path, role, sync) — and the
- * favorites model.
+ * favorites toggle (one `set-widget-option` per folder tree).
  */
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -39,6 +39,8 @@ import {
   FOLDER_TOGGLE_FAVORITE_ACTION,
 } from "./names";
 import { folderOf } from "./target";
+import { widgetsOfKind } from "../customization/writeBack";
+import { favoritesOption } from "../../widgets/folderPane";
 
 const TRASH = `${PERSONAL}/Trash`;
 
@@ -239,9 +241,36 @@ describe("favorites", () => {
     expect(toggledFavorites(["all-inboxes", "sent"], "all-inboxes")).toEqual(["sent"]);
   });
 
-  it("stays off until the core can write the folder tree's option", () => {
+  it("adds the folder's favorite to every folder tree and takes it out again", async () => {
     const env = setup();
-    menuOnFolder(env, INBOX);
+    const favoritesOf = () =>
+      widgetsOfKind(env.transport.data.layout, "folder-tree").map(({ node }) =>
+        favoritesOption(node.options.favorites),
+      );
+    const before = favoritesOf();
+    expect(before.length).toBeGreaterThan(0);
+    expect(before.every((f) => !f.includes("sent"))).toBe(true);
+    menuOnFolder(env, `${PERSONAL}/Sent`);
+    expect(enabled(env, FOLDER_TOGGLE_FAVORITE_ACTION)).toBe(true);
+    await run(env, FOLDER_TOGGLE_FAVORITE_ACTION);
+    const [update] = requests(env, "UpdateLayout");
+    expect(must(update).patches).toHaveLength(before.length);
+    expect(must(update).patches[0]).toMatchObject({ op: "set-widget-option", option: "favorites" });
+    await waitFor(() => {
+      expect(favoritesOf()).toEqual(before.map((f) => [...f, "sent"]));
+    });
+    // Again: taken out of every folder tree.
+    menuOnFolder(env, `${PERSONAL}/Sent`);
+    await run(env, FOLDER_TOGGLE_FAVORITE_ACTION);
+    await waitFor(() => {
+      expect(favoritesOf()).toEqual(before);
+    });
+  });
+
+  it("is hidden for folders no favorite stands for", () => {
+    const env = setup();
+    const receipts = must(env.transport.data.folders.find((f) => f.name === "Receipts"));
+    menuOnFolder(env, receipts.id);
     expect(enabled(env, FOLDER_TOGGLE_FAVORITE_ACTION)).toBe(false);
   });
 });

@@ -153,7 +153,8 @@ export function applyPatch(layout: ResolvedLayout, patch: LayoutPatch): string |
   if (isMenuEditPatch(patch)) return applyMenuEditPatch(layout, patch, defaultLayout());
   switch (patch.op) {
     case "split-sizes":
-    case "column-order": {
+    case "column-order":
+    case "set-widget-option": {
       const root = layout.windows[patch.node.window]?.[patch.node.breakpoint]?.root;
       const node = root ? nodeAt(root, patch.node.path) : null;
       if (!node) return `no node at ${JSON.stringify(patch.node)}`;
@@ -161,9 +162,16 @@ export function applyPatch(layout: ResolvedLayout, patch: LayoutPatch): string |
         if (node.type !== "split" && node.type !== "stack") return "not a split or stack";
         if (patch.sizes.length !== node.children.length) return "wrong number of sizes";
         node.sizes = [...patch.sizes];
-      } else {
+      } else if (patch.op === "column-order") {
         if (node.type !== "widget") return "not a list widget";
         node.options = { ...node.options, columns: patch.columns.join(" ") };
+      } else {
+        // R10: one widget option set or removed (the core checks the widget's rules).
+        if (node.type !== "widget") return "not a widget";
+        const kept = Object.entries(node.options).filter(([name]) => name !== patch.option);
+        node.options = Object.fromEntries(
+          patch.value === null ? kept : [...kept, [patch.option, patch.value]],
+        );
       }
       return null;
     }
