@@ -22,6 +22,11 @@ export interface OpenMenu {
   returnFocus: HTMLElement | null;
   /** Opened with the keyboard (focus the first item). */
   keyboard: boolean;
+  /**
+   * Opened with Shift+right-click (R10): the menu ends with "Customize
+   * this menu…" (`menu.customize` with the menu's name).
+   */
+  customize?: boolean;
 }
 
 export interface MenuState {
@@ -92,6 +97,8 @@ export interface OpenOptions {
    * button activated with Enter / Space): the first item gets the focus.
    */
   keyboard?: boolean;
+  /** Shift+right-click: append "Customize this menu…" (R10). */
+  customize?: boolean;
 }
 
 /**
@@ -140,7 +147,7 @@ function showMenu(
   layout: ResolvedLayout,
   target: ContextTarget,
   element: Element | null,
-  { point, keyboard }: OpenOptions,
+  { point, keyboard, customize }: OpenOptions,
 ): boolean {
   const menu = resolveMenu(layout, contextMenuName(target.part), keyContextOf(target.part));
   if (!menu) return false;
@@ -162,6 +169,7 @@ function showMenu(
       y: Math.round(point?.y ?? rect.bottom),
       returnFocus,
       keyboard: keyboard ?? point === null,
+      customize: customize === true,
     });
   return true;
 }

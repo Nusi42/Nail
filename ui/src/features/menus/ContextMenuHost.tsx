@@ -21,10 +21,16 @@
  * `MenuSourcesContext`) load their entries
  * with the actions' context while the menu is open, so they read its
  * target; entries that do not apply are dropped like the layout's.
+ *
+ * R10 (ADR 0264): `slot "plugins"` shows the commands of the enabled
+ * plug-ins whose manifest names the menu (`./pluginSlot.ts`, from
+ * `ListPlugins`); `hide` leaves out matching plug-in entries too. A menu
+ * opened with Shift+right-click ends with "Customize this menu…"
+ * (`menu.customize` with the menu's name).
  */
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useContext, useEffect, useMemo } from "react";
-import type { JsonValue } from "../../api/generated";
+import type { JsonValue, ResolvedLayout, ResolvedMenuEntry } from "../../api/generated";
 import type { ActionContext } from "../../actions/registry";
 import { useActions } from "../../actions/ActionsProvider";
 import { useLocale, useT } from "../../i18n/I18nProvider";
@@ -33,7 +39,10 @@ import { useClient } from "../../state/queries";
 import { useUiStoreApi } from "../../state/uiStore";
 import { ContextMenu } from "./ContextMenu";
 import { withEditShortcuts } from "./editing";
-import { expandSlots, withoutConversationShortcuts, withoutDisabled } from "./resolve";
+import { usePlugins } from "../plugins/queries";
+import { CUSTOMIZE_THIS_LABEL, MENU_CUSTOMIZE_ACTION } from "./customize";
+import { shownMenuEntries } from "./pluginSlot";
+import { keyContextOf, withoutConversationShortcuts, withoutDisabled } from "./resolve";
 import { menuSourceFor, MenuSourcesContext, type MenuSourceLoader } from "./sources";
 import { menuStoreFor, openContextMenu, openTargetMenu, openTextMenu, useMenu } from "./store";
 import { frameLinkTarget, TEXT_PART } from "./targets";
@@ -53,6 +62,7 @@ export function ContextMenuHost() {
   const { dispatch, isEnabled } = useActions();
   const open = useMenu((s) => s.open);
   const sourceRegistry = useContext(MenuSourcesContext);
+  const plugins = usePlugins().data;
 
   const sources = useMemo((): MenuSourceLoader => {
     const ctx: ActionContext = { client, store: ui, queryClient, layout, t, locale };
@@ -72,8 +82,10 @@ export function ContextMenuHost() {
       if (event.defaultPrevented) return;
       event.preventDefault();
       const element = event.target instanceof Element ? event.target : null;
-      const point = fromKeyboard(event) ? null : { x: event.clientX, y: event.clientY };
-      openContextMenu(ui, layout, element, { point });
+      const keyboard = fromKeyboard(event);
+      const point = keyboard ? null : { x: event.clientX, y: event.clientY };
+      // R10: Shift+right-click offers "Customize this menu…".
+      openContextMenu(ui, layout, element, { point, customize: event.shiftKey && !keyboard });
     };
     // Mail frames: the text menu, placed in the page's coordinates.
     const onFrameMenu = (event: Event) => {
@@ -125,22 +137,21 @@ export function ContextMenuHost() {
     [dispatch, close],
   );
 
-  // Actions that do not apply to the target are hidden, not greyed out.
-  // R10 (ADR 0264): slots are filled first (`slot "plugins"`: nothing yet).
+  // Actions that do not apply to the target are hidden, not greyed out;
+  // the plug-ins' slot is filled first (R10).
   const enabled = open
-    ? withoutDisabled(
-        expandSlots(open.menu.items, () => [], open.menu.hidden),
-        isEnabled,
-      )
+    ? shownMenuEntries(open.menu, layout, plugins, keyContextOf(open.target.part), isEnabled)
     : [];
   // The text menu shows the editing keys; a card's actions act on its
   // message, not on the conversation the keys reach.
-  const items =
+  const shown =
     open?.target.part === TEXT_PART
       ? withEditShortcuts(enabled)
       : open?.target.card
         ? withoutConversationShortcuts(enabled)
         : enabled;
+  const items =
+    open?.customize === true ? withCustomizeEntry(shown, open.menu.name, layout) : shown;
   useEffect(() => {
     if (open && items.length === 0) close(true);
   }, [open, items.length, close]);
@@ -159,4 +170,25 @@ export function ContextMenuHost() {
       sources={sources}
     />
   );
+}
+
+/**
+ * `items` ending with "Customize this menu…" for `menu` (Shift+right-click,
+ * R10), with the layout's icon of `menu.customize`.
+ */
+function withCustomizeEntry(
+  items: readonly ResolvedMenuEntry[],
+  menu: string,
+  layout: ResolvedLayout,
+): ResolvedMenuEntry[] {
+  const icon = layout.actions[MENU_CUSTOMIZE_ACTION]?.icon ?? null;
+  const entry: ResolvedMenuEntry = {
+    type: "action",
+    action: MENU_CUSTOMIZE_ACTION,
+    args: [menu],
+    label: CUSTOMIZE_THIS_LABEL,
+    icon,
+    shortcut: null,
+  };
+  return items.length === 0 ? [entry] : [...items, { type: "separator" }, entry];
 }

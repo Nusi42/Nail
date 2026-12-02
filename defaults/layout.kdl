@@ -998,6 +998,8 @@ layout "default" {
     menu "context:nav-rail" {
         header "@layout.menu.view"
         item "layout.customize"
+        // R10: the menu editor (no argument: it starts with a menu picker).
+        item "menu.customize"
         item "theme.edit"
         // Back to the built-in themes (the way out of an unreadable theme).
         item "theme.reset"

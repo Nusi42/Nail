@@ -4244,5 +4244,81 @@ theme "default" mode="system" {
     // ---- end of R10 PIM menus ----
 
     // ---- R10 (ADR 0264): the menu editor ----
+    // A tool window: the picker and intro, the menu's entries (scrolling),
+    // the status line and Undo / Redo / Reset. Entries of a submenu are
+    // indented by `depth`; a hidden entry is dimmed; the drop place of a
+    // drag is a line above or below the entry.
+    part "menu-editor" {
+        display "flex"
+        flex-direction "column"
+        gap "$space.md"
+        height "100%"
+        min-height 0
+        padding "$space.md"
+        box-sizing "border-box"
+        color "$color.fg"
+    }
+    part "menu-editor.header" { display "flex"; flex-direction "column"; gap "$space.xs"; }
+    part "menu-editor.intro" { margin 0; font-size "$font-size.sm"; color "$color.fg-muted"; }
+    part "menu-editor.empty" { margin 0; font-size "$font-size.sm"; color "$color.fg-muted"; }
+    part "menu-editor.list" {
+        display "flex"
+        flex-direction "column"
+        flex "1 1 auto"
+        gap "$space.xxs"
+        min-height 0
+        margin 0
+        padding "$space.xs"
+        overflow-y "auto"
+        border "$border.thin"
+        border-radius "$radius.md"
+        background-color "$color.bg"
+    }
+    part "menu-editor.plugins" { display "flex"; flex-direction "column"; gap "$space.xxs"; margin 0; padding 0; }
+    part "menu-editor.row" {
+        display "flex"
+        flex-wrap "wrap"
+        align-items "center"
+        gap "$space.xs"
+        padding "$space.xxs" "$space.xs"
+        border-radius "$radius.sm"
+    }
+    part "menu-editor.row[depth=\"1\"]" { padding-left "$space.xl"; }
+    part "menu-editor.row[depth=\"2\"]" { padding-left "$space.xxl"; }
+    part "menu-editor.row[kind=\"item\"]" { cursor "grab"; }
+    part "menu-editor.row[kind=\"item\"]:hover" { background-color "$color.bg-subtle"; }
+    part "menu-editor.row[kind=\"slot\"]" { flex-direction "column"; align-items "stretch"; }
+    part "menu-editor.row:hidden" { color "$color.fg-muted"; }
+    part "menu-editor.row[dragging]" { opacity "$opacity.muted"; }
+    part "menu-editor.row[drop=\"before\"]" { box-shadow "inset 0 2px 0 $color.accent"; }
+    part "menu-editor.row[drop=\"after\"]" { box-shadow "inset 0 -2px 0 $color.accent"; }
+    part "menu-editor.rule" { flex "1 1 auto"; height 0; border-top "$border.thin"; }
+    part "menu-editor.row.heading" {
+        font-size "$font-size.sm"
+        font-weight "$font-weight.semibold"
+        color "$color.fg-muted"
+    }
+    part "menu-editor.grip" { width "$size.icon"; height "$size.icon"; flex-shrink 0; color "$color.fg-muted"; }
+    part "menu-editor.check" { display "flex"; flex "1 1 auto"; align-items "center"; gap "$space.xs"; min-width 0; cursor "$cursor.action"; }
+    part "menu-editor.row.icon" { width "$size.icon"; height "$size.icon"; flex-shrink 0; }
+    part "menu-editor.row.label" { overflow-wrap "anywhere"; }
+    part "menu-editor.row.badge" { font-size "$font-size.sm"; color "$color.fg-muted"; }
+    part "menu-editor.row.commands" { display "flex"; gap "$space.xxs"; }
+    part "menu-editor.move" {
+        display "flex"
+        padding "$space.xxs"
+        border "none"
+        border-radius "$radius.sm"
+        color "$color.fg"
+        background-color "transparent"
+        cursor "$cursor.action"
+    }
+    part "menu-editor.move:hover" { background-color "$color.bg-subtle"; }
+    part "menu-editor.move:focus-visible" { outline "2px solid $color.focus-ring"; outline-offset 1; }
+    part "menu-editor.move[disabled]" { opacity "$opacity.muted"; cursor "default"; }
+    part "menu-editor.move.icon" { width "$size.icon"; height "$size.icon"; }
+    part "menu-editor.status" { margin 0; font-size "$font-size.sm"; color "$color.fg-muted"; }
+    part "menu-editor.status[tone=\"error\"]" { color "$color.danger"; }
+    part "menu-editor.commands" { display "flex"; flex-wrap "wrap"; gap "$space.sm"; }
     // ---- end of R10 menu editor ----
 }

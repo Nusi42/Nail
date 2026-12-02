@@ -27,6 +27,10 @@ context-menu-label-nav-rail = { common-view }
 context-menu-label-folder-tree = { common-mail }
 context-menu-label-text = { common-edit }
 
+## The plug-ins' commands in a menu (R10): more than a few go into this submenu
+
+context-menu-plugins = { common-plug-ins }
+
 ## The text menu (fields, editors, selectable text)
 
 edit-action-cut = Cut

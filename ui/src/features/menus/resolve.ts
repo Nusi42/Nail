@@ -86,7 +86,7 @@ export function menuItemRefMatches(
 }
 
 /** The `hide` references of a menu and its submenus, in file order without repeats. */
-function collectHidden(items: readonly MenuItem[], out: MenuItemRef[]): MenuItemRef[] {
+export function collectHidden(items: readonly MenuItem[], out: MenuItemRef[] = []): MenuItemRef[] {
   for (const item of items) {
     if (item.type === "hide") {
       const ref: MenuItemRef = { action: item.action, args: item.args };

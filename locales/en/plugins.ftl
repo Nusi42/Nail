@@ -81,14 +81,14 @@ plugin-install-done = { $name } is installed.
 ## Placements (proposed on install, confirmed like a merge)
 
 plugin-placements-loading = Looking for places in your layout…
-plugin-placements-intro = The plug-in suggests adding these to your layout. Choose what to add; you can move or remove them later in layout.kdl.
+plugin-placements-intro = The plug-in suggests adding these to your layout. Choose what to add; you can move or remove them later in layout.kdl. Its commands for right-click menus need no place: they appear in the plug-in group of those menus while it is on (hide one with Customize menus…).
 plugin-placements-apply =
     { $count ->
         [one] Add 1 item to the layout
        *[other] Add { $count } items to the layout
     }
 plugin-placements-applied = Added to your layout. The previous layout was backed up.
-plugin-placements-nothing = The plug-in has nothing to add to your layout.
+plugin-placements-nothing = The plug-in has nothing to add to your layout. Commands it offers in right-click menus appear there by themselves while it is on.
 plugin-placements-invalid =
     { $count ->
         [one] The suggested layout has an error, so nothing can be added.
@@ -115,7 +115,7 @@ plugin-manager-grants-saved = Permissions saved.
 # Remove… in the manager asks first (a confirmation window).
 plugin-manager-remove = Remove plug-in…
 plugin-manager-uninstall-confirm = { common-remove-question }
-plugin-manager-uninstall-note = Its settings, data and log are deleted. Items it added to your layout stay until you remove them.
+plugin-manager-uninstall-note = Its settings, data and log are deleted. Its commands leave the menus; toolbar items and panels it added to your layout stay until you remove them.
 plugin-manager-uninstall = Remove plug-in
 
 ## Run states

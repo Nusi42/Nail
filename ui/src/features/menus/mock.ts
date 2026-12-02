@@ -51,10 +51,32 @@ function holds(items: readonly MenuItem[], ref: MenuItemRef): boolean {
   );
 }
 
+/** The refs of the action items of `items`, depth first. */
+function actionRefs(items: readonly MenuItem[]): MenuItemRef[] {
+  return items.flatMap((item): MenuItemRef[] =>
+    item.type === "action"
+      ? [{ action: item.action, args: item.args }]
+      : item.type === "submenu"
+        ? actionRefs(item.items)
+        : [],
+  );
+}
+
+/** Puts `moved` directly before the first item `anchor` matches; `false` when there is none. */
+function insertBefore(items: MenuItem[], anchor: MenuItemRef, moved: MenuItem): boolean {
+  const at = items.findIndex((item) => isItem(item, anchor));
+  if (at >= 0) {
+    items.splice(at, 0, moved);
+    return true;
+  }
+  return items.some((item) => item.type === "submenu" && insertBefore(item.items, anchor, moved));
+}
+
 /**
- * The default menu `base` in the wished `order` (each listed item after the
- * one listed before it; unknown items are skipped) with `hide` entries for
- * `hide` appended.
+ * The default menu `base` in the wished `order` (the first listed item
+ * where the earliest listed one stands in the default, each further one
+ * after the one listed before it; unknown items are skipped) with `hide`
+ * entries for `hide` appended.
  */
 export function customizedMenu(
   base: readonly MenuItem[],
@@ -62,6 +84,15 @@ export function customizedMenu(
   hide: readonly MenuItemRef[],
 ): MenuItem[] {
   const items = structuredClone(base) as MenuItem[];
+  const listed = order.filter((ref) => holds(items, ref));
+  const [first] = listed;
+  const earliest = actionRefs(items).find((r) =>
+    listed.some((ref) => isItem({ type: "action", ...r, label: null, icon: null }, ref)),
+  );
+  if (first && earliest && !menuItemRefMatches(first, earliest.action, earliest.args)) {
+    const moved = take(items, first);
+    if (moved) insertBefore(items, earliest, moved);
+  }
   for (let i = 1; i < order.length; i++) {
     const item = order[i];
     const anchor = order[i - 1];

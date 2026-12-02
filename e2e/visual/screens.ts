@@ -9,7 +9,7 @@
  * the theme editor), the P2 conversation (its row and the card feed,
  * collapsed and expanded), the connection log with an error's details
  * (ADR 0190), and the rail's selected and focused buttons with the tooltip, the
- * account menu and About Nail (R9). Each starts from a freshly
+ * account menu and About Nail (R9), and the menu editor (R10). Each starts from a freshly
  * loaded main window (so one screen never leaks state into the next) and
  * ends with the screen open and its content present; `support.ts` then
  * settles and captures it.
@@ -644,6 +644,24 @@ export const SCREENS: readonly Screen[] = [
         '[data-fact^="component:"] [data-part="about-nail.fact.value"]',
       ),
     ],
+  },
+  // R10: the menu editor on the message list's menu.
+  {
+    id: "menu-editor",
+    title: "Customize menus: the message list's menu with its groups, submenu and plug-in slot",
+    async open(page) {
+      await runFromPalette(page, "customize menus", "Customize menus…");
+      const editor = layoutWindow(page, "menu-editor");
+      await editor
+        .getByRole("combobox", { name: "Menu to change" })
+        .selectOption("context:message-list.row");
+      await expect(
+        editor.getByRole("list", { name: "Message list: a message" }).getByRole("checkbox", {
+          name: "Reply",
+          exact: true,
+        }),
+      ).toBeVisible();
+    },
   },
 ];
 
