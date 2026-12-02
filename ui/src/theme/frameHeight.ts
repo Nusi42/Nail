@@ -19,7 +19,13 @@
  * inside its frame (wide mail keeps its horizontal scrollbar: owner
  * decision 2026-10-05).
  */
-import { FRAME_HEIGHT_MESSAGE, FRAME_MENU_MESSAGE, MAX_FRAME_HEIGHT } from "../api/generated";
+import {
+  FRAME_HEIGHT_MESSAGE,
+  FRAME_MENU_MESSAGE,
+  type FrameMenuLink,
+  MAX_FRAME_HEIGHT,
+  MAX_FRAME_LINK_TEXT,
+} from "../api/generated";
 export { FRAME_HEIGHT_MESSAGE, MAX_FRAME_HEIGHT, RENDER_PARENT_PARAM } from "../api/generated";
 
 /** The `sandbox` attribute of every mail frame. Never add `allow-same-origin`. */
@@ -78,7 +84,15 @@ export function frameHeightOf(
   return typeof height === "number" ? clampFrameHeight(height) : null;
 }
 
-/** A context menu a mail frame asked for (ADR 0212). */
+/** An e-mail address a menu is about (R10: a `mailto:` link, a header's address). */
+export interface MenuAddress {
+  /** The address, e.g. `ann@example.com`. */
+  address: string;
+  /** The name shown with it (the link's text), `null` when none or the address itself. */
+  name: string | null;
+}
+
+/** A context menu a mail frame asked for (ADR 0212; the link: R10, ADR 0264). */
 export interface FrameMenu {
   /** The point in the frame's viewport (`0, 0` from the keyboard). */
   x: number;
@@ -87,6 +101,49 @@ export interface FrameMenu {
   button: number;
   /** The frame's selected text. */
   text: string;
+  /** The link under the pointer (`FrameMenuReport.link`), `null` when none. */
+  link: FrameMenuLink | null;
+  /** The address of a `mailto:` link ({@link mailtoAddress}), else `null`. */
+  address: MenuAddress | null;
+}
+
+/**
+ * The address a `mailto:` link names: the first address of its path,
+ * percent-decoded; `null` for other links or without an address. The port
+ * of `nail_api::mail_frame::mailto_address` (ts-vectors `frame`).
+ */
+export function mailtoAddress(href: string): string | null {
+  const rest = href.trim();
+  if (rest.slice(0, 7).toLowerCase() !== "mailto:") return null;
+  const first = (rest.slice(7).split("?")[0] ?? "").split(",")[0] ?? "";
+  // Strict %XX escapes of UTF-8 (decodeURIComponent accepts the same).
+  if (/%(?![0-9a-fA-F]{2})/.test(first)) return null;
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(first);
+  } catch {
+    return null;
+  }
+  const address = decoded.trim();
+  return address.includes("@") && !/\s/.test(address) ? address : null;
+}
+
+/** The link a frame reported, or `null` unless it has the contract's shape. */
+function frameLinkOf(value: unknown): FrameMenuLink | null {
+  if (typeof value !== "object" || value === null) return null;
+  const { href, index, text } = value as Record<string, unknown>;
+  if (typeof href !== "string" || typeof index !== "number" || typeof text !== "string") {
+    return null;
+  }
+  return { href, index, text: text.slice(0, MAX_FRAME_LINK_TEXT) };
+}
+
+/** The address of a reported link: a `mailto:` address with the link's text as its name. */
+export function frameLinkAddress(link: FrameMenuLink): MenuAddress | null {
+  const address = mailtoAddress(link.href);
+  if (address === null) return null;
+  const name = link.text.trim();
+  return { address, name: name === "" || name === address ? null : name };
 }
 
 /**
@@ -104,7 +161,8 @@ export function frameMenuOf(
   const { x, y, button, text } = posted;
   if (typeof x !== "number" || typeof y !== "number" || typeof button !== "number") return null;
   if (typeof text !== "string") return null;
-  return { x, y, button, text };
+  const link = frameLinkOf(posted.link);
+  return { x, y, button, text, link, address: link ? frameLinkAddress(link) : null };
 }
 
 /**

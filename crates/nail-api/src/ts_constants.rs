@@ -514,6 +514,31 @@ fn shell(c: Constants) -> Result<Constants, serde_json::Error> {
             .iter()
             .map(|p| (p.part, p.key_context))
             .collect::<BTreeMap<_, _>>(),
+    )?
+    .add(
+        "PLUGIN_MENU_SLOT",
+        "The slot of plug-in commands in a menu (`slot \"plugins\"`, R10).",
+        &menus::PLUGIN_MENU_SLOT,
+    )?
+    .add(
+        "MENU_SLOTS",
+        "The names a menu's `slot` may have (R10).",
+        &menus::MENU_SLOTS,
+    )?
+    .add(
+        "PLUGIN_SLOT_INLINE_MAX",
+        "A plug-in with at most this many entries in a menu shows them inline; more go into a submenu named after it.",
+        &menus::PLUGIN_SLOT_INLINE_MAX,
+    )?
+    .add(
+        "PLUGIN_SLOT_FLAT_MAX",
+        "With more plug-in entries than this in one menu, all go into one Plug-ins submenu.",
+        &menus::PLUGIN_SLOT_FLAT_MAX,
+    )?
+    .add(
+        "PLUGIN_SLOT_PER_PLUGIN_MAX",
+        "Most entries one plug-in adds to one menu.",
+        &menus::PLUGIN_SLOT_PER_PLUGIN_MAX,
     )
 }
 
@@ -666,6 +691,11 @@ fn remote(c: Constants) -> Result<Constants, serde_json::Error> {
         "FRAME_MENU_MESSAGE",
         "`type` of the message a mail frame posts for a context menu.",
         &crate::mail_frame::FRAME_MENU_MESSAGE,
+    )?
+    .add(
+        "MAX_FRAME_LINK_TEXT",
+        "Longest link text a mail frame reports with a context menu (characters, R10).",
+        &crate::mail_frame::MAX_FRAME_LINK_TEXT,
     )?
     .add(
         "FRAME_SELECT_ALL_MESSAGE",
@@ -1447,6 +1477,11 @@ fn triage(c: Constants) -> Result<Constants, serde_json::Error> {
     .enum_values(
         "NotifyFolders",
         &every!(crate::triage::NotifyFolders: Inbox, All),
+    )?
+    .add(
+        "JUNK_RUN_NOT_READY",
+        "Fluent id of the error RunJunkFilter answers when no account of its targets has a ready classifier.",
+        &crate::triage::JUNK_RUN_NOT_READY,
     )?
     .add(
         "JUNK_KEYWORD",

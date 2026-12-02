@@ -4236,4 +4236,13 @@ theme "default" mode="system" {
     part "about-nail.actions" { display "flex"; flex-wrap "wrap"; gap "$space.sm"; }
     part "about-nail.copy-status" { margin 0; font-size "$font-size.sm"; color "$color.success"; }
     // ---- end of R9 About and rail ----
+
+    // ---- R10 (ADR 0264): mail menus (folder properties, junk filter results) ----
+    // ---- end of R10 mail menus ----
+
+    // ---- R10 (ADR 0264): calendar, contacts and tasks menus ----
+    // ---- end of R10 PIM menus ----
+
+    // ---- R10 (ADR 0264): the menu editor ----
+    // ---- end of R10 menu editor ----
 }

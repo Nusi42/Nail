@@ -33,6 +33,8 @@ export const widgets: Feature["widgets"] = {};
 
 /** Action ids → handlers. */
 export const actions: Feature["actions"] = {
+  // R10 (ADR 0264): disabled until the package implements them.
+  ...r10MenuActions,
   /** Opens the context menu of the focused element (Shift+F10, menu key). */
   "menu.context": {
     run: (ctx) => {
@@ -59,3 +61,4 @@ export {
   type MenuSource,
   type MenuSourceRegistry,
 } from "./sources";
+import { r10MenuActions } from "./r10";

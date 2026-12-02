@@ -48,6 +48,7 @@ import {
 } from "../../api/editHistoryMock";
 import { applyLayoutEditPatch, isLayoutEditPatch } from "../layout-editor/mock";
 import { applyToolbarEditPatch, isToolbarEditPatch } from "../toolbar-editor/mock";
+import { applyMenuEditPatch, isMenuEditPatch } from "../menus/mock";
 import { nodeAt } from "../../layout/engine";
 
 /** The requests this feature answers. */
@@ -148,6 +149,8 @@ export function applyPatch(layout: ResolvedLayout, patch: LayoutPatch): string |
   // M5d: the layout editor's and the toolbar customizer's patches.
   if (isLayoutEditPatch(patch)) return applyLayoutEditPatch(layout, patch);
   if (isToolbarEditPatch(patch)) return applyToolbarEditPatch(layout, patch);
+  // R10 (ADR 0264): the menu editor's patches.
+  if (isMenuEditPatch(patch)) return applyMenuEditPatch(layout, patch, defaultLayout());
   switch (patch.op) {
     case "split-sizes":
     case "column-order": {

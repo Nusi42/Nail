@@ -424,7 +424,12 @@ pub fn used_actions<'a>(
             match item {
                 MenuItem::Action(item) => out.push(&item.action),
                 MenuItem::Submenu { items, .. } => menu_actions(items, out),
-                MenuItem::Separator | MenuItem::Header { .. } => {}
+                // A slot is filled at run time and a hidden action need not
+                // be defined (R10): neither names an action of the layout.
+                MenuItem::Separator
+                | MenuItem::Header { .. }
+                | MenuItem::Slot { .. }
+                | MenuItem::Hide(_) => {}
             }
         }
     }
@@ -522,6 +527,90 @@ pub enum MenuItem {
         /// Heading label (literal or `@message.id`).
         label: String,
     },
+    /// A place the UI fills at run time (R10, ADR 0264): `slot "plugins"`
+    /// holds the commands of the enabled plug-ins whose manifest names this
+    /// menu ([`crate::menus::MENU_SLOTS`]). Only in `menu` nodes, never in a
+    /// toolbar's "More" menu.
+    Slot {
+        /// The slot's name ([`crate::menus::MENU_SLOTS`]).
+        name: String,
+    },
+    /// `hide "<action> <args>…"` (R10, ADR 0264): the menu leaves out every
+    /// entry this reference matches ([`MenuItemRef::matches`]), plug-in
+    /// entries of its slots included. Its position does not matter. Only in
+    /// `menu` nodes.
+    Hide(MenuItemRef),
+}
+
+/// An action item named by its action and arguments (R10, ADR 0264): what
+/// `hide` and `move` in a menu refer to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct MenuItemRef {
+    /// Action id, e.g. `"mail.forward"` or `"plugin.example.translate"`.
+    pub action: String,
+    /// Action arguments; empty matches the action with any arguments.
+    #[serde(default)]
+    pub args: Vec<Value>,
+}
+
+impl MenuItemRef {
+    /// The action with any arguments.
+    pub fn new(action: impl Into<String>) -> Self {
+        Self {
+            action: action.into(),
+            args: Vec::new(),
+        }
+    }
+
+    /// Whether an item of `action` with `args` is meant: the same action,
+    /// and the same arguments unless this reference names none.
+    pub fn matches(&self, action: &str, args: &[Value]) -> bool {
+        self.action == action && (self.args.is_empty() || self.args == args)
+    }
+}
+
+/// A sparse change of a default menu (R10, ADR 0264): `menu "<name>"
+/// extends="default" { hide …; move … }` in a layout file that extends the
+/// default layout. The menu stays the default's, so later changes of the
+/// default still arrive; only these differences are applied to it.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+pub struct MenuChanges {
+    /// Entries to leave out (`hide "<action> <args>…"`).
+    #[serde(default)]
+    pub hide: Vec<MenuItemRef>,
+    /// Entries moved, applied in order (`move "<action>" before="<action>"`
+    /// or `after="<action>"`).
+    #[serde(default)]
+    pub moves: Vec<MenuMove>,
+}
+
+impl MenuChanges {
+    /// Whether nothing differs from the default menu.
+    pub fn is_empty(&self) -> bool {
+        self.hide.is_empty() && self.moves.is_empty()
+    }
+}
+
+/// One `move` of [`MenuChanges`]: the first item `item` matches is taken
+/// out and put directly before or after the first item the anchor matches,
+/// wherever that is (inside a submenu too). A move whose item or anchor the
+/// menu does not have is skipped.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct MenuMove {
+    /// The item moved.
+    pub item: MenuItemRef,
+    /// Where it goes.
+    pub to: MenuAnchor,
+}
+
+/// Where a [`MenuMove`] puts its item.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "kebab-case")]
+pub enum MenuAnchor {
+    /// Directly before this item (`before="…"`).
+    Before(MenuItemRef),
+    /// Directly after this item (`after="…"`).
+    After(MenuItemRef),
 }
 
 /// Where a badge on the rail takes its number from (M5b).

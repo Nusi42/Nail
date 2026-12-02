@@ -332,6 +332,7 @@ pub fn required_access(request: &Request) -> RequestAccess {
 
         // --- Junk and snooze: organizing mail; settings are administration ---
         Request::MarkJunk { .. } => ("MarkJunk", Scope(S::Organize)),
+        Request::RunJunkFilter { .. } => ("RunJunkFilter", Scope(S::Organize)),
         Request::GetJunkStatus { .. } => ("GetJunkStatus", Scope(S::Read)),
         Request::UpdateJunkSettings { .. } => ("UpdateJunkSettings", Admin),
         Request::ResetJunkClassifier { .. } => ("ResetJunkClassifier", Admin),

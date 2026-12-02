@@ -3,6 +3,16 @@
 What changed in each version of Nail, newest first. Earlier milestones (the
 preview versions) are summarized in the project's `CHANGELOG.md`.
 
+## Nail 0.8.15 (`0.8.15`)
+
+Right-click menus like in other mail programs: run the junk filter when you
+want, mark a whole folder as read or empty Trash and Junk, act on
+attachments, links and addresses in a message, and customize any menu.
+
+### New in 0.8.15
+
+### Fixed in 0.8.15
+
 ## Nail 0.8.14 (`0.8.14`)
 
 What AI agents and plug-ins change in your mail, calendar, contacts and

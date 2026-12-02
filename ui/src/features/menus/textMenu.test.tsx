@@ -86,7 +86,7 @@ describe("the text menu (ADR 0184)", () => {
       const frame = must(container.querySelector("iframe"));
       const view = must(frame.contentWindow);
       const postMessage = vi.spyOn(view, "postMessage").mockImplementation(() => undefined);
-      frameMenu(frame, { x: 4, y: 6, button: 2, text: "from the mail" });
+      frameMenu(frame, { x: 4, y: 6, button: 2, text: "from the mail", link: null, address: null });
       let menu = await screen.findByRole("menu", { name: "Edit" });
       expect(items(menu)).toEqual(["edit.copy", "edit.select-all"]);
       fireEvent.click(within(menu).getByRole("menuitem", { name: /Copy/ }));
@@ -97,7 +97,7 @@ describe("the text menu (ADR 0184)", () => {
       expect(commands).toEqual([]);
 
       // Nothing selected: no Copy; Select all goes to the frame's script.
-      frameMenu(frame, { x: 0, y: 0, button: 0, text: "" });
+      frameMenu(frame, { x: 0, y: 0, button: 0, text: "", link: null, address: null });
       menu = await screen.findByRole("menu", { name: "Edit" });
       expect(items(menu)).toEqual(["edit.select-all"]);
       fireEvent.click(within(menu).getByRole("menuitem", { name: /Select all/ }));

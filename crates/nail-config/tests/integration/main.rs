@@ -20,6 +20,7 @@ mod m5d_contract;
 mod manager;
 mod merge;
 mod pim_sources;
+mod r10_menus;
 mod rules;
 mod rules_docs;
 mod rules_schema;

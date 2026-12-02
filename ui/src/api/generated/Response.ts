@@ -63,6 +63,7 @@ import type { InstallationInfo } from "./InstallationInfo";
 import type { Invitation } from "./Invitation";
 import type { InvitationConflict } from "./InvitationConflict";
 import type { JobStatus } from "./JobStatus";
+import type { JunkRunResult } from "./JunkRunResult";
 import type { JunkStatus } from "./JunkStatus";
 import type { KeyEncoding } from "./KeyEncoding";
 import type { KeyImportResult } from "./KeyImportResult";
@@ -697,7 +698,11 @@ account_id: AccountId,
 /**
  * Its vacation reply.
  */
-settings: VacationSettings, } | { "type": "JunkStatus", 
+settings: VacationSettings, } | { "type": "JunkFilterRan", 
+/**
+ * The counts and the batch to undo.
+ */
+result: JunkRunResult, } | { "type": "JunkStatus", 
 /**
  * The account's classifier.
  */

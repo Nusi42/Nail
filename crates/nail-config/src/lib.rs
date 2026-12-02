@@ -64,6 +64,7 @@ pub mod l10n;
 mod layout;
 mod layout_edit;
 mod manager;
+mod menu_changes;
 mod merge;
 mod open;
 pub mod plugins;

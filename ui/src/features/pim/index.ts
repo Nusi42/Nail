@@ -80,6 +80,7 @@ export {
   SOURCES_DIALOG,
   TASK_DIALOG,
 } from "./names";
+import { r10PimActions } from "./r10";
 export { pimStoreFor } from "./store";
 export { loadPimEditors } from "./lazyDialogs";
 
@@ -142,6 +143,8 @@ const hasMessage = (ctx: ActionContext) => ctx.store.getState().selectedMessageI
 
 /** Action ids → handlers. */
 export const actions: Feature["actions"] = {
+  // R10 (ADR 0264): disabled until the package implements them.
+  ...r10PimActions,
   /** Shows today in the calendar views. */
   "calendar.goto-today": {
     run: (ctx) => {

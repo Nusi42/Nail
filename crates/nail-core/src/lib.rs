@@ -46,6 +46,7 @@ mod ids;
 mod imap_engine;
 mod ingest;
 mod junk;
+mod junk_run;
 mod launch;
 pub mod launch_args;
 mod links;

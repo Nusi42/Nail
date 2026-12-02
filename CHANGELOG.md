@@ -8,6 +8,29 @@ decisions behind each change are in [`docs/adr/`](docs/adr/).
 
 ## [Unreleased]
 
+### Added — right-click menus, junk filter on demand, contract (ADR 0264)
+
+- `RunJunkFilter` (targets like `ApplyMailAction`, list targets with
+  `as_of`) and its answer `JunkFilterRan` (`JunkRunResult`: messages
+  checked, found junk, moved, only marked, skipped for a verdict of the
+  user, not ready; the mail batch to undo); `junk-run-issue-not-ready` when
+  no account of the targets has a trained classifier. The core answers
+  `unsupported` until the junk filter run lands.
+- Context menu parts `message-view.link`, `message-view.address`,
+  `calendar.event`, `contacts.row` and `tasks.row`.
+- `layout.kdl` menus take `slot "plugins"` (the plug-ins' commands for that
+  menu, filled at run time) and `hide "<action>"`; a sparse menu override
+  `menu "<name>" extends="default" { hide …; move … before= | after= }`
+  changes a default menu without copying it (`MenuChanges`). Every default
+  context menu has the plug-in slot. The layout patches `customize-menu`
+  and `reset-menu` (the menu editor's write-back) are part of the API.
+- The mail frame's right-click report carries the link under the pointer
+  (`FrameMenuReport.link`); a `mailto:` link names an address
+  (`mailto_address`).
+- The action ids of the new menu entries (folders, junk filter, attachments,
+  links, addresses, events, contacts, tasks, `menu.customize`) with labels
+  and icons, registered disabled until they are implemented.
+
 ## [0.8.14] — 2026-12-01
 
 ### Added — undo for agents and calendars, About window, contract (ADR 0259)

@@ -344,6 +344,51 @@ fn menus_vectors() {
         json!(["default-layout", "no-such-menu", "global"]),
         menus::resolve_menu(&layout, "no-such-menu", "global"),
     );
+    // R10 (ADR 0264): slots and `hide` in menus of the default layout's
+    // actions and keys.
+    for items in [
+        json!([
+            {"type": "action", "action": "mail.reply", "args": []},
+            {"type": "separator"},
+            {"type": "slot", "name": "plugins"},
+            {"type": "separator"},
+            {"type": "action", "action": "list.select-all", "args": []}
+        ]),
+        json!([
+            {"type": "header", "label": "@toolbar.group.message"},
+            {"type": "slot", "name": "plugins"},
+            {"type": "separator"},
+            {"type": "separator"}
+        ]),
+        json!([
+            {"type": "action", "action": "mail.reply", "args": []},
+            {"type": "action", "action": "mail.forward", "args": []},
+            {"type": "separator"},
+            {"type": "submenu", "label": "@menu.more", "items": [
+                {"type": "action", "action": "composer.set-mode", "args": ["plain"]},
+                {"type": "action", "action": "composer.set-mode", "args": ["html"]},
+                {"type": "hide", "action": "composer.set-mode", "args": ["html"]}
+            ]},
+            {"type": "separator"},
+            {"type": "action", "action": "print.message", "args": []},
+            {"type": "hide", "action": "print.message", "args": []},
+            {"type": "hide", "action": "mail.forward", "args": []},
+            {"type": "hide", "action": "plugin.example.translate", "args": []},
+            {"type": "hide", "action": "mail.forward", "args": []}
+        ]),
+        json!([
+            {"type": "action", "action": "mail.reply", "args": []},
+            {"type": "hide", "action": "mail.reply", "args": []}
+        ]),
+    ] {
+        let mut custom = layout.clone();
+        custom.menus.insert("context:vector".into(), from(&items));
+        v.case(
+            "resolveMenuItems",
+            json!([items, "reader"]),
+            menus::resolve_menu(&custom, "context:vector", "reader"),
+        );
+    }
     for binding in &layout.keys {
         for context in ["global", "list", "reader"] {
             v.case(
@@ -354,6 +399,36 @@ fn menus_vectors() {
         }
     }
     v.check("menus");
+}
+
+/// R10 (ADR 0264): the address of a `mailto:` link the mail frame reports.
+#[test]
+fn frame_vectors() {
+    let mut v = Vectors::default();
+    for href in [
+        "mailto:ann@example.com",
+        "MAILTO:ann@example.com?subject=Hi",
+        "mailto:ann%40example.com",
+        "mailto:a@example.com,b@example.org",
+        " mailto:ann@example.com ",
+        "mailto:?to=ann@example.com",
+        "mailto:not-an-address",
+        "mailto:a%2",
+        "mailto:a%zz@example.com",
+        "mailto:a%20b@example.com",
+        "mailto:J%C3%BCrgen@example.org",
+        "mailto:%FF@example.org",
+        "https://example.com/",
+        "mail",
+        "",
+    ] {
+        v.case(
+            "mailtoAddress",
+            json!([href]),
+            nail_api::mail_frame::mailto_address(href),
+        );
+    }
+    v.check("frame");
 }
 
 #[test]

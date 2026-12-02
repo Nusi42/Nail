@@ -9,8 +9,8 @@
 
 use nail_api::windows::WindowFrame;
 use nail_api::{
-    ActionDef, ActionItem, Breakpoint, LayoutNode, MenuItem, ToolbarItem, ToolbarOverflow,
-    ToolbarSettings,
+    ActionDef, ActionItem, Breakpoint, LayoutNode, MenuAnchor, MenuChanges, MenuItem, MenuItemRef,
+    ToolbarItem, ToolbarOverflow, ToolbarSettings,
 };
 use serde_json::Value;
 
@@ -343,9 +343,88 @@ fn menu_items(items: &[MenuItem], depth: usize, style: &Style) -> Option<String>
                 &menu_items(items, depth + 1, style)?,
             ),
             MenuItem::Header { label } => Line::new("header").arg(label).end(depth, style),
+            MenuItem::Slot { name } => Line::new("slot").arg(name).end(depth, style),
+            MenuItem::Hide(reference) => Line::new("hide")
+                .arg(&reference.action)
+                .json_args(&reference.args)?
+                .end(depth, style),
         });
     }
     Some(out)
+}
+
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "R10 contract: used by `menu_changes`, whose first caller is P1's write-back"
+    )
+)]
+/// An item reference as one action spec (`"composer.set-mode plain"`), the
+/// form of `move`'s `before=` / `after=` (R10). `None` for an argument the
+/// spec cannot hold (a string with a quote, an object, an array).
+fn item_spec(reference: &MenuItemRef) -> Option<String> {
+    let mut spec = reference.action.clone();
+    for arg in &reference.args {
+        spec.push(' ');
+        match arg {
+            Value::String(text) if text.contains('"') => return None,
+            Value::String(text) => {
+                spec.push('"');
+                spec.push_str(text);
+                spec.push('"');
+            }
+            Value::Number(n) => spec.push_str(&n.to_string()),
+            Value::Bool(_) | Value::Null | Value::Array(_) | Value::Object(_) => return None,
+        }
+    }
+    Some(spec)
+}
+
+/// `menu "<name>" extends="default" { hide …; move … }` (R10, ADR 0264).
+/// `None` when a reference cannot be written.
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "R10 contract: the menu editor's write-back (P1) is its first caller"
+    )
+)]
+pub(crate) fn menu_changes(
+    name: &str,
+    changes: &MenuChanges,
+    depth: usize,
+    style: &Style,
+) -> Option<String> {
+    let mut out = String::new();
+    for hide in &changes.hide {
+        out.push_str(&menu_items(
+            &[MenuItem::Hide(hide.clone())],
+            depth + 1,
+            style,
+        )?);
+    }
+    for change in &changes.moves {
+        let (key, anchor) = match &change.to {
+            MenuAnchor::Before(anchor) => ("before", anchor),
+            MenuAnchor::After(anchor) => ("after", anchor),
+        };
+        out.push_str(
+            &Line::new("move")
+                .arg(&change.item.action)
+                .json_args(&change.item.args)?
+                .prop_opt(key, Some(item_spec(anchor)?.as_str()))
+                .end(depth + 1, style),
+        );
+    }
+    let line = Line::new("menu")
+        .arg(name)
+        .prop_opt("extends", Some("default"));
+    Some(if out.is_empty() {
+        format!("{}{} {{}}{}", style.pad(depth), line.0, style.nl)
+    } else {
+        line.block(depth, style, &out)
+    })
 }
 
 /// `menu "<name>" { … }`.
@@ -428,6 +507,75 @@ pub(crate) fn section(name: &str, lines: &str, depth: usize, style: &Style) -> S
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// R10 (ADR 0264): slots, `hide` and sparse menu changes render as the
+    /// parser reads them.
+    #[test]
+    fn menu_slots_hides_and_changes_render_and_parse_back() {
+        let style = Style::default();
+        let items = vec![
+            MenuItem::Action(ActionItem::new("mail.reply")),
+            MenuItem::Slot {
+                name: "plugins".into(),
+            },
+            MenuItem::Hide(MenuItemRef {
+                action: "composer.set-mode".into(),
+                args: vec![json!("html")],
+            }),
+        ];
+        let full = menu("context:composer", &items, 1, &style).unwrap();
+        assert_eq!(
+            full,
+            "    menu \"context:composer\" {
+        item \"mail.reply\"
+        slot \"plugins\"
+        hide \"composer.set-mode\" \"html\"
+    }
+"
+        );
+        let changes = MenuChanges {
+            hide: vec![MenuItemRef::new("mail.forward")],
+            moves: vec![
+                nail_api::MenuMove {
+                    item: MenuItemRef::new("mail.archive"),
+                    to: MenuAnchor::Before(MenuItemRef::new("mail.reply")),
+                },
+                nail_api::MenuMove {
+                    item: MenuItemRef::new("print.message"),
+                    to: MenuAnchor::After(MenuItemRef {
+                        action: "composer.set-mode".into(),
+                        args: vec![json!("plain text"), json!(2)],
+                    }),
+                },
+            ],
+        };
+        let sparse = menu_changes("context:message-list.row", &changes, 1, &style).unwrap();
+        let text = format!(
+            "layout \"mine\" extends=\"default\" {{
+{full}{sparse}}}
+"
+        );
+        let file = crate::LayoutFile::parse(&text, "layout.kdl").unwrap();
+        assert_eq!(file.menus["context:composer"], items);
+        assert_eq!(file.menu_changes["context:message-list.row"], changes);
+        assert_eq!(
+            menu_changes("context:x", &MenuChanges::default(), 0, &style).unwrap(),
+            "menu \"context:x\" extends=\"default\" {}
+"
+        );
+        // An argument a spec cannot hold.
+        let quoted = MenuChanges {
+            hide: vec![],
+            moves: vec![nail_api::MenuMove {
+                item: MenuItemRef::new("a.b"),
+                to: MenuAnchor::After(MenuItemRef {
+                    action: "c.d".into(),
+                    args: vec![json!("say \"hi\"")],
+                }),
+            }],
+        };
+        assert_eq!(menu_changes("context:x", &quoted, 0, &style), None);
+    }
 
     #[test]
     fn hidden_nodes_render_with_the_property_m5d() {

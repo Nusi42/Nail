@@ -1059,7 +1059,11 @@ settings: JunkSettings, } | { "type": "ResetJunkClassifier",
 /**
  * The account.
  */
-account_id: AccountId, } | { "type": "SnoozeMessages", 
+account_id: AccountId, } | { "type": "RunJunkFilter", 
+/**
+ * What to check.
+ */
+targets: Array<MessageTarget>, } | { "type": "SnoozeMessages", 
 /**
  * The messages.
  */

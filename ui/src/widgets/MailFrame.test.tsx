@@ -122,7 +122,7 @@ describe("the local mail frame", () => {
     expect(seen).toHaveBeenCalledTimes(1);
     const event = seen.mock.calls[0]?.[0] as CustomEvent;
     expect(event.target).toBe(frame);
-    expect(event.detail).toEqual({ x: 5, y: 7, button: 2, text: "Hi" });
+    expect(event.detail).toEqual({ x: 5, y: 7, button: 2, text: "Hi", link: null, address: null });
   });
 });
 

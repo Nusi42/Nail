@@ -258,6 +258,34 @@ pub enum LayoutPatch {
         /// Where the item is.
         from: ToolbarSlot,
     },
+
+    // --- R10 (ADR 0264): the menu editor ---
+    /// Customize a menu the default layout has: which entries show and in
+    /// which order. The core compares the wish with the default menu and
+    /// writes only the differences as a sparse override (`menu "<name>"
+    /// extends="default" { hide …; move … }`, [`crate::MenuChanges`]), so
+    /// later changes of the default menu still arrive; nothing different
+    /// removes the override. In a file without `extends` the menu is
+    /// written out whole. `invalid_request` with
+    /// [`EditIssue::UnknownMenu`] for a menu the default layout lacks.
+    CustomizeMenu {
+        /// The menu name, e.g. `"context:message-list.row"`.
+        menu: String,
+        /// The menu's action items in the wanted order, depth first (items
+        /// of submenus where they stand); separators, headings and slots
+        /// stay where the default has them. Items left out keep their
+        /// default place.
+        order: Vec<crate::MenuItemRef>,
+        /// Entries to hide (layout items and plug-in commands).
+        hide: Vec<crate::MenuItemRef>,
+    },
+    /// Restore a menu to the default layout's version: the file's
+    /// definition or override of it is removed from a sparse file, replaced
+    /// by the default in a full one.
+    ResetMenu {
+        /// The menu name.
+        menu: String,
+    },
 }
 
 impl LayoutPatch {
@@ -281,6 +309,8 @@ impl LayoutPatch {
             Self::MoveToolbarItem { .. } => EditKind::MoveToolbarItem,
             Self::AddToolbarItem { .. } => EditKind::AddToolbarItem,
             Self::RemoveToolbarItem { .. } => EditKind::RemoveToolbarItem,
+            Self::CustomizeMenu { .. } => EditKind::CustomizeMenu,
+            Self::ResetMenu { .. } => EditKind::ResetMenu,
         }
     }
 

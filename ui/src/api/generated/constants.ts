@@ -432,7 +432,22 @@ export const SMART_FOLDERS_SECTION_ID = "smart-folders" as const;
 export const CONTEXT_MENU_PREFIX = "context:" as const;
 
 /** Parts with context menus → the key context whose shortcuts they show. */
-export const CONTEXT_MENU_PARTS = {"calendar-list.calendar":"calendar","composer":"composer","folder-tree":"global","folder-tree.account":"global","folder-tree.folder":"global","message-list.row":"list","message-view":"reader","message-view.attachment":"reader","nav-rail":"global","text":"global","thread-view.message":"reader"} as const;
+export const CONTEXT_MENU_PARTS = {"calendar-list.calendar":"calendar","calendar.event":"calendar","composer":"composer","contacts.row":"contacts","folder-tree":"global","folder-tree.account":"global","folder-tree.folder":"global","message-list.row":"list","message-view":"reader","message-view.address":"reader","message-view.attachment":"reader","message-view.link":"reader","nav-rail":"global","tasks.row":"tasks","text":"global","thread-view.message":"reader"} as const;
+
+/** The slot of plug-in commands in a menu (`slot "plugins"`, R10). */
+export const PLUGIN_MENU_SLOT = "plugins" as const;
+
+/** The names a menu's `slot` may have (R10). */
+export const MENU_SLOTS = ["plugins"] as const;
+
+/** A plug-in with at most this many entries in a menu shows them inline; more go into a submenu named after it. */
+export const PLUGIN_SLOT_INLINE_MAX = 2 as const;
+
+/** With more plug-in entries than this in one menu, all go into one Plug-ins submenu. */
+export const PLUGIN_SLOT_FLAT_MAX = 4 as const;
+
+/** Most entries one plug-in adds to one menu. */
+export const PLUGIN_SLOT_PER_PLUGIN_MAX = 8 as const;
 
 /** Most window kinds remembered; a new kind beyond it is refused. */
 export const MAX_WINDOW_STATES = 256 as const;
@@ -517,6 +532,9 @@ export const FRAME_PARENT_ATTRIBUTE = "data-nail-parent" as const;
 
 /** `type` of the message a mail frame posts for a context menu. */
 export const FRAME_MENU_MESSAGE = "nail-frame-menu" as const;
+
+/** Longest link text a mail frame reports with a context menu (characters, R10). */
+export const MAX_FRAME_LINK_TEXT = 200 as const;
 
 /** `type` of the message the reader posts to a mail frame to select its text. */
 export const FRAME_SELECT_ALL_MESSAGE = "nail-frame-select-all" as const;
@@ -739,6 +757,9 @@ export const WEEKDAY_VALUES = ["mon","tue","wed","thu","fri","sat","sun"] as con
 
 /** Every `NotifyFolders`, in the contract's order. */
 export const NOTIFY_FOLDERS_VALUES = ["inbox","all"] as const satisfies readonly NotifyFolders[];
+
+/** Fluent id of the error RunJunkFilter answers when no account of its targets has a ready classifier. */
+export const JUNK_RUN_NOT_READY = "junk-run-issue-not-ready" as const;
 
 /** IMAP keyword of messages marked or classified as junk. */
 export const JUNK_KEYWORD = "$Junk" as const;
@@ -1149,16 +1170,16 @@ export const HISTORY_SCOPE_VALUES = ["layout","appearance"] as const satisfies r
 export const HISTORY_SCOPE_MESSAGE_IDS = {"appearance":"history-scope-appearance","layout":"history-scope-layout"} as const satisfies Readonly<Record<HistoryScope, string>>;
 
 /** Every `EditKind`, in the contract's order. */
-export const EDIT_KIND_VALUES = ["split-sizes","column-order","toolbar-order","add-key-binding","remove-key-binding","reset-toolbar","reset-key-binding","move-pane","swap-panes","add-widget","remove-node","set-hidden","apply-preset","reset-window","move-toolbar-item","add-toolbar-item","remove-toolbar-item","layout-edits","set-theme","set-theme-preferences","edit-theme","duplicate-theme","rename-theme","delete-theme","merge","revert"] as const satisfies readonly EditKind[];
+export const EDIT_KIND_VALUES = ["split-sizes","column-order","toolbar-order","add-key-binding","remove-key-binding","reset-toolbar","reset-key-binding","move-pane","swap-panes","add-widget","remove-node","set-hidden","apply-preset","reset-window","move-toolbar-item","add-toolbar-item","remove-toolbar-item","customize-menu","reset-menu","layout-edits","set-theme","set-theme-preferences","edit-theme","duplicate-theme","rename-theme","delete-theme","merge","revert"] as const satisfies readonly EditKind[];
 
 /** The Fluent id of each `EditKind`'s label. */
-export const EDIT_KIND_MESSAGE_IDS = {"add-key-binding":"edit-kind-add-key-binding","add-toolbar-item":"edit-kind-add-toolbar-item","add-widget":"edit-kind-add-widget","apply-preset":"edit-kind-apply-preset","column-order":"edit-kind-column-order","delete-theme":"edit-kind-delete-theme","duplicate-theme":"edit-kind-duplicate-theme","edit-theme":"edit-kind-edit-theme","layout-edits":"edit-kind-layout-edits","merge":"edit-kind-merge","move-pane":"edit-kind-move-pane","move-toolbar-item":"edit-kind-move-toolbar-item","remove-key-binding":"edit-kind-remove-key-binding","remove-node":"edit-kind-remove-node","remove-toolbar-item":"edit-kind-remove-toolbar-item","rename-theme":"edit-kind-rename-theme","reset-key-binding":"edit-kind-reset-key-binding","reset-toolbar":"edit-kind-reset-toolbar","reset-window":"edit-kind-reset-window","revert":"edit-kind-revert","set-hidden":"edit-kind-set-hidden","set-theme":"edit-kind-set-theme","set-theme-preferences":"edit-kind-set-theme-preferences","split-sizes":"edit-kind-split-sizes","swap-panes":"edit-kind-swap-panes","toolbar-order":"edit-kind-toolbar-order"} as const satisfies Readonly<Record<EditKind, string>>;
+export const EDIT_KIND_MESSAGE_IDS = {"add-key-binding":"edit-kind-add-key-binding","add-toolbar-item":"edit-kind-add-toolbar-item","add-widget":"edit-kind-add-widget","apply-preset":"edit-kind-apply-preset","column-order":"edit-kind-column-order","customize-menu":"edit-kind-customize-menu","delete-theme":"edit-kind-delete-theme","duplicate-theme":"edit-kind-duplicate-theme","edit-theme":"edit-kind-edit-theme","layout-edits":"edit-kind-layout-edits","merge":"edit-kind-merge","move-pane":"edit-kind-move-pane","move-toolbar-item":"edit-kind-move-toolbar-item","remove-key-binding":"edit-kind-remove-key-binding","remove-node":"edit-kind-remove-node","remove-toolbar-item":"edit-kind-remove-toolbar-item","rename-theme":"edit-kind-rename-theme","reset-key-binding":"edit-kind-reset-key-binding","reset-menu":"edit-kind-reset-menu","reset-toolbar":"edit-kind-reset-toolbar","reset-window":"edit-kind-reset-window","revert":"edit-kind-revert","set-hidden":"edit-kind-set-hidden","set-theme":"edit-kind-set-theme","set-theme-preferences":"edit-kind-set-theme-preferences","split-sizes":"edit-kind-split-sizes","swap-panes":"edit-kind-swap-panes","toolbar-order":"edit-kind-toolbar-order"} as const satisfies Readonly<Record<EditKind, string>>;
 
 /** Every `EditIssue`, in the contract's order. */
-export const EDIT_ISSUE_VALUES = ["conflict","nothing-to-undo","nothing-to-redo","node-not-found","invalid-placement","unknown-widget","unknown-preset","preset-pane-missing","toolbar-slot-invalid","not-editable","theme-exists","theme-not-found","invalid-theme-name","invalid-token","invalid-part"] as const satisfies readonly EditIssue[];
+export const EDIT_ISSUE_VALUES = ["conflict","nothing-to-undo","nothing-to-redo","node-not-found","invalid-placement","unknown-widget","unknown-preset","preset-pane-missing","toolbar-slot-invalid","not-editable","theme-exists","theme-not-found","invalid-theme-name","invalid-token","invalid-part","unknown-menu"] as const satisfies readonly EditIssue[];
 
 /** The Fluent id of each `EditIssue`'s label. */
-export const EDIT_ISSUE_MESSAGE_IDS = {"conflict":"edit-issue-conflict","invalid-part":"edit-issue-invalid-part","invalid-placement":"edit-issue-invalid-placement","invalid-theme-name":"edit-issue-invalid-theme-name","invalid-token":"edit-issue-invalid-token","node-not-found":"edit-issue-node-not-found","not-editable":"edit-issue-not-editable","nothing-to-redo":"edit-issue-nothing-to-redo","nothing-to-undo":"edit-issue-nothing-to-undo","preset-pane-missing":"edit-issue-preset-pane-missing","theme-exists":"edit-issue-theme-exists","theme-not-found":"edit-issue-theme-not-found","toolbar-slot-invalid":"edit-issue-toolbar-slot-invalid","unknown-preset":"edit-issue-unknown-preset","unknown-widget":"edit-issue-unknown-widget"} as const satisfies Readonly<Record<EditIssue, string>>;
+export const EDIT_ISSUE_MESSAGE_IDS = {"conflict":"edit-issue-conflict","invalid-part":"edit-issue-invalid-part","invalid-placement":"edit-issue-invalid-placement","invalid-theme-name":"edit-issue-invalid-theme-name","invalid-token":"edit-issue-invalid-token","node-not-found":"edit-issue-node-not-found","not-editable":"edit-issue-not-editable","nothing-to-redo":"edit-issue-nothing-to-redo","nothing-to-undo":"edit-issue-nothing-to-undo","preset-pane-missing":"edit-issue-preset-pane-missing","theme-exists":"edit-issue-theme-exists","theme-not-found":"edit-issue-theme-not-found","toolbar-slot-invalid":"edit-issue-toolbar-slot-invalid","unknown-menu":"edit-issue-unknown-menu","unknown-preset":"edit-issue-unknown-preset","unknown-widget":"edit-issue-unknown-widget"} as const satisfies Readonly<Record<EditIssue, string>>;
 
 /** Every `MailActionKind`, in the contract's order. */
 export const MAIL_ACTION_KIND_VALUES = ["archive","trash","delete-permanently","move","mark-read","mark-unread","flag","unflag","tags","snooze","junk","not-junk"] as const satisfies readonly MailActionKind[];

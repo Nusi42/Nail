@@ -489,6 +489,11 @@ impl Service {
             | Request::ResolveMailTargets { targets, action } => {
                 self.check_mail_targets(access, targets, action).await
             }
+            // R10: the junk filter reaches what marking as junk reaches.
+            Request::RunJunkFilter { targets } => {
+                self.check_mail_targets(access, targets, &MailAction::Junk { junk: true })
+                    .await
+            }
             // Only the session's own batches (the undo runs as the
             // session's actor; another actor's batch answers like an
             // expired one).

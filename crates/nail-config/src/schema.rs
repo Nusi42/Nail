@@ -348,6 +348,40 @@ pub(crate) enum MenuItemSchema {
         /// Label.
         label: String,
     },
+    /// `slot "plugins"` (R10, ADR 0264): the plug-ins' commands for this
+    /// menu, filled at run time (not in a toolbar's "More" menu).
+    Slot {
+        /// The slot's name (`plugins`).
+        name: String,
+    },
+    /// `hide "<action> <args>…"` (R10): leave out every entry of the action
+    /// (with these arguments, if any), plug-in commands too.
+    Hide {
+        /// Action id and arguments.
+        action: String,
+    },
+}
+
+/// `menu "<name>" extends="default" { hide "<action>"; move "<action>"
+/// before="<action>" | after="<action>" }` (R10, ADR 0264): only what
+/// differs from the default menu.
+#[derive(JsonSchema)]
+pub(crate) struct MenuChangesSchema {
+    /// Entries to leave out.
+    hide: Vec<String>,
+    /// Entries moved, in order.
+    moves: Vec<MenuMoveSchema>,
+}
+
+/// `move "<action>" before="<action>"` or `after="<action>"`.
+#[derive(JsonSchema)]
+pub(crate) struct MenuMoveSchema {
+    /// The item moved (action id and arguments).
+    item: String,
+    /// Put it directly before this item.
+    before: Option<String>,
+    /// Put it directly after this item.
+    after: Option<String>,
 }
 
 /// `preset "<id>" window="<window>" label=… icon=… { <arrangement> }` of the

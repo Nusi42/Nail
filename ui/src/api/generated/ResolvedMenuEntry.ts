@@ -38,4 +38,8 @@ items: Array<ResolvedMenuEntry>, } | { "type": "header",
 /**
  * Label (literal or `@message.id`).
  */
-label: string, };
+label: string, } | { "type": "slot", 
+/**
+ * The slot's name.
+ */
+name: string, };

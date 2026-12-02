@@ -1596,6 +1596,192 @@
       "alias_of": null,
       "args": []
     },
+    "folder.mark-all-read": {
+      "label": "@mail-menus.action.folder-mark-all-read",
+      "icon": "mail-check",
+      "alias_of": null,
+      "args": []
+    },
+    "folder.empty": {
+      "label": "@mail-menus.action.folder-empty",
+      "icon": "trash",
+      "alias_of": null,
+      "args": []
+    },
+    "folder.toggle-favorite": {
+      "label": "@mail-menus.action.folder-toggle-favorite",
+      "icon": "star",
+      "alias_of": null,
+      "args": []
+    },
+    "folder.properties": {
+      "label": "@mail-menus.action.folder-properties",
+      "icon": "info",
+      "alias_of": null,
+      "args": []
+    },
+    "junk.run": {
+      "label": "@mail-menus.action.junk-run",
+      "icon": "shield-check",
+      "alias_of": null,
+      "args": []
+    },
+    "junk.run-folder": {
+      "label": "@mail-menus.action.junk-run-folder",
+      "icon": "shield-check",
+      "alias_of": null,
+      "args": []
+    },
+    "mail.open-window": {
+      "label": "@mail-menus.action.open-window",
+      "icon": "app-window",
+      "alias_of": null,
+      "args": []
+    },
+    "search.from-sender": {
+      "label": "@mail-menus.action.search-from-sender",
+      "icon": "user",
+      "alias_of": null,
+      "args": []
+    },
+    "search.same-subject": {
+      "label": "@mail-menus.action.search-same-subject",
+      "icon": "search",
+      "alias_of": null,
+      "args": []
+    },
+    "attachment.open": {
+      "label": "@mail-menus.action.attachment-open",
+      "icon": "file",
+      "alias_of": null,
+      "args": []
+    },
+    "attachment.save": {
+      "label": "@mail-menus.action.attachment-save",
+      "icon": "download",
+      "alias_of": null,
+      "args": []
+    },
+    "attachment.save-all": {
+      "label": "@mail-menus.action.attachment-save-all",
+      "icon": "hard-drive-download",
+      "alias_of": null,
+      "args": []
+    },
+    "link.open": {
+      "label": "@mail-menus.action.link-open",
+      "icon": "external-link",
+      "alias_of": null,
+      "args": []
+    },
+    "link.copy": {
+      "label": "@mail-menus.action.link-copy",
+      "icon": "link",
+      "alias_of": null,
+      "args": []
+    },
+    "address.compose": {
+      "label": "@mail-menus.action.address-compose",
+      "icon": "mail-plus",
+      "alias_of": null,
+      "args": []
+    },
+    "address.copy": {
+      "label": "@mail-menus.action.address-copy",
+      "icon": "copy",
+      "alias_of": null,
+      "args": []
+    },
+    "address.add-contact": {
+      "label": "@mail-menus.action.address-add-contact",
+      "icon": "user-plus",
+      "alias_of": null,
+      "args": []
+    },
+    "event.open": {
+      "label": "@pim-menus.action.event-open",
+      "icon": "calendar",
+      "alias_of": null,
+      "args": []
+    },
+    "event.edit": {
+      "label": "@pim-menus.action.event-edit",
+      "icon": "pencil",
+      "alias_of": null,
+      "args": []
+    },
+    "event.duplicate": {
+      "label": "@pim-menus.action.event-duplicate",
+      "icon": "copy",
+      "alias_of": null,
+      "args": []
+    },
+    "event.delete": {
+      "label": "@pim-menus.action.event-delete",
+      "icon": "trash",
+      "alias_of": null,
+      "args": []
+    },
+    "contact.open": {
+      "label": "@pim-menus.action.contact-open",
+      "icon": "contact",
+      "alias_of": null,
+      "args": []
+    },
+    "contact.edit": {
+      "label": "@pim-menus.action.contact-edit",
+      "icon": "pencil",
+      "alias_of": null,
+      "args": []
+    },
+    "contact.compose": {
+      "label": "@pim-menus.action.contact-compose",
+      "icon": "mail-plus",
+      "alias_of": null,
+      "args": []
+    },
+    "contact.export": {
+      "label": "@pim-menus.action.contact-export",
+      "icon": "upload",
+      "alias_of": null,
+      "args": []
+    },
+    "contact.delete": {
+      "label": "@pim-menus.action.contact-delete",
+      "icon": "trash",
+      "alias_of": null,
+      "args": []
+    },
+    "task.edit": {
+      "label": "@pim-menus.action.task-edit",
+      "icon": "pencil",
+      "alias_of": null,
+      "args": []
+    },
+    "task.complete": {
+      "label": "@pim-menus.action.task-complete",
+      "icon": "square-check-big",
+      "alias_of": null,
+      "args": []
+    },
+    "task.due-today": {
+      "label": "@pim-menus.action.task-due-today",
+      "icon": "calendar-check",
+      "alias_of": null,
+      "args": []
+    },
+    "task.delete": {
+      "label": "@pim-menus.action.task-delete",
+      "icon": "trash",
+      "alias_of": null,
+      "args": []
+    },
+    "menu.customize": {
+      "label": "@menus-editor.action.customize",
+      "icon": "sliders-horizontal",
+      "alias_of": null,
+      "args": []
+    },
     "palette.clear-recent": {
       "label": null,
       "icon": "rotate-ccw",
@@ -2808,6 +2994,13 @@
         "type": "separator"
       },
       {
+        "type": "slot",
+        "name": "plugins"
+      },
+      {
+        "type": "separator"
+      },
+      {
         "type": "action",
         "action": "list.select-all",
         "args": [],
@@ -2901,6 +3094,13 @@
         "args": [],
         "label": null,
         "icon": null
+      },
+      {
+        "type": "separator"
+      },
+      {
+        "type": "slot",
+        "name": "plugins"
       }
     ],
     "context:message-view": [
@@ -3095,6 +3295,13 @@
         "args": [],
         "label": null,
         "icon": null
+      },
+      {
+        "type": "separator"
+      },
+      {
+        "type": "slot",
+        "name": "plugins"
       }
     ],
     "context:folder-tree.folder": [
@@ -3173,6 +3380,13 @@
         "args": [],
         "label": null,
         "icon": null
+      },
+      {
+        "type": "separator"
+      },
+      {
+        "type": "slot",
+        "name": "plugins"
       }
     ],
     "context:folder-tree.account": [
@@ -3210,6 +3424,13 @@
         "args": [],
         "label": null,
         "icon": null
+      },
+      {
+        "type": "separator"
+      },
+      {
+        "type": "slot",
+        "name": "plugins"
       },
       {
         "type": "separator"
@@ -3266,6 +3487,13 @@
         "args": [],
         "label": null,
         "icon": null
+      },
+      {
+        "type": "separator"
+      },
+      {
+        "type": "slot",
+        "name": "plugins"
       }
     ],
     "context:nav-rail.account": [
@@ -3308,6 +3536,13 @@
         "args": [],
         "label": null,
         "icon": null
+      },
+      {
+        "type": "separator"
+      },
+      {
+        "type": "slot",
+        "name": "plugins"
       }
     ],
     "context:folder-tree": [
@@ -3334,6 +3569,13 @@
         "args": [],
         "label": null,
         "icon": null
+      },
+      {
+        "type": "separator"
+      },
+      {
+        "type": "slot",
+        "name": "plugins"
       }
     ],
     "context:text": [
@@ -3367,6 +3609,13 @@
         "args": [],
         "label": null,
         "icon": null
+      },
+      {
+        "type": "separator"
+      },
+      {
+        "type": "slot",
+        "name": "plugins"
       }
     ],
     "context:toolbar": [
@@ -3376,6 +3625,13 @@
         "args": [],
         "label": null,
         "icon": null
+      },
+      {
+        "type": "separator"
+      },
+      {
+        "type": "slot",
+        "name": "plugins"
       }
     ]
   },

@@ -37,6 +37,7 @@ import { BULK_CONFIRM_DIALOG } from "./bulk";
 import { BulkConfirmDialog } from "./BulkConfirm";
 import { isMisplacedInDrafts, runMailAction } from "./run";
 import { MailActionToast } from "./Toast";
+import { r10MailActions } from "./r10";
 
 /** Selects the whole message list, rows not loaded yet included (R5). */
 export const SELECT_ALL_ACTION = "list.select-all";
@@ -51,6 +52,8 @@ export const MOVE_OUT_OF_DRAFTS_ACTION = "mail.move-out-of-drafts";
 
 export const widgets: Feature["widgets"] = {};
 export const actions: Feature["actions"] = {
+  // R10 (ADR 0264): disabled until the package implements them.
+  ...r10MailActions,
   [SELECT_ALL_ACTION]: {
     run: (ctx) => {
       listSelectionFor(ctx.store).getState().selectAll();

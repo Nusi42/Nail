@@ -35,9 +35,10 @@
 //!   (`preventDefault`); the reader follows the link. The numbering is the
 //!   core's (`nail_mime::links`): the position among the document's
 //!   `a[href]`.
-//! * [`FRAME_MENU_MESSAGE`] `{x, y, button, text}` — a `contextmenu` (never
-//!   the browser's menu, ADR 0184): the point in the frame, the button
-//!   (`0` with `x = y = 0` for the keyboard) and the selected text.
+//! * [`FRAME_MENU_MESSAGE`] `{x, y, button, text, link}` — a `contextmenu`
+//!   (never the browser's menu, ADR 0184): the point in the frame, the
+//!   button (`0` with `x = y = 0` for the keyboard), the selected text and
+//!   (R10, ADR 0264) the link under the pointer ([`FrameMenuReport`]).
 //!
 //! It accepts one message, only from its parent window and origin:
 //! [`FRAME_SELECT_ALL_MESSAGE`] selects the document's body (the text
@@ -50,7 +51,9 @@ use std::sync::LazyLock;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use ts_rs::TS;
 
 pub use crate::remote_content::{FRAME_HEIGHT_MESSAGE, FRAME_LINK_MESSAGE, MAX_FRAME_HEIGHT};
 
@@ -61,6 +64,83 @@ pub const FRAME_PARENT_ATTRIBUTE: &str = "data-nail-parent";
 /// `type` of the message a mail frame posts for a `contextmenu`:
 /// `{"type": "nail-frame-menu", "x", "y", "button", "text"}`.
 pub const FRAME_MENU_MESSAGE: &str = "nail-frame-menu";
+
+/// What a mail frame posts for a `contextmenu` ([`FRAME_MENU_MESSAGE`],
+/// beside `type`). R10 (ADR 0264) adds `link`: the reader opens the link
+/// menu (`context:message-view.link`) for it, or the address menu
+/// (`context:message-view.address`) when its `href` is a `mailto:` address
+/// ([`mailto_address`]); without a link (or with selected text) the text
+/// menu, as before.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+pub struct FrameMenuReport {
+    /// The point in the frame's viewport (`0` from the keyboard).
+    pub x: f64,
+    /// The point in the frame's viewport (`0` from the keyboard).
+    pub y: f64,
+    /// `MouseEvent.button` of the `contextmenu` event.
+    pub button: i32,
+    /// The frame's selected text (empty when none).
+    pub text: String,
+    /// The link (`closest("a[href]")`) the menu was asked for on; absent or
+    /// `null` when none. Frames from before R10 never send it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub link: Option<FrameMenuLink>,
+}
+
+/// The link of a [`FrameMenuReport`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct FrameMenuLink {
+    /// The link's `href` attribute as written in the mail (the reader
+    /// opens it with `OpenLink`, ADR 0206; never the frame).
+    pub href: String,
+    /// Its number among the document's `a[href]`, as for
+    /// [`FRAME_LINK_MESSAGE`] (the core's numbering, `nail_mime::links`).
+    pub index: i32,
+    /// The link's text (`textContent`, whitespace collapsed and trimmed,
+    /// at most [`MAX_FRAME_LINK_TEXT`] characters): the name of a `mailto:`
+    /// address.
+    pub text: String,
+}
+
+/// Longest [`FrameMenuLink::text`] a frame sends (characters).
+pub const MAX_FRAME_LINK_TEXT: usize = 200;
+
+/// The address a `mailto:` link names (R10): the first address of its
+/// path, percent-decoded; `None` for other links or without an address.
+/// The UI has the same rule (`mailtoAddress` in `ui/src/theme/frameHeight.ts`,
+/// pinned by the ts-vectors `frame`).
+pub fn mailto_address(href: &str) -> Option<String> {
+    let rest = href.trim();
+    let scheme = rest.get(..7)?;
+    if !scheme.eq_ignore_ascii_case("mailto:") {
+        return None;
+    }
+    let path = rest[7..].split('?').next().unwrap_or_default();
+    let first = path.split(',').next().unwrap_or_default();
+    let decoded = percent_decode(first)?;
+    let address = decoded.trim();
+    (address.contains('@') && !address.contains(char::is_whitespace)).then(|| address.to_owned())
+}
+
+/// `%XX` decoding of UTF-8; `None` for a malformed escape or bytes that are
+/// not UTF-8.
+fn percent_decode(text: &str) -> Option<String> {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while let Some(&b) = bytes.get(i) {
+        if b == b'%' {
+            let hex = text.get(i + 1..i + 3)?;
+            out.push(u8::from_str_radix(hex, 16).ok()?);
+            i += 3;
+        } else {
+            out.push(b);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
+}
 
 /// `type` of the message the reader posts to a mail frame to select its
 /// whole text (the text menu's "Select all").
@@ -110,6 +190,50 @@ pub fn frame_script_source() -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn the_menu_report_carries_an_optional_link() {
+        let before_r10: FrameMenuReport = serde_json::from_value(json!({
+            "type": FRAME_MENU_MESSAGE, "x": 12, "y": 30, "button": 2, "text": "Hi"
+        }))
+        .unwrap();
+        assert_eq!(before_r10.link, None);
+        assert!((before_r10.x - 12.0).abs() < f64::EPSILON);
+        let on_link: FrameMenuReport = serde_json::from_value(json!({
+            "x": 1, "y": 2, "button": 2, "text": "",
+            "link": {"href": "mailto:ann@example.com", "index": 3, "text": "Ann"}
+        }))
+        .unwrap();
+        assert_eq!(
+            on_link.link,
+            Some(FrameMenuLink {
+                href: "mailto:ann@example.com".into(),
+                index: 3,
+                text: "Ann".into(),
+            })
+        );
+    }
+
+    #[test]
+    fn mailto_links_name_their_first_address() {
+        for (href, expected) in [
+            ("mailto:ann@example.com", Some("ann@example.com")),
+            ("MAILTO:ann@example.com?subject=Hi", Some("ann@example.com")),
+            ("mailto:ann%40example.com", Some("ann@example.com")),
+            ("mailto:a@example.com,b@example.org", Some("a@example.com")),
+            (" mailto:ann@example.com ", Some("ann@example.com")),
+            ("mailto:?to=ann@example.com", None),
+            ("mailto:not-an-address", None),
+            ("mailto:a%2", None),
+            ("mailto:a%20b@example.com", None),
+            ("https://example.com/", None),
+            ("mail", None),
+            ("", None),
+        ] {
+            assert_eq!(mailto_address(href).as_deref(), expected, "{href}");
+        }
+    }
 
     #[test]
     fn the_frame_script_speaks_the_contract() {

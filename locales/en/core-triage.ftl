@@ -24,3 +24,6 @@ snooze-error-store = The snooze could not be saved.
 # Junk settings the core refuses (JunkIssue::message_id; the other issues'
 # texts are in triage.ftl). R8.
 junk-issue-ham-cutoff = Choose a "not junk" limit below the junk threshold.
+
+# The junk filter run on demand (RunJunkFilter, nail_api::triage::JUNK_RUN_NOT_READY). R10.
+junk-run-issue-not-ready = The junk filter needs more training first: mark some messages as junk and some as not junk.

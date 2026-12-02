@@ -26,6 +26,14 @@
         "$ref": "#/$defs/KeyDef"
       }
     },
+    "menu-changes": {
+      "description": "`menu \"<name>\" extends=\"default\" { hide …; move … }` (R10, ADR\n0264): sparse changes of a base menu, applied by [`Self::merge`]\n(`menu_changes.rs`). Only in a file that extends the defaults.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/MenuChangesSchema"
+      },
+      "default": {}
+    },
     "menus": {
       "description": "`menu \"app\" | \"context:<part>\" { item …; separator; submenu \"<label>\" { … } }`;\nreplaces a base menu of the same name.",
       "type": "object",
@@ -258,6 +266,30 @@
         "key"
       ]
     },
+    "MenuChangesSchema": {
+      "description": "`menu \"<name>\" extends=\"default\" { hide \"<action>\"; move \"<action>\"\nbefore=\"<action>\" | after=\"<action>\" }` (R10, ADR 0264): only what\ndiffers from the default menu.",
+      "type": "object",
+      "properties": {
+        "hide": {
+          "description": "Entries to leave out.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "moves": {
+          "description": "Entries moved, in order.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MenuMoveSchema"
+          }
+        }
+      },
+      "required": [
+        "hide",
+        "moves"
+      ]
+    },
     "MenuItemSchema": {
       "description": "A menu entry.",
       "oneOf": [
@@ -349,7 +381,70 @@
             "type",
             "label"
           ]
+        },
+        {
+          "description": "`slot \"plugins\"` (R10, ADR 0264): the plug-ins' commands for this\nmenu, filled at run time (not in a toolbar's \"More\" menu).",
+          "type": "object",
+          "properties": {
+            "name": {
+              "description": "The slot's name (`plugins`).",
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "slot"
+            }
+          },
+          "required": [
+            "type",
+            "name"
+          ]
+        },
+        {
+          "description": "`hide \"<action> <args>…\"` (R10): leave out every entry of the action\n(with these arguments, if any), plug-in commands too.",
+          "type": "object",
+          "properties": {
+            "action": {
+              "description": "Action id and arguments.",
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "hide"
+            }
+          },
+          "required": [
+            "type",
+            "action"
+          ]
         }
+      ]
+    },
+    "MenuMoveSchema": {
+      "description": "`move \"<action>\" before=\"<action>\"` or `after=\"<action>\"`.",
+      "type": "object",
+      "properties": {
+        "after": {
+          "description": "Put it directly after this item.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "before": {
+          "description": "Put it directly before this item.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "item": {
+          "description": "The item moved (action id and arguments).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "item"
       ]
     },
     "NodeSchema": {

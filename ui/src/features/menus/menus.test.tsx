@@ -158,6 +158,9 @@ describe("context targets", () => {
       "palette.open",
       // R9 (ADR 0263): About Nail from the rail.
       "system.about",
+      // R10 (ADR 0264): the plug-ins' commands for the menu.
+      "separator",
+      "slot",
     ]);
     document.body.innerHTML = "";
   });

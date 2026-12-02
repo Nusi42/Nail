@@ -25,6 +25,7 @@ use crate::kdl_util::{children, is_kebab};
 use crate::l10n::msg;
 use crate::layout::normalize_key;
 use crate::layout_edit;
+use crate::menu_changes;
 use crate::render;
 use crate::{DEFAULT_LAYOUT_KDL, LayoutFile, default_layout, parse_layout_all};
 
@@ -256,6 +257,11 @@ impl LayoutEditor {
             LayoutPatch::RemoveToolbarItem { toolbar, from } => {
                 layout_edit::remove_toolbar_item(self, toolbar, *from)
             }
+            // R10 (ADR 0264): the menu editor (`menu_changes.rs`).
+            LayoutPatch::CustomizeMenu { menu, order, hide } => {
+                menu_changes::customize_menu(self, menu, order, hide)
+            }
+            LayoutPatch::ResetMenu { menu } => menu_changes::reset_menu(self, menu),
             LayoutPatch::SplitSizes { node, sizes } => {
                 for size in sizes {
                     if size.is_empty() || size.contains(char::is_whitespace) {

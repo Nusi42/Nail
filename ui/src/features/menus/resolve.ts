@@ -10,13 +10,17 @@
  * - separators are normalized (no leading, trailing or doubled ones) and
  *   empty submenus are dropped; a menu without any action is `null`;
  * - headings (M5b) are kept only when an action or submenu follows them
- *   before the next heading or separator.
+ *   before the next heading or separator;
+ * - R10 (ADR 0264): a `slot` stays in place (it counts as an entry) for
+ *   {@link expandSlots}; `hide` entries leave out the actions they match
+ *   anywhere in the menu and are passed on as `hidden`.
  */
 import {
   CONTEXT_MENU_PARTS,
   CONTEXT_MENU_PREFIX,
   type JsonValue,
   type MenuItem,
+  type MenuItemRef,
   type ResolvedLayout,
   type ResolvedMenu,
   type ResolvedMenuEntry,
@@ -62,7 +66,35 @@ function pushSeparator(out: ResolvedMenuEntry[]): void {
 function finished(out: ResolvedMenuEntry[]): ResolvedMenuEntry[] {
   dropOrphanHeader(out);
   if (out[out.length - 1]?.type === "separator") out.pop();
-  if (!out.some((e) => e.type === "action" || e.type === "submenu")) return [];
+  if (!out.some((e) => e.type === "action" || e.type === "submenu" || e.type === "slot")) {
+    return [];
+  }
+  return out;
+}
+
+/**
+ * Whether a `hide` / `move` reference means an item of `action` with
+ * `args`: the same action, and the same arguments unless it names none
+ * (`MenuItemRef::matches`, R10).
+ */
+export function menuItemRefMatches(
+  ref: MenuItemRef,
+  action: string,
+  args: readonly JsonValue[],
+): boolean {
+  return ref.action === action && (ref.args.length === 0 || sameJson(ref.args, args));
+}
+
+/** The `hide` references of a menu and its submenus, in file order without repeats. */
+function collectHidden(items: readonly MenuItem[], out: MenuItemRef[]): MenuItemRef[] {
+  for (const item of items) {
+    if (item.type === "hide") {
+      const ref: MenuItemRef = { action: item.action, args: item.args };
+      if (!out.some((h) => h.action === ref.action && sameJson(h.args, ref.args))) out.push(ref);
+    } else if (item.type === "submenu") {
+      collectHidden(item.items, out);
+    }
+  }
   return out;
 }
 
@@ -75,10 +107,12 @@ function resolveItems(
   layout: ResolvedLayout,
   items: readonly MenuItem[],
   keyContext: string,
+  hidden: readonly MenuItemRef[],
 ): ResolvedMenuEntry[] {
   const out: ResolvedMenuEntry[] = [];
   for (const item of items) {
     if (item.type === "action") {
+      if (hidden.some((h) => menuItemRefMatches(h, item.action, item.args))) continue;
       const def = layout.actions[item.action];
       out.push({
         type: "action",
@@ -93,8 +127,10 @@ function resolveItems(
     } else if (item.type === "header") {
       dropOrphanHeader(out);
       out.push({ type: "header", label: item.label });
-    } else {
-      const children = resolveItems(layout, item.items, keyContext);
+    } else if (item.type === "slot") {
+      out.push({ type: "slot", name: item.name });
+    } else if (item.type === "submenu") {
+      const children = resolveItems(layout, item.items, keyContext, hidden);
       if (children.length > 0) out.push({ type: "submenu", label: item.label, items: children });
     }
   }
@@ -109,34 +145,75 @@ export function resolveMenu(
 ): ResolvedMenu | null {
   const items = layout.menus[name];
   if (!items) return null;
-  const resolved = resolveItems(layout, items, keyContext);
-  return resolved.length > 0 ? { name, items: resolved } : null;
+  const hidden = collectHidden(items, []);
+  const resolved = resolveItems(layout, items, keyContext, hidden);
+  return resolved.length > 0 ? { name, items: resolved, hidden } : null;
+}
+
+/**
+ * The entries with every slot replaced by what `fill` gives for its name
+ * (R10, ADR 0264: `slot "plugins"` = the plug-ins' commands for the menu),
+ * leaving out the actions `hidden` matches; separators and headings are
+ * tidied again and submenus left empty dropped. A slot `fill` has nothing
+ * for disappears.
+ */
+export function expandSlots(
+  items: readonly ResolvedMenuEntry[],
+  fill: (name: string) => readonly ResolvedMenuEntry[],
+  hidden: readonly MenuItemRef[],
+): ResolvedMenuEntry[] {
+  return rebuild(items, (entry) => {
+    if (entry.type === "slot") return fill(entry.name).filter((e) => e.type !== "slot");
+    const shown = !hidden.some((h) => menuItemRefMatches(h, entry.action, entry.args));
+    return shown ? [entry] : [];
+  });
 }
 
 /**
  * A resolved menu without the actions that do not apply now (M5b review:
  * right-click menus hide disabled actions like the reader's bar does);
  * submenus left empty are dropped and separators / headings normalized as
- * in {@link resolveMenu}. Empty when nothing applies.
+ * in {@link resolveMenu}. Empty when nothing applies. A slot not expanded
+ * ({@link expandSlots}) shows nothing.
  */
 export function withoutDisabled(
   items: readonly ResolvedMenuEntry[],
   isEnabled: (action: string, args: readonly JsonValue[]) => boolean,
 ): ResolvedMenuEntry[] {
+  return rebuild(items, (entry) =>
+    entry.type === "action" && isEnabled(entry.action, entry.args) ? [entry] : [],
+  );
+}
+
+/**
+ * The entries with each action and slot replaced by what `leaf` gives for
+ * it (none, itself, or a slot's entries), submenus rebuilt the same way and
+ * dropped when left empty, separators and headings tidied.
+ */
+function rebuild(
+  items: readonly ResolvedMenuEntry[],
+  leaf: (
+    entry: Extract<ResolvedMenuEntry, { type: "action" | "slot" }>,
+  ) => readonly ResolvedMenuEntry[],
+): ResolvedMenuEntry[] {
   const out: ResolvedMenuEntry[] = [];
-  for (const entry of items) {
-    if (entry.type === "action") {
-      if (isEnabled(entry.action, entry.args)) out.push(entry);
-    } else if (entry.type === "separator") {
+  const add = (entry: ResolvedMenuEntry): void => {
+    if (entry.type === "separator") {
       pushSeparator(out);
     } else if (entry.type === "header") {
       dropOrphanHeader(out);
       out.push(entry);
-    } else {
-      const children = withoutDisabled(entry.items, isEnabled);
+    } else if (entry.type === "submenu") {
+      const children = rebuild(entry.items, leaf);
       if (children.length > 0) out.push({ ...entry, items: children });
+    } else {
+      for (const replaced of leaf(entry)) {
+        if (replaced === entry) out.push(entry);
+        else add(replaced);
+      }
     }
-  }
+  };
+  for (const entry of items) add(entry);
   return finished(out);
 }
 

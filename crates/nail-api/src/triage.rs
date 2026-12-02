@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::domain::MessageSummary;
-use crate::ids::{AccountId, FolderId, MessageId};
+use crate::ids::{AccountId, FolderId, MailBatchId, MessageId, OpId};
 use crate::localized::LocalizedMessage;
 
 // ---------------------------------------------------------------------------
@@ -188,6 +188,49 @@ pub struct JunkVerdict {
     /// `false`: the message stays where it is). Left out = `false` (R8).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unsure: bool,
+}
+
+/// Fluent id of the error [`crate::Request::RunJunkFilter`] answers when no
+/// account of its targets has a classifier with enough training
+/// ([`JunkStatus::ready`]); `invalid_request` (R10, ADR 0264).
+pub const JUNK_RUN_NOT_READY: &str = "junk-run-issue-not-ready";
+
+/// What [`crate::Request::RunJunkFilter`] did
+/// ([`crate::Response::JunkFilterRan`], R10, ADR 0264).
+///
+/// Every message the targets stand for is counted once: `checked` (the
+/// classifier scored it), `skipped` (it has a verdict of the user, `$Junk`
+/// / `$NotJunk` set by "Mark as junk / not junk", or it lies in Junk or
+/// Trash already) or `not_ready` (its account's classifier lacks training).
+/// Of the checked messages, `found` are junk: `moved` to the account's Junk
+/// folder, or only `marked` with `$Junk` when the account's
+/// [`JunkSettings::move_to_junk`] is off or it has no Junk folder. A run
+/// does not train the classifier and never deletes anything.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+pub struct JunkRunResult {
+    /// Messages the classifier scored.
+    pub checked: u32,
+    /// Of those, messages found to be junk (`moved` + `marked`).
+    pub found: u32,
+    /// Junk moved to the Junk folder.
+    pub moved: u32,
+    /// Junk only marked with `$Junk` (left where it is).
+    pub marked: u32,
+    /// Messages left alone because the user decided about them, or they
+    /// lie in Junk or Trash already.
+    pub skipped: u32,
+    /// Messages left alone because their account's classifier is not ready.
+    pub not_ready: u32,
+    /// The mail batch that undoes the run as a whole
+    /// ([`crate::Request::UndoMailAction`]); `null` when nothing changed.
+    pub batch_id: Option<MailBatchId>,
+    /// Until when the batch can be undone (RFC 3339); `null` with
+    /// `batch_id`.
+    pub undo_until: Option<String>,
+    /// The queued operations, for matching [`crate::Event::OpStatus`].
+    pub op_ids: Vec<OpId>,
+    /// Every message the run changed (the UI patches its caches).
+    pub message_ids: Vec<MessageId>,
 }
 
 // ---------------------------------------------------------------------------

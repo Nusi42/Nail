@@ -122,6 +122,7 @@ common-flagged = Flagged
 common-schedule = Schedule
 common-unknown-sender = Unknown sender
 common-edit = Edit
+common-edit-ask = Edit…
 common-failed = Failed
 common-cancelled = Cancelled
 common-format = Format

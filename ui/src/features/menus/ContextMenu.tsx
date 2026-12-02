@@ -105,7 +105,7 @@ export function menuPosition(
   };
 }
 
-type Navigable = Exclude<MenuEntry, { type: "separator" } | { type: "header" }>;
+type Navigable = Exclude<MenuEntry, { type: "separator" } | { type: "header" } | { type: "slot" }>;
 
 function entryLabel(entry: Navigable, label: (l: string) => string): string {
   if (entry.type === "item") return entry.label;
@@ -264,7 +264,7 @@ function MenuList({
     .map((entry, index) => ({ entry, index }))
     .filter(
       (e): e is { entry: Navigable; index: number } =>
-        e.entry.type !== "separator" && e.entry.type !== "header",
+        e.entry.type !== "separator" && e.entry.type !== "header" && e.entry.type !== "slot",
     );
 
   // Only when the list appears (with the items and settings of then).
@@ -389,6 +389,8 @@ function MenuList({
       aria-orientation="vertical"
     >
       {items.map((entry, index): ReactNode => {
+        // R10: a slot is expanded before the menu shows (`expandSlots`).
+        if (entry.type === "slot") return null;
         if (entry.type === "separator") {
           return <div key={index} data-part="context-menu.separator" role="separator" />;
         }

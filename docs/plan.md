@@ -2042,6 +2042,12 @@ actions; the calendar, contacts and tasks menus come from `layout.kdl`; a plug-i
 plug-in group without a layout write and can be hidden; the menu editor hides and reorders an item and the default
 menu's later changes still arrive; every suite green.
 
+*Status (contract):* done (ADR 0264). `RunJunkFilter` / `JunkRunResult` (the core answers `unsupported` until P1),
+the five new context parts, `slot "plugins"` in every default context menu, `hide`, sparse menu changes
+(`menu … extends="default" { hide; move }`, merged by `nail-config`; the editor's `CustomizeMenu` / `ResetMenu`
+write-back refused until P1), the mail frame's `link` report shape (the script changes in P2), the new actions
+registered disabled, the UI mock answers and the 0.8.15 release slots.
+
 ## 11. Later milestones (outline; each gets a detailed section before it starts)
 
 - **M2:** detailed in section 7.

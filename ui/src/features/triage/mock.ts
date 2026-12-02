@@ -113,6 +113,26 @@ function junkStatus(core: MockCore, accountId: string): Response {
   return { type: "JunkStatus", status };
 }
 
+/**
+ * The junk filter's view of an account (R10, `RunJunkFilter`): its
+ * settings and whether its classifier has enough training; `null` for an
+ * unknown account.
+ */
+export function junkFilterOf(
+  core: MockCore,
+  accountId: string,
+): { settings: JunkSettings; ready: boolean } | null {
+  const answer = junkStatus(core, accountId);
+  return answer.type === "JunkStatus"
+    ? { settings: answer.status.settings, ready: answer.status.ready }
+    : null;
+}
+
+/** Whether the user marked the message as junk or not junk (the classifier trained on it). */
+export function hasUserJunkVerdict(core: MockCore, messageId: string): boolean {
+  return Object.hasOwn(state(core).training, messageId);
+}
+
 function invalid(what: string, id: string): Response {
   return {
     type: "Error",

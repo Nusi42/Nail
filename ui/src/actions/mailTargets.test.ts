@@ -41,7 +41,7 @@ function menuOn(store: ReturnType<typeof createUiStore>, target: Partial<Context
   menuStoreFor(store)
     .getState()
     .show({
-      menu: { name: "context:x", items: [] },
+      menu: { name: "context:x", items: [], hidden: [] },
       target: {
         part: "message-list.row",
         element: document.body,

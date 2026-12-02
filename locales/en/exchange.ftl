@@ -138,7 +138,7 @@ exchange-oof-fetched = Read from the server { $time }.
 exchange-oof-banner-on = Automatic replies are on for { $account }.
 exchange-oof-banner-until = Automatic replies are on for { $account } until { $end }.
 exchange-oof-banner-upcoming = Automatic replies for { $account } start { $start }.
-exchange-oof-edit = Edit…
+exchange-oof-edit = { common-edit-ask }
 
 ## Rules
 

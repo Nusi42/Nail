@@ -5,11 +5,11 @@ use nail_config::{ConfigError, parse_layout};
 use pretty_assertions::assert_eq;
 use serde_json::json;
 
-fn layout(text: &str) -> ResolvedLayout {
+pub(crate) fn layout(text: &str) -> ResolvedLayout {
     parse_layout(text, "layout.kdl").unwrap_or_else(|e| panic!("{e}"))
 }
 
-fn error(text: &str) -> ConfigError {
+pub(crate) fn error(text: &str) -> ConfigError {
     parse_layout(text, "layout.kdl").expect_err("expected an error")
 }
 

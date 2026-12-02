@@ -110,7 +110,7 @@ use crate::security::{
 use crate::sieve::{RuleSieveStatus, SieveAccountStatus, VacationSettings};
 use crate::sync::FolderSyncPolicy;
 use crate::triage::{
-    JunkSettings, JunkStatus, MailNotification, NotificationSettings, SnoozedMessage,
+    JunkRunResult, JunkSettings, JunkStatus, MailNotification, NotificationSettings, SnoozedMessage,
 };
 use crate::windows::{PopOut, PopOutChange, WindowState, WindowStates};
 // M4c (ADR 0094).
@@ -1381,6 +1381,23 @@ pub enum Request {
     ResetJunkClassifier {
         /// The account.
         account_id: AccountId,
+    },
+    /// Run the junk filter now on messages (R10, ADR 0264): "Run junk
+    /// filter" on a selection or a whole folder. The accounts' classifiers
+    /// score the messages without learning from them; messages with a
+    /// verdict of the user, or in Junk or Trash, are skipped; junk is moved
+    /// to Junk or marked per the account's [`JunkSettings`]. The targets
+    /// are those of [`Self::ApplyMailAction`]: a whole list is one
+    /// [`MessageTarget::List`] (with `as_of` from
+    /// [`Self::ResolveMailTargets`]), run in parts, still one batch undone
+    /// with [`Self::UndoMailAction`]. Answered with
+    /// [`Response::JunkFilterRan`]; `invalid_request` with
+    /// [`crate::triage::JUNK_RUN_NOT_READY`] when no account of the targets
+    /// has a ready classifier, the `mail-action-issue-*` errors of the
+    /// targets as for `ApplyMailAction`.
+    RunJunkFilter {
+        /// What to check.
+        targets: Vec<MessageTarget>,
     },
 
     // --- Snooze (M2c) ---
@@ -3977,6 +3994,11 @@ pub enum Response {
         account_id: AccountId,
         /// Its vacation reply.
         settings: VacationSettings,
+    },
+    /// Answer to [`Request::RunJunkFilter`] (R10).
+    JunkFilterRan {
+        /// The counts and the batch to undo.
+        result: JunkRunResult,
     },
     /// Answer to the junk requests.
     JunkStatus {

@@ -1,9 +1,13 @@
 /** What mail frames report (P3, ADR 0164; ADR 0212). */
-import { FRAME_MENU_MESSAGE } from "../api/generated";
+import { FRAME_MENU_MESSAGE, MAX_FRAME_LINK_TEXT } from "../api/generated";
+import frameVectors from "../../../crates/nail-api/fixtures/ts-vectors/frame.json";
+import { describeVectors } from "../test/vectors";
 import {
   clampFrameHeight,
   FrameHeightGuard,
+  frameLinkAddress,
   frameMenuOf,
+  mailtoAddress,
   OPAQUE_ORIGIN,
   FRAME_HEIGHT_MESSAGE,
   frameHeightOf,
@@ -83,6 +87,8 @@ describe("frame menus", () => {
       y: 30,
       button: 2,
       text: "Hello",
+      link: null,
+      address: null,
     });
     expect(frameMenuOf(event(menu, {}), frame, OPAQUE_ORIGIN)).toBe(null);
     expect(frameMenuOf(event({ ...menu, x: "12" }), frame, OPAQUE_ORIGIN)).toBe(null);
@@ -93,6 +99,49 @@ describe("frame menus", () => {
     );
   });
 });
+
+describe("frame menus on links (R10, ADR 0264)", () => {
+  const frame = {} as Window;
+  const event = (data: unknown) =>
+    ({ data, source: frame, origin: OPAQUE_ORIGIN }) as Pick<
+      MessageEvent,
+      "data" | "origin" | "source"
+    >;
+  const menu = { type: FRAME_MENU_MESSAGE, x: 1, y: 2, button: 2, text: "" };
+
+  it("reports the link and the address of a mailto: link", () => {
+    const link = { href: "https://example.com/a", index: 2, text: "Example" };
+    expect(frameMenuOf(event({ ...menu, link }), frame, OPAQUE_ORIGIN)).toMatchObject({
+      link,
+      address: null,
+    });
+    const mailto = { href: "mailto:ann@example.com?subject=Hi", index: 0, text: " Ann Example " };
+    expect(frameMenuOf(event({ ...menu, link: mailto }), frame, OPAQUE_ORIGIN)).toMatchObject({
+      link: mailto,
+      address: { address: "ann@example.com", name: "Ann Example" },
+    });
+    // The address itself as the link's text names no one.
+    expect(
+      frameLinkAddress({ href: "mailto:ann@example.com", index: 0, text: "ann@example.com" }),
+    ).toEqual({ address: "ann@example.com", name: null });
+  });
+
+  it("ignores a malformed link and cuts a long text", () => {
+    for (const link of [null, "x", { href: 1, index: 0, text: "" }, { href: "a", text: "" }]) {
+      expect(frameMenuOf(event({ ...menu, link }), frame, OPAQUE_ORIGIN)?.link).toBe(null);
+    }
+    const long = {
+      href: "https://example.com/",
+      index: 0,
+      text: "x".repeat(MAX_FRAME_LINK_TEXT + 9),
+    };
+    expect(
+      frameMenuOf(event({ ...menu, link: long }), frame, OPAQUE_ORIGIN)?.link?.text,
+    ).toHaveLength(MAX_FRAME_LINK_TEXT);
+  });
+});
+
+describeVectors("mail frame links", frameVectors, { mailtoAddress });
 
 describe("the frame height guard", () => {
   it("follows the content up and down", () => {

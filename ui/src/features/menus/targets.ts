@@ -4,6 +4,8 @@
  * names to the contract's context-menu parts (`CONTEXT_MENU_PARTS`,
  * ADR 0043), with the message / folder / attachment it refers to.
  */
+import type { FrameMenuLink } from "../../api/generated";
+import type { MenuAddress } from "../../theme/frameHeight";
 import { selectableRoot } from "../../theme/selection";
 import { CONTEXT_MENU_PARTS } from "./resolve";
 
@@ -66,6 +68,16 @@ export interface ContextTarget {
   card: boolean;
   /** The selection of a text target (`part` = {@link TEXT_PART}). */
   selection?: SavedSelection | null;
+  /**
+   * The link of a `message-view.link` menu (R10, ADR 0264): what the mail
+   * frame reported (`FrameMenuReport.link`).
+   */
+  link?: FrameMenuLink | null;
+  /**
+   * The address of a `message-view.address` menu (R10): a `mailto:` link
+   * of the mail, or an address of the reader's header.
+   */
+  address?: MenuAddress | null;
 }
 
 /** Whether an element takes text input (it gets the text menu). */

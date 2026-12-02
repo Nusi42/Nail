@@ -880,7 +880,10 @@ fn menu_actions(items: &[MenuItem]) -> Vec<String> {
         match item {
             MenuItem::Action(item) => out.push(item.action.clone()),
             MenuItem::Submenu { items, .. } => out.extend(menu_actions(items)),
-            MenuItem::Separator | MenuItem::Header { .. } => {}
+            MenuItem::Separator
+            | MenuItem::Header { .. }
+            | MenuItem::Slot { .. }
+            | MenuItem::Hide(_) => {}
         }
     }
     out

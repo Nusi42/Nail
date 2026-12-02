@@ -204,8 +204,9 @@ pub use compose::{
 pub use config::SourceLocation;
 pub use config::layout::{
     ActionDef, ActionItem, BadgeSource, Breakpoint, ItemDisplay, KeyBinding, LayoutNode,
-    LayoutPreset, MenuItem, Orientation, PresetNode, RailItem, ResolvedLayout, SettingsGroup,
-    SettingsSection, ToolbarItem, ToolbarOverflow, ToolbarSettings, ViewDef,
+    LayoutPreset, MenuAnchor, MenuChanges, MenuItem, MenuItemRef, MenuMove, Orientation,
+    PresetNode, RailItem, ResolvedLayout, SettingsGroup, SettingsSection, ToolbarItem,
+    ToolbarOverflow, ToolbarSettings, ViewDef,
 };
 pub use config::theme::{
     AncestorSelector, HtmlDarkMode, Icon, MessageDisplay, PartCondition, PartRule, RawCss,
@@ -280,7 +281,8 @@ pub use sieve::{
 };
 pub use sync::{BodyState, FolderSyncPolicy};
 pub use triage::{
-    JunkSettings, JunkStatus, JunkVerdict, MailNotification, NotificationSettings, SnoozedMessage,
+    JunkRunResult, JunkSettings, JunkStatus, JunkVerdict, MailNotification, NotificationSettings,
+    SnoozedMessage,
 };
 
 /// Name of the barrel file written by [`export_typescript`].
@@ -337,6 +339,9 @@ pub fn export_typescript(out_dir: &Path) -> Result<Vec<String>, ts_rs::ExportErr
     triage::NotificationIssue::export_all(&cfg)?;
     mcp::McpSettingsIssue::export_all(&cfg)?;
     ResolvedMenu::export_all(&cfg)?;
+    // R10 (ADR 0264): sparse menu changes, the mail frame's right-click.
+    MenuChanges::export_all(&cfg)?;
+    mail_frame::FrameMenuReport::export_all(&cfg)?;
     BodyState::export_all(&cfg)?;
     ManageSieveConfig::export_all(&cfg)?;
     JunkVerdict::export_all(&cfg)?;

@@ -1,0 +1,109 @@
+{
+  "cases": [
+    {
+      "args": [
+        "mailto:ann@example.com"
+      ],
+      "fn": "mailtoAddress",
+      "out": "ann@example.com"
+    },
+    {
+      "args": [
+        "MAILTO:ann@example.com?subject=Hi"
+      ],
+      "fn": "mailtoAddress",
+      "out": "ann@example.com"
+    },
+    {
+      "args": [
+        "mailto:ann%40example.com"
+      ],
+      "fn": "mailtoAddress",
+      "out": "ann@example.com"
+    },
+    {
+      "args": [
+        "mailto:a@example.com,b@example.org"
+      ],
+      "fn": "mailtoAddress",
+      "out": "a@example.com"
+    },
+    {
+      "args": [
+        " mailto:ann@example.com "
+      ],
+      "fn": "mailtoAddress",
+      "out": "ann@example.com"
+    },
+    {
+      "args": [
+        "mailto:?to=ann@example.com"
+      ],
+      "fn": "mailtoAddress",
+      "out": null
+    },
+    {
+      "args": [
+        "mailto:not-an-address"
+      ],
+      "fn": "mailtoAddress",
+      "out": null
+    },
+    {
+      "args": [
+        "mailto:a%2"
+      ],
+      "fn": "mailtoAddress",
+      "out": null
+    },
+    {
+      "args": [
+        "mailto:a%zz@example.com"
+      ],
+      "fn": "mailtoAddress",
+      "out": null
+    },
+    {
+      "args": [
+        "mailto:a%20b@example.com"
+      ],
+      "fn": "mailtoAddress",
+      "out": null
+    },
+    {
+      "args": [
+        "mailto:J%C3%BCrgen@example.org"
+      ],
+      "fn": "mailtoAddress",
+      "out": "Jürgen@example.org"
+    },
+    {
+      "args": [
+        "mailto:%FF@example.org"
+      ],
+      "fn": "mailtoAddress",
+      "out": null
+    },
+    {
+      "args": [
+        "https://example.com/"
+      ],
+      "fn": "mailtoAddress",
+      "out": null
+    },
+    {
+      "args": [
+        "mail"
+      ],
+      "fn": "mailtoAddress",
+      "out": null
+    },
+    {
+      "args": [
+        ""
+      ],
+      "fn": "mailtoAddress",
+      "out": null
+    }
+  ]
+}

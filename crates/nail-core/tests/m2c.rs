@@ -494,3 +494,16 @@ async fn mcp_settings_and_rules_from_messages() {
         ErrorCode::NotFound
     );
 }
+
+/// R10 contract (ADR 0264): `RunJunkFilter` is part of the API; the core
+/// answers it `unsupported` until the junk filter run lands.
+#[tokio::test]
+async fn run_junk_filter_is_answered() {
+    let fixture = open();
+    let s = &fixture.service;
+    let message = demo_message(s).await;
+    let request = Request::RunJunkFilter {
+        targets: vec![nail_api::MessageTarget::message(message)],
+    };
+    assert_eq!(error_of(s.handle(request).await).0, ErrorCode::Unsupported);
+}

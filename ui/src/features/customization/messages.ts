@@ -27,6 +27,8 @@ export const prefixes: readonly string[] = [
 export const notMessages: readonly string[] = [
   "toolbar-order",
   "toolbar-editor",
+  // R10: the menu editor's layout patch (`op`).
+  "customize-menu",
   // The part of the M5b layout offer (`layout-` is a message prefix).
   "layout-offer",
 ];

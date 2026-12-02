@@ -31,7 +31,7 @@ import { useClient } from "../../state/queries";
 import { useUiStoreApi } from "../../state/uiStore";
 import { ContextMenu } from "./ContextMenu";
 import { withEditShortcuts } from "./editing";
-import { withoutConversationShortcuts, withoutDisabled } from "./resolve";
+import { expandSlots, withoutConversationShortcuts, withoutDisabled } from "./resolve";
 import { menuSourceFor, MenuSourcesContext, type MenuSourceLoader } from "./sources";
 import { menuStoreFor, openContextMenu, openTextMenu, useMenu } from "./store";
 import { TEXT_PART } from "./targets";
@@ -116,7 +116,13 @@ export function ContextMenuHost() {
   );
 
   // Actions that do not apply to the target are hidden, not greyed out.
-  const enabled = open ? withoutDisabled(open.menu.items, isEnabled) : [];
+  // R10 (ADR 0264): slots are filled first (`slot "plugins"`: nothing yet).
+  const enabled = open
+    ? withoutDisabled(
+        expandSlots(open.menu.items, () => [], open.menu.hidden),
+        isEnabled,
+      )
+    : [];
   // The text menu shows the editing keys; a card's actions act on its
   // message, not on the conversation the keys reach.
   const items =

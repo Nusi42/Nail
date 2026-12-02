@@ -11,6 +11,7 @@
 import type {
   ConversationReach,
   FolderId,
+  JunkRunResult,
   MailAction,
   MailActionIssue,
   MailActionKind,
@@ -39,19 +40,22 @@ import {
   type MockCore,
 } from "./mockMail";
 import {
+  JUNK_KEYWORD,
+  JUNK_RUN_NOT_READY,
   MAIL_ACTION_ISSUE_MESSAGE_IDS,
   MAIL_UNDO_SECS,
   MAX_MAIL_ACTION_TARGETS,
 } from "./generated/constants";
 import type { MockData } from "./mockData";
 import { listRowTarget, type RowTarget } from "../actions/rowTargets";
-import { answerTriage } from "../features/triage/mock";
+import { answerTriage, hasUserJunkVerdict, junkFilterOf } from "../features/triage/mock";
 
-/** The requests answered here. */
+/** The requests answered here (R10: the junk filter on demand too). */
 export const MAIL_ACTION_REQUESTS = [
   "ApplyMailAction",
   "ResolveMailTargets",
   "UndoMailAction",
+  "RunJunkFilter",
 ] as const satisfies readonly Request["type"][];
 
 export type MailActionRequest = Extract<Request, { type: (typeof MAIL_ACTION_REQUESTS)[number] }>;
@@ -507,7 +511,103 @@ function undoMailAction(core: MockCore, batchId: MailBatchId): Response {
   );
 }
 
-/** Answers a mail-action request. */
+/**
+ * Words the mock's junk filter takes for junk (R10): a message whose
+ * subject contains one is junk. The real classifier scores the text.
+ */
+export const MOCK_JUNK_WORDS: readonly string[] = ["lottery", "winner", "prize", "casino"];
+
+/**
+ * `RunJunkFilter` (R10, ADR 0264) like the core: the targets resolve as
+ * for marking as junk; messages the user decided about, or in Junk or
+ * Trash, are skipped, those of accounts whose classifier lacks training
+ * count as `not_ready`; junk is moved to Junk (or only gets `$Junk` when
+ * the account does not move junk) as one undoable batch. Nothing is
+ * trained.
+ */
+function runJunkFilter(core: MockCore, targets: MessageTarget[]): Response {
+  const d = core.data;
+  const resolved = resolve(core, targets, { type: "junk", junk: true });
+  if ("type" in resolved) return resolved;
+  const result: JunkRunResult = {
+    checked: 0,
+    found: 0,
+    moved: 0,
+    marked: 0,
+    skipped: 0,
+    not_ready: 0,
+    batch_id: null,
+    undo_until: null,
+    op_ids: [],
+    message_ids: [],
+  };
+  const filters = new Map<string, ReturnType<typeof junkFilterOf>>();
+  const filterOf = (account: string) => {
+    if (!filters.has(account)) filters.set(account, junkFilterOf(core, account));
+    return filters.get(account) ?? null;
+  };
+  if (!resolved.messages.some((m) => filterOf(m.account_id)?.ready === true)) {
+    return {
+      type: "Error",
+      code: "invalid_request",
+      message: "no account of the targets has a ready junk filter",
+      localized: { id: JUNK_RUN_NOT_READY },
+    };
+  }
+  const move: MessageSummary[] = [];
+  const mark: MessageSummary[] = [];
+  for (const m of resolved.messages) {
+    const filter = filterOf(m.account_id);
+    const role = roleOf(d, m.folder_id);
+    if (role === "junk" || role === "trash" || hasUserJunkVerdict(core, m.id)) {
+      result.skipped++;
+    } else if (filter?.ready !== true) {
+      result.not_ready++;
+    } else {
+      result.checked++;
+      const subject = m.subject.toLowerCase();
+      if (MOCK_JUNK_WORDS.some((w) => subject.includes(w))) {
+        (filter.settings.move_to_junk ? move : mark).push(m);
+      }
+    }
+  }
+  const junk = [...move, ...mark];
+  result.found = junk.length;
+  result.moved = move.length;
+  result.marked = mark.length;
+  if (junk.length === 0) return { type: "JunkFilterRan", result };
+  const snapshots: Snapshot[] = junk.map((m) => ({
+    message: m,
+    folder_id: m.folder_id,
+    account_id: m.account_id,
+    flags: { ...m.flags },
+    tags: [...m.tags],
+  }));
+  const tagged = updateFlags(
+    core,
+    junk.map((m) => m.id),
+    flagChange({ add_tags: [JUNK_KEYWORD] }),
+  );
+  if (tagged.type !== "Queued") return tagged;
+  const moved =
+    move.length > 0
+      ? moveMessages(
+          core,
+          move.map((m) => m.id),
+          { role: "junk" },
+        )
+      : ({ type: "Queued", op_ids: [] } as const);
+  if (moved.type !== "Queued") return moved;
+  const batch_id = core.nextId("batch-");
+  const until = Date.now() + MAIL_UNDO_SECS * 1000;
+  batchesOf(d).set(batch_id, { kind: "junk", snapshots, snoozed: false, undone: false, until });
+  result.batch_id = batch_id;
+  result.undo_until = new Date(until).toISOString();
+  result.op_ids = [...tagged.op_ids, ...moved.op_ids];
+  result.message_ids = junk.map((m) => m.id);
+  return { type: "JunkFilterRan", result };
+}
+
 /**
  * The messages a whole message list stands for when rules run on it
  * (`RunRules` with `list`, R8, ADR 0251): every row minus the exceptions,
@@ -519,6 +619,7 @@ export function listTargetMessageIds(core: MockCore, list: ListTarget): MessageI
   return "type" in resolved ? resolved : resolved.messages.map((m) => m.id);
 }
 
+/** Answers a mail-action request. */
 export function answerMailAction(core: MockCore, request: MailActionRequest): Response {
   switch (request.type) {
     case "ApplyMailAction":
@@ -541,5 +642,7 @@ export function answerMailAction(core: MockCore, request: MailActionRequest): Re
     }
     case "UndoMailAction":
       return undoMailAction(core, request.batch_id);
+    case "RunJunkFilter":
+      return runJunkFilter(core, request.targets);
   }
 }

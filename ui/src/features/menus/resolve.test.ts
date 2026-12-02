@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
-import type { JsonValue, MenuItem, ResolvedLayout } from "../../api/generated";
+import type { JsonValue, MenuItem, ResolvedLayout, ResolvedMenuEntry } from "../../api/generated";
 import menusVectors from "../../../../crates/nail-api/fixtures/ts-vectors/menus.json";
 import { defaultLayout, describeVectors } from "../../test/vectors";
+import { normalizeLayout } from "../../api/normalize";
 import {
   contextMenuName,
+  expandSlots,
   keyContextOf,
+  menuItemRefMatches,
   resolveMenu,
   shortcut,
   withoutConversationShortcuts,
@@ -68,7 +71,13 @@ describe("menu headings (M5b)", () => {
     const menu = resolveMenu(l, "context:message-list.row", "list");
     expect(
       menu?.items.map((e) =>
-        e.type === "action" ? e.action : e.type === "separator" ? "-" : e.label,
+        e.type === "action"
+          ? e.action
+          : e.type === "separator"
+            ? "-"
+            : e.type === "slot"
+              ? e.name
+              : e.label,
       ),
     ).toEqual(["@b", "mail.reply", "-", "@d", "mail.archive"]);
     expect(
@@ -219,11 +228,111 @@ describe("card menus (P3, ADR 0169)", () => {
   });
 });
 
+describe("slots and hide (R10, ADR 0264)", () => {
+  const action = (name: string, args: JsonValue[] = []): ResolvedMenuEntry => ({
+    type: "action",
+    action: name,
+    args,
+    label: null,
+    icon: null,
+    shortcut: null,
+  });
+  const names = (items: readonly ResolvedMenuEntry[]): string[] =>
+    items.map((e) =>
+      e.type === "action"
+        ? e.action
+        : e.type === "separator"
+          ? "-"
+          : e.type === "slot"
+            ? `slot:${e.name}`
+            : e.type === "submenu"
+              ? `${e.label}[${names(e.items).join(" ")}]`
+              : e.label,
+    );
+  const menu: ResolvedMenuEntry[] = [
+    action("mail.reply"),
+    { type: "separator" },
+    { type: "slot", name: "plugins" },
+    { type: "separator" },
+    action("list.select-all"),
+  ];
+
+  it("fills a slot in place and tidies the separators", () => {
+    const fill = (name: string) =>
+      name === "plugins" ? [action("plugin.a.one"), action("plugin.b.two")] : [];
+    expect(names(expandSlots(menu, fill, []))).toEqual([
+      "mail.reply",
+      "-",
+      "plugin.a.one",
+      "plugin.b.two",
+      "-",
+      "list.select-all",
+    ]);
+    // An empty slot leaves one separator.
+    expect(names(expandSlots(menu, () => [], []))).toEqual(["mail.reply", "-", "list.select-all"]);
+  });
+
+  it("leaves out hidden slot entries and fills slots in submenus", () => {
+    const fill = () => [action("plugin.a.one"), action("plugin.a.two", ["x"])];
+    const hidden = [
+      { action: "plugin.a.one", args: [] },
+      { action: "plugin.a.two", args: ["y"] },
+    ];
+    const nested: ResolvedMenuEntry[] = [
+      action("mail.reply"),
+      { type: "submenu", label: "@menu.more", items: [{ type: "slot", name: "plugins" }] },
+    ];
+    expect(names(expandSlots(nested, fill, hidden))).toEqual([
+      "mail.reply",
+      "@menu.more[plugin.a.two]",
+    ]);
+    // A submenu whose slot stays empty goes.
+    expect(names(expandSlots(nested, () => [], hidden))).toEqual(["mail.reply"]);
+  });
+
+  it("matches hide references like the core", () => {
+    expect(menuItemRefMatches({ action: "a.b", args: [] }, "a.b", ["x"])).toBe(true);
+    expect(menuItemRefMatches({ action: "a.b", args: ["x"] }, "a.b", ["x"])).toBe(true);
+    expect(menuItemRefMatches({ action: "a.b", args: ["x"] }, "a.b", ["y"])).toBe(false);
+    expect(menuItemRefMatches({ action: "a.b", args: [] }, "a.c", [])).toBe(false);
+  });
+
+  it("keeps slots and hides when the layout is normalized", () => {
+    const l = normalizeLayout({
+      ...defaultLayout(),
+      menus: {
+        "context:x": [
+          { type: "slot", name: "plugins" },
+          { type: "hide", action: "a.b" },
+        ],
+      },
+    });
+    expect(l.menus["context:x"]).toEqual([
+      { type: "slot", name: "plugins" },
+      { type: "hide", action: "a.b", args: [] },
+    ]);
+  });
+
+  it("shows nothing for a slot that was not expanded", () => {
+    expect(names(withoutDisabled(menu, () => true))).toEqual([
+      "mail.reply",
+      "-",
+      "list.select-all",
+    ]);
+  });
+});
+
 describeVectors("context menus", menusVectors, {
   keyContextOf,
   contextMenuName,
   resolveMenu: (_layout: string, name: string, context: string) =>
     resolveMenu(defaultLayout(), name, context),
+  resolveMenuItems: (items: MenuItem[], context: string) =>
+    resolveMenu(
+      { ...defaultLayout(), menus: { "context:vector": items } },
+      "context:vector",
+      context,
+    ),
   shortcut: (_layout: string, action: string, args: JsonValue[], context: string) =>
     shortcut(defaultLayout(), action, args, context),
 });

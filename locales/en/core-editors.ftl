@@ -31,6 +31,8 @@ edit-kind-reset-window = Reset window layout
 edit-kind-move-toolbar-item = Move toolbar button
 edit-kind-add-toolbar-item = Add toolbar button
 edit-kind-remove-toolbar-item = Remove toolbar button
+edit-kind-customize-menu = Customize menu
+edit-kind-reset-menu = Reset menu
 edit-kind-layout-edits = Change layout
 edit-kind-set-theme = Choose theme
 edit-kind-set-theme-preferences = Change appearance
@@ -58,6 +60,7 @@ edit-issue-theme-not-found = The theme was not found.
 edit-issue-invalid-theme-name = Enter a theme name of up to 64 characters.
 edit-issue-invalid-token = This value cannot be used for this setting.
 edit-issue-invalid-part = This style cannot be used for this part.
+edit-issue-unknown-menu = This menu cannot be customized.
 
 ## Layout presets of the default layout (defaults/layout.kdl `presets`)
 

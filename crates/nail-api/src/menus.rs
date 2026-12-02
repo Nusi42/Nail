@@ -13,12 +13,21 @@
 //! Which parts have a context menu, and which key context supplies their
 //! shortcuts, is [`CONTEXT_MENU_PARTS`]. Actions receive the right-clicked
 //! item through the UI's normal action context (the selection).
+//!
+//! R10 (ADR 0264): a menu may hold a slot ([`MenuItem::Slot`], kept as
+//! [`ResolvedMenuEntry::Slot`] for the UI to fill: `slot "plugins"` holds
+//! the plug-ins' commands, [`MENU_SLOTS`]) and `hide` entries
+//! ([`MenuItem::Hide`]): the actions they match are left out, and
+//! [`ResolvedMenu::hidden`] passes them on so the UI leaves out matching
+//! slot entries too. A slot counts as an entry when separators and
+//! headings are tidied; the UI tidies again after filling it
+//! (`expandSlots` in `ui/src/features/menus/resolve.ts`).
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use ts_rs::TS;
 
-use crate::config::layout::{ActionItem, MenuItem, ResolvedLayout};
+use crate::config::layout::{ActionItem, MenuItem, MenuItemRef, ResolvedLayout};
 
 /// Prefix of context-menu names in the layout.
 pub const CONTEXT_MENU_PREFIX: &str = "context:";
@@ -39,7 +48,27 @@ pub struct ContextMenuPart {
     pub key_context: &'static str,
 }
 
-/// Parts with context menus in M2c.
+/// The slot of plug-in commands (`slot "plugins"`, R10).
+pub const PLUGIN_MENU_SLOT: &str = "plugins";
+
+/// The names a menu's `slot` may have (R10, ADR 0264).
+pub const MENU_SLOTS: &[&str] = &[PLUGIN_MENU_SLOT];
+
+/// A plug-in with at most this many entries in one menu shows them inline in
+/// the `plugins` slot; with more, in a submenu named after the plug-in
+/// (R10, ADR 0264).
+pub const PLUGIN_SLOT_INLINE_MAX: usize = 2;
+
+/// With more plug-in entries than this in one menu (all plug-ins together),
+/// the `plugins` slot shows them all in one "Plug-ins" submenu (R10).
+pub const PLUGIN_SLOT_FLAT_MAX: usize = 4;
+
+/// Most entries one plug-in adds to one menu; further placements of its
+/// manifest for that menu are ignored (R10).
+pub const PLUGIN_SLOT_PER_PLUGIN_MAX: usize = 8;
+
+/// Parts with context menus (M2c; R10 added the link, the address, the
+/// calendar's events and the contact and task rows).
 pub const CONTEXT_MENU_PARTS: &[ContextMenuPart] = &[
     ContextMenuPart {
         part: "message-list.row",
@@ -55,6 +84,16 @@ pub const CONTEXT_MENU_PARTS: &[ContextMenuPart] = &[
     },
     ContextMenuPart {
         part: "message-view.attachment",
+        key_context: "reader",
+    },
+    // R10 (ADR 0264): a link and an e-mail address in the shown message
+    // (the mail frame reports them, ADR 0212; the header's addresses).
+    ContextMenuPart {
+        part: "message-view.link",
+        key_context: "reader",
+    },
+    ContextMenuPart {
+        part: "message-view.address",
         key_context: "reader",
     },
     ContextMenuPart {
@@ -73,6 +112,20 @@ pub const CONTEXT_MENU_PARTS: &[ContextMenuPart] = &[
     ContextMenuPart {
         part: "calendar-list.calendar",
         key_context: "calendar",
+    },
+    // R10 (ADR 0264): an event in the calendar, a contact and a task row
+    // (their menus move from the components into `layout.kdl`).
+    ContextMenuPart {
+        part: "calendar.event",
+        key_context: "calendar",
+    },
+    ContextMenuPart {
+        part: "contacts.row",
+        key_context: "contacts",
+    },
+    ContextMenuPart {
+        part: "tasks.row",
+        key_context: "tasks",
     },
     // M5d (ADR 0137): the View menu on the navigation rail (Customize
     // layout, Edit theme).
@@ -137,6 +190,12 @@ pub enum ResolvedMenuEntry {
         /// Label (literal or `@message.id`).
         label: String,
     },
+    /// A slot the UI fills at run time (R10, [`MENU_SLOTS`]); it counts as
+    /// an entry here, and the UI tidies separators again after filling it.
+    Slot {
+        /// The slot's name.
+        name: String,
+    },
 }
 
 /// A resolved menu.
@@ -144,8 +203,14 @@ pub enum ResolvedMenuEntry {
 pub struct ResolvedMenu {
     /// The layout name, e.g. `"context:message-list.row"`.
     pub name: String,
-    /// Entries (never empty; a menu without actions resolves to `None`).
+    /// Entries (never empty; a menu without actions or slots resolves to
+    /// `None`).
     pub items: Vec<ResolvedMenuEntry>,
+    /// The menu's `hide` references (R10), in file order without repeats:
+    /// matching layout items are already left out; the UI leaves out
+    /// matching slot entries (plug-in commands) too.
+    #[serde(default)]
+    pub hidden: Vec<MenuItemRef>,
 }
 
 /// Resolves the layout menu `name`; `key_context` selects the shortcuts
@@ -157,21 +222,46 @@ pub fn resolve_menu(
     key_context: &str,
 ) -> Option<ResolvedMenu> {
     let items = layout.menus.get(name)?;
-    let items = resolve_items(layout, items, key_context);
+    let mut hidden = Vec::new();
+    collect_hidden(items, &mut hidden);
+    let items = resolve_items(layout, items, key_context, &hidden);
     (!items.is_empty()).then(|| ResolvedMenu {
         name: name.to_owned(),
         items,
+        hidden,
     })
+}
+
+/// The `hide` references of a menu and its submenus, in file order without
+/// repeats.
+fn collect_hidden(items: &[MenuItem], out: &mut Vec<MenuItemRef>) {
+    for item in items {
+        match item {
+            MenuItem::Hide(reference) => {
+                if !out.contains(reference) {
+                    out.push(reference.clone());
+                }
+            }
+            MenuItem::Submenu { items, .. } => collect_hidden(items, out),
+            MenuItem::Action(_)
+            | MenuItem::Separator
+            | MenuItem::Header { .. }
+            | MenuItem::Slot { .. } => {}
+        }
+    }
 }
 
 fn resolve_items(
     layout: &ResolvedLayout,
     items: &[MenuItem],
     key_context: &str,
+    hidden: &[MenuItemRef],
 ) -> Vec<ResolvedMenuEntry> {
     let mut out: Vec<ResolvedMenuEntry> = Vec::new();
     for item in items {
         match item {
+            MenuItem::Action(ActionItem { action, args, .. })
+                if hidden.iter().any(|h| h.matches(action, args)) => {}
             MenuItem::Action(ActionItem {
                 action,
                 args,
@@ -197,7 +287,7 @@ fn resolve_items(
                 }
             }
             MenuItem::Submenu { label, items } => {
-                let items = resolve_items(layout, items, key_context);
+                let items = resolve_items(layout, items, key_context, hidden);
                 if !items.is_empty() {
                     out.push(ResolvedMenuEntry::Submenu {
                         label: label.clone(),
@@ -211,6 +301,8 @@ fn resolve_items(
                     label: label.clone(),
                 });
             }
+            MenuItem::Slot { name } => out.push(ResolvedMenuEntry::Slot { name: name.clone() }),
+            MenuItem::Hide(_) => {}
         }
     }
     drop_orphan_header(&mut out);
@@ -221,7 +313,9 @@ fn resolve_items(
     if !out.iter().any(|e| {
         matches!(
             e,
-            ResolvedMenuEntry::Action { .. } | ResolvedMenuEntry::Submenu { .. }
+            ResolvedMenuEntry::Action { .. }
+                | ResolvedMenuEntry::Submenu { .. }
+                | ResolvedMenuEntry::Slot { .. }
         )
     }) {
         out.clear();
@@ -350,6 +444,7 @@ mod tests {
                     | ResolvedMenuEntry::Submenu { label, .. } => label.clone(),
                     ResolvedMenuEntry::Action { action, .. } => action.clone(),
                     ResolvedMenuEntry::Separator => "-".into(),
+                    ResolvedMenuEntry::Slot { name } => name.clone(),
                 })
                 .collect();
         assert_eq!(kinds, ["@b", "mail.reply", "-", "@d", "mail.archive"]);
@@ -425,5 +520,148 @@ mod tests {
         let parts: std::collections::HashSet<_> =
             CONTEXT_MENU_PARTS.iter().map(|p| p.part).collect();
         assert_eq!(parts.len(), CONTEXT_MENU_PARTS.len());
+    }
+}
+
+#[cfg(test)]
+mod r10_tests {
+    use super::*;
+    use crate::config::layout::MenuItemRef;
+    use serde_json::json;
+
+    fn item(action: &str) -> MenuItem {
+        MenuItem::Action(ActionItem::new(action))
+    }
+
+    fn with_menu(menu: Vec<MenuItem>) -> ResolvedLayout {
+        let mut layout: ResolvedLayout = serde_json::from_value(json!({
+            "name": "t", "windows": {}
+        }))
+        .unwrap();
+        layout
+            .menus
+            .insert(context_menu_name("message-list.row"), menu);
+        layout
+    }
+
+    fn kinds(menu: &ResolvedMenu) -> Vec<String> {
+        menu.items
+            .iter()
+            .map(|e| match e {
+                ResolvedMenuEntry::Action { action, args, .. } if args.is_empty() => action.clone(),
+                ResolvedMenuEntry::Action { action, args, .. } => format!("{action} {args:?}"),
+                ResolvedMenuEntry::Separator => "-".into(),
+                ResolvedMenuEntry::Submenu { label, .. } | ResolvedMenuEntry::Header { label } => {
+                    label.clone()
+                }
+                ResolvedMenuEntry::Slot { name } => format!("slot:{name}"),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn slots_are_kept_for_the_ui_and_count_as_entries() {
+        let l = with_menu(vec![
+            item("mail.reply"),
+            MenuItem::Separator,
+            MenuItem::Slot {
+                name: PLUGIN_MENU_SLOT.into(),
+            },
+            MenuItem::Separator,
+            item("list.select-all"),
+        ]);
+        let menu = resolve_menu(&l, "context:message-list.row", "list").unwrap();
+        assert_eq!(
+            kinds(&menu),
+            ["mail.reply", "-", "slot:plugins", "-", "list.select-all"]
+        );
+        assert_eq!(menu.hidden, []);
+        assert_eq!(
+            serde_json::to_value(&menu.items[2]).unwrap(),
+            json!({"type": "slot", "name": "plugins"})
+        );
+        // A menu of a slot alone is kept: the UI decides once it is filled.
+        let l = with_menu(vec![MenuItem::Slot {
+            name: PLUGIN_MENU_SLOT.into(),
+        }]);
+        assert!(resolve_menu(&l, "context:message-list.row", "list").is_some());
+        assert_eq!(MENU_SLOTS, [PLUGIN_MENU_SLOT]);
+    }
+
+    #[test]
+    fn hide_leaves_out_matching_items_anywhere_in_the_menu() {
+        let set_mode = |mode: &str| {
+            MenuItem::Action(ActionItem {
+                args: vec![json!(mode)],
+                ..ActionItem::new("composer.set-mode")
+            })
+        };
+        let l = with_menu(vec![
+            item("mail.reply"),
+            item("mail.forward"),
+            MenuItem::Separator,
+            MenuItem::Submenu {
+                label: "@menu.more".into(),
+                items: vec![
+                    set_mode("plain"),
+                    set_mode("html"),
+                    MenuItem::Hide(MenuItemRef {
+                        action: "composer.set-mode".into(),
+                        args: vec![json!("html")],
+                    }),
+                ],
+            },
+            MenuItem::Separator,
+            item("print.message"),
+            MenuItem::Hide(MenuItemRef::new("print.message")),
+            MenuItem::Hide(MenuItemRef::new("mail.forward")),
+            MenuItem::Hide(MenuItemRef::new("plugin.example.translate")),
+            MenuItem::Hide(MenuItemRef::new("mail.forward")),
+        ]);
+        let menu = resolve_menu(&l, "context:message-list.row", "list").unwrap();
+        // The trailing separator goes with the hidden last item.
+        assert_eq!(kinds(&menu), ["mail.reply", "-", "@menu.more"]);
+        let ResolvedMenuEntry::Submenu { items, .. } = &menu.items[2] else {
+            panic!("submenu expected");
+        };
+        assert_eq!(items.len(), 1);
+        // In file order, without repeats; submenus' hides too.
+        assert_eq!(
+            menu.hidden
+                .iter()
+                .map(|h| h.action.as_str())
+                .collect::<Vec<_>>(),
+            [
+                "composer.set-mode",
+                "print.message",
+                "mail.forward",
+                "plugin.example.translate"
+            ]
+        );
+        // A reference without arguments matches every item of the action.
+        assert!(MenuItemRef::new("composer.set-mode").matches("composer.set-mode", &[json!("x")]));
+        assert!(!menu.hidden[0].matches("composer.set-mode", &[json!("plain")]));
+        // Hiding everything leaves nothing to show.
+        let l = with_menu(vec![item("a.b"), MenuItem::Hide(MenuItemRef::new("a.b"))]);
+        assert!(resolve_menu(&l, "context:message-list.row", "list").is_none());
+    }
+
+    #[test]
+    fn r10_parts_have_their_key_contexts() {
+        for (part, context) in [
+            ("message-view.link", "reader"),
+            ("message-view.address", "reader"),
+            ("calendar.event", "calendar"),
+            ("contacts.row", "contacts"),
+            ("tasks.row", "tasks"),
+            ("message-view.attachment", "reader"),
+            ("calendar-list.calendar", "calendar"),
+        ] {
+            assert_eq!(key_context_of(part), context, "{part}");
+        }
+        const {
+            assert!(PLUGIN_SLOT_INLINE_MAX < PLUGIN_SLOT_FLAT_MAX);
+            assert!(PLUGIN_SLOT_FLAT_MAX < PLUGIN_SLOT_PER_PLUGIN_MAX);
+        }
     }
 }

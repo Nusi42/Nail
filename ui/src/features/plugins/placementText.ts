@@ -54,6 +54,10 @@ function menuItemText(item: MenuItem, indent: string): string {
       return `${indent}separator`;
     case "header":
       return `${indent}header ${quote(item.label)}`;
+    case "slot":
+      return `${indent}slot ${quote(item.name)}`;
+    case "hide":
+      return `${indent}hide ${quote(item.action)}${argsText(item.args)}`;
     case "submenu":
       return [
         `${indent}submenu ${quote(item.label)} {`,

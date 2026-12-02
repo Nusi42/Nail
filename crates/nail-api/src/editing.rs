@@ -344,6 +344,10 @@ labeled_enum! {
         AddToolbarItem = "add-toolbar-item",
         /// A toolbar item removed.
         RemoveToolbarItem = "remove-toolbar-item",
+        /// A menu customized (R10).
+        CustomizeMenu = "customize-menu",
+        /// A menu reset to the default (R10).
+        ResetMenu = "reset-menu",
         /// Several layout edits at once.
         LayoutEdits = "layout-edits",
         /// A fixed theme chosen.
@@ -400,6 +404,8 @@ labeled_enum! {
         InvalidToken = "invalid-token",
         /// The part selector, property or value is invalid.
         InvalidPart = "invalid-part",
+        /// The default layout has no menu of that name (R10).
+        UnknownMenu = "unknown-menu",
     }
 }
 

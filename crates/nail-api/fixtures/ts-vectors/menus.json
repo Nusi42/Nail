@@ -58,6 +58,34 @@
     },
     {
       "args": [
+        "message-view.link"
+      ],
+      "fn": "keyContextOf",
+      "out": "reader"
+    },
+    {
+      "args": [
+        "message-view.link"
+      ],
+      "fn": "contextMenuName",
+      "out": "context:message-view.link"
+    },
+    {
+      "args": [
+        "message-view.address"
+      ],
+      "fn": "keyContextOf",
+      "out": "reader"
+    },
+    {
+      "args": [
+        "message-view.address"
+      ],
+      "fn": "contextMenuName",
+      "out": "context:message-view.address"
+    },
+    {
+      "args": [
         "folder-tree.folder"
       ],
       "fn": "keyContextOf",
@@ -111,6 +139,48 @@
       ],
       "fn": "contextMenuName",
       "out": "context:calendar-list.calendar"
+    },
+    {
+      "args": [
+        "calendar.event"
+      ],
+      "fn": "keyContextOf",
+      "out": "calendar"
+    },
+    {
+      "args": [
+        "calendar.event"
+      ],
+      "fn": "contextMenuName",
+      "out": "context:calendar.event"
+    },
+    {
+      "args": [
+        "contacts.row"
+      ],
+      "fn": "keyContextOf",
+      "out": "contacts"
+    },
+    {
+      "args": [
+        "contacts.row"
+      ],
+      "fn": "contextMenuName",
+      "out": "context:contacts.row"
+    },
+    {
+      "args": [
+        "tasks.row"
+      ],
+      "fn": "keyContextOf",
+      "out": "tasks"
+    },
+    {
+      "args": [
+        "tasks.row"
+      ],
+      "fn": "contextMenuName",
+      "out": "context:tasks.row"
     },
     {
       "args": [
@@ -176,6 +246,7 @@
       ],
       "fn": "resolveMenu",
       "out": {
+        "hidden": [],
         "items": [
           {
             "action": "mail.reply",
@@ -398,6 +469,13 @@
             "type": "separator"
           },
           {
+            "name": "plugins",
+            "type": "slot"
+          },
+          {
+            "type": "separator"
+          },
+          {
             "action": "list.select-all",
             "args": [],
             "icon": "list-checks",
@@ -417,6 +495,7 @@
       ],
       "fn": "resolveMenu",
       "out": {
+        "hidden": [],
         "items": [
           {
             "action": "mail.reply",
@@ -634,6 +713,13 @@
             "label": "@rules.action.run-menu",
             "shortcut": null,
             "type": "action"
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "name": "plugins",
+            "type": "slot"
           },
           {
             "type": "separator"
@@ -658,6 +744,7 @@
       ],
       "fn": "resolveMenu",
       "out": {
+        "hidden": [],
         "items": [
           {
             "action": "mail.reply",
@@ -880,6 +967,13 @@
             "type": "separator"
           },
           {
+            "name": "plugins",
+            "type": "slot"
+          },
+          {
+            "type": "separator"
+          },
+          {
             "action": "list.select-all",
             "args": [],
             "icon": "list-checks",
@@ -899,6 +993,7 @@
       ],
       "fn": "resolveMenu",
       "out": {
+        "hidden": [],
         "items": [
           {
             "action": "mail.reply",
@@ -1116,6 +1211,13 @@
             "label": "@rules.action.run-menu",
             "shortcut": null,
             "type": "action"
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "name": "plugins",
+            "type": "slot"
           },
           {
             "type": "separator"
@@ -1140,6 +1242,7 @@
       ],
       "fn": "resolveMenu",
       "out": {
+        "hidden": [],
         "items": [
           {
             "action": "mail.reply",
@@ -1362,6 +1465,13 @@
             "type": "separator"
           },
           {
+            "name": "plugins",
+            "type": "slot"
+          },
+          {
+            "type": "separator"
+          },
+          {
             "action": "list.select-all",
             "args": [],
             "icon": "list-checks",
@@ -1381,6 +1491,7 @@
       ],
       "fn": "resolveMenu",
       "out": {
+        "hidden": [],
         "items": [
           {
             "action": "mail.reply",
@@ -1478,6 +1589,13 @@
             "label": "@source.action.message",
             "shortcut": null,
             "type": "action"
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "name": "plugins",
+            "type": "slot"
           }
         ],
         "name": "context:thread-view.message"
@@ -1491,6 +1609,7 @@
       ],
       "fn": "resolveMenu",
       "out": {
+        "hidden": [],
         "items": [
           {
             "action": "mail.reply",
@@ -1588,6 +1707,13 @@
             "label": "@source.action.message",
             "shortcut": "ctrl+u",
             "type": "action"
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "name": "plugins",
+            "type": "slot"
           }
         ],
         "name": "context:thread-view.message"
@@ -1601,6 +1727,7 @@
       ],
       "fn": "resolveMenu",
       "out": {
+        "hidden": [],
         "items": [
           {
             "action": "mail.reply",
@@ -1698,6 +1825,13 @@
             "label": "@source.action.message",
             "shortcut": "ctrl+u",
             "type": "action"
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "name": "plugins",
+            "type": "slot"
           }
         ],
         "name": "context:thread-view.message"
@@ -1711,6 +1845,7 @@
       ],
       "fn": "resolveMenu",
       "out": {
+        "hidden": [],
         "items": [
           {
             "action": "mail.reply",
@@ -1808,6 +1943,13 @@
             "label": "@source.action.message",
             "shortcut": null,
             "type": "action"
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "name": "plugins",
+            "type": "slot"
           }
         ],
         "name": "context:thread-view.message"
@@ -1821,6 +1963,7 @@
       ],
       "fn": "resolveMenu",
       "out": {
+        "hidden": [],
         "items": [
           {
             "action": "mail.reply",
@@ -1918,6 +2061,13 @@
             "label": "@source.action.message",
             "shortcut": null,
             "type": "action"
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "name": "plugins",
+            "type": "slot"
           }
         ],
         "name": "context:thread-view.message"
@@ -1931,6 +2081,7 @@
       ],
       "fn": "resolveMenu",
       "out": {
+        "hidden": [],
         "items": [
           {
             "action": "mail.reply",
@@ -2148,6 +2299,13 @@
             "label": "@rules-from-message.add-to-rule",
             "shortcut": null,
             "type": "action"
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "name": "plugins",
+            "type": "slot"
           }
         ],
         "name": "context:message-view"
@@ -2161,6 +2319,7 @@
       ],
       "fn": "resolveMenu",
       "out": {
+        "hidden": [],
         "items": [
           {
             "action": "mail.reply",
@@ -2378,6 +2537,13 @@
             "label": "@rules-from-message.add-to-rule",
             "shortcut": null,
             "type": "action"
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "name": "plugins",
+            "type": "slot"
           }
         ],
         "name": "context:message-view"
@@ -2391,6 +2557,7 @@
       ],
       "fn": "resolveMenu",
       "out": {
+        "hidden": [],
         "items": [
           {
             "action": "mail.reply",
@@ -2608,6 +2775,13 @@
             "label": "@rules-from-message.add-to-rule",
             "shortcut": null,
             "type": "action"
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "name": "plugins",
+            "type": "slot"
           }
         ],
         "name": "context:message-view"
@@ -2621,6 +2795,7 @@
       ],
       "fn": "resolveMenu",
       "out": {
+        "hidden": [],
         "items": [
           {
             "action": "mail.reply",
@@ -2838,6 +3013,13 @@
             "label": "@rules-from-message.add-to-rule",
             "shortcut": null,
             "type": "action"
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "name": "plugins",
+            "type": "slot"
           }
         ],
         "name": "context:message-view"
@@ -2851,6 +3033,7 @@
       ],
       "fn": "resolveMenu",
       "out": {
+        "hidden": [],
         "items": [
           {
             "action": "mail.reply",
@@ -3068,6 +3251,13 @@
             "label": "@rules-from-message.add-to-rule",
             "shortcut": null,
             "type": "action"
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "name": "plugins",
+            "type": "slot"
           }
         ],
         "name": "context:message-view"
@@ -3081,6 +3271,7 @@
       ],
       "fn": "resolveMenu",
       "out": {
+        "hidden": [],
         "items": [
           {
             "action": "sync.now",
@@ -3167,6 +3358,13 @@
             "label": "@rules.action.run-menu",
             "shortcut": null,
             "type": "action"
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "name": "plugins",
+            "type": "slot"
           }
         ],
         "name": "context:folder-tree.folder"
@@ -3180,6 +3378,7 @@
       ],
       "fn": "resolveMenu",
       "out": {
+        "hidden": [],
         "items": [
           {
             "action": "sync.now",
@@ -3266,6 +3465,13 @@
             "label": "@rules.action.run-menu",
             "shortcut": null,
             "type": "action"
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "name": "plugins",
+            "type": "slot"
           }
         ],
         "name": "context:folder-tree.folder"
@@ -3279,6 +3485,7 @@
       ],
       "fn": "resolveMenu",
       "out": {
+        "hidden": [],
         "items": [
           {
             "action": "sync.now",
@@ -3365,6 +3572,13 @@
             "label": "@rules.action.run-menu",
             "shortcut": null,
             "type": "action"
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "name": "plugins",
+            "type": "slot"
           }
         ],
         "name": "context:folder-tree.folder"
@@ -3378,6 +3592,7 @@
       ],
       "fn": "resolveMenu",
       "out": {
+        "hidden": [],
         "items": [
           {
             "action": "sync.now",
@@ -3464,6 +3679,13 @@
             "label": "@rules.action.run-menu",
             "shortcut": null,
             "type": "action"
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "name": "plugins",
+            "type": "slot"
           }
         ],
         "name": "context:folder-tree.folder"
@@ -3477,6 +3699,7 @@
       ],
       "fn": "resolveMenu",
       "out": {
+        "hidden": [],
         "items": [
           {
             "action": "sync.now",
@@ -3563,6 +3786,13 @@
             "label": "@rules.action.run-menu",
             "shortcut": null,
             "type": "action"
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "name": "plugins",
+            "type": "slot"
           }
         ],
         "name": "context:folder-tree.folder"
@@ -3576,6 +3806,7 @@
       ],
       "fn": "resolveMenu",
       "out": {
+        "hidden": [],
         "items": [
           {
             "action": "sync.now",
@@ -3616,6 +3847,13 @@
             "label": "@gmail.action.new-label",
             "shortcut": null,
             "type": "action"
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "name": "plugins",
+            "type": "slot"
           },
           {
             "type": "separator"
@@ -3642,6 +3880,7 @@
       ],
       "fn": "resolveMenu",
       "out": {
+        "hidden": [],
         "items": [
           {
             "action": "sync.now",
@@ -3682,6 +3921,13 @@
             "label": "@gmail.action.new-label",
             "shortcut": null,
             "type": "action"
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "name": "plugins",
+            "type": "slot"
           },
           {
             "type": "separator"
@@ -3708,6 +3954,7 @@
       ],
       "fn": "resolveMenu",
       "out": {
+        "hidden": [],
         "items": [
           {
             "action": "sync.now",
@@ -3748,6 +3995,13 @@
             "label": "@gmail.action.new-label",
             "shortcut": null,
             "type": "action"
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "name": "plugins",
+            "type": "slot"
           },
           {
             "type": "separator"
@@ -3774,6 +4028,7 @@
       ],
       "fn": "resolveMenu",
       "out": {
+        "hidden": [],
         "items": [
           {
             "action": "sync.now",
@@ -3814,6 +4069,13 @@
             "label": "@gmail.action.new-label",
             "shortcut": null,
             "type": "action"
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "name": "plugins",
+            "type": "slot"
           },
           {
             "type": "separator"
@@ -3840,6 +4102,7 @@
       ],
       "fn": "resolveMenu",
       "out": {
+        "hidden": [],
         "items": [
           {
             "action": "sync.now",
@@ -3885,6 +4148,13 @@
             "type": "separator"
           },
           {
+            "name": "plugins",
+            "type": "slot"
+          },
+          {
+            "type": "separator"
+          },
+          {
             "action": "settings.section",
             "args": [
               "accounts"
@@ -3906,6 +4176,7 @@
       ],
       "fn": "resolveMenu",
       "out": {
+        "hidden": [],
         "items": [
           {
             "label": "@layout.menu.view",
@@ -3953,6 +4224,13 @@
             "label": "@system.action.about",
             "shortcut": "f1",
             "type": "action"
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "name": "plugins",
+            "type": "slot"
           }
         ],
         "name": "context:nav-rail"
@@ -3966,6 +4244,7 @@
       ],
       "fn": "resolveMenu",
       "out": {
+        "hidden": [],
         "items": [
           {
             "label": "@layout.menu.view",
@@ -4013,6 +4292,13 @@
             "label": "@system.action.about",
             "shortcut": "f1",
             "type": "action"
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "name": "plugins",
+            "type": "slot"
           }
         ],
         "name": "context:nav-rail"
@@ -4026,6 +4312,7 @@
       ],
       "fn": "resolveMenu",
       "out": {
+        "hidden": [],
         "items": [
           {
             "label": "@layout.menu.view",
@@ -4073,6 +4360,13 @@
             "label": "@system.action.about",
             "shortcut": "f1",
             "type": "action"
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "name": "plugins",
+            "type": "slot"
           }
         ],
         "name": "context:nav-rail"
@@ -4086,6 +4380,7 @@
       ],
       "fn": "resolveMenu",
       "out": {
+        "hidden": [],
         "items": [
           {
             "label": "@layout.menu.view",
@@ -4133,6 +4428,13 @@
             "label": "@system.action.about",
             "shortcut": "f1",
             "type": "action"
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "name": "plugins",
+            "type": "slot"
           }
         ],
         "name": "context:nav-rail"
@@ -4146,6 +4448,7 @@
       ],
       "fn": "resolveMenu",
       "out": {
+        "hidden": [],
         "items": [
           {
             "label": "@layout.menu.view",
@@ -4193,6 +4496,13 @@
             "label": "@system.action.about",
             "shortcut": "f1",
             "type": "action"
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "name": "plugins",
+            "type": "slot"
           }
         ],
         "name": "context:nav-rail"
@@ -4206,6 +4516,7 @@
       ],
       "fn": "resolveMenu",
       "out": {
+        "hidden": [],
         "items": [
           {
             "action": "settings.section",
@@ -4251,6 +4562,13 @@
             "label": "@system.action.about",
             "shortcut": "f1",
             "type": "action"
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "name": "plugins",
+            "type": "slot"
           }
         ],
         "name": "context:nav-rail.account"
@@ -4264,6 +4582,7 @@
       ],
       "fn": "resolveMenu",
       "out": {
+        "hidden": [],
         "items": [
           {
             "action": "settings.section",
@@ -4309,6 +4628,13 @@
             "label": "@system.action.about",
             "shortcut": "f1",
             "type": "action"
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "name": "plugins",
+            "type": "slot"
           }
         ],
         "name": "context:nav-rail.account"
@@ -4322,6 +4648,7 @@
       ],
       "fn": "resolveMenu",
       "out": {
+        "hidden": [],
         "items": [
           {
             "action": "settings.section",
@@ -4367,6 +4694,13 @@
             "label": "@system.action.about",
             "shortcut": "f1",
             "type": "action"
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "name": "plugins",
+            "type": "slot"
           }
         ],
         "name": "context:nav-rail.account"
@@ -4380,6 +4714,7 @@
       ],
       "fn": "resolveMenu",
       "out": {
+        "hidden": [],
         "items": [
           {
             "action": "settings.section",
@@ -4425,6 +4760,13 @@
             "label": "@system.action.about",
             "shortcut": "f1",
             "type": "action"
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "name": "plugins",
+            "type": "slot"
           }
         ],
         "name": "context:nav-rail.account"
@@ -4438,6 +4780,7 @@
       ],
       "fn": "resolveMenu",
       "out": {
+        "hidden": [],
         "items": [
           {
             "action": "settings.section",
@@ -4483,6 +4826,13 @@
             "label": "@system.action.about",
             "shortcut": "f1",
             "type": "action"
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "name": "plugins",
+            "type": "slot"
           }
         ],
         "name": "context:nav-rail.account"
@@ -4496,6 +4846,7 @@
       ],
       "fn": "resolveMenu",
       "out": {
+        "hidden": [],
         "items": [
           {
             "action": "sync.now",
@@ -4523,6 +4874,13 @@
             "label": "@account.action.add",
             "shortcut": null,
             "type": "action"
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "name": "plugins",
+            "type": "slot"
           }
         ],
         "name": "context:folder-tree"
@@ -4536,6 +4894,7 @@
       ],
       "fn": "resolveMenu",
       "out": {
+        "hidden": [],
         "items": [
           {
             "action": "sync.now",
@@ -4563,6 +4922,13 @@
             "label": "@account.action.add",
             "shortcut": null,
             "type": "action"
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "name": "plugins",
+            "type": "slot"
           }
         ],
         "name": "context:folder-tree"
@@ -4576,6 +4942,7 @@
       ],
       "fn": "resolveMenu",
       "out": {
+        "hidden": [],
         "items": [
           {
             "action": "sync.now",
@@ -4603,6 +4970,13 @@
             "label": "@account.action.add",
             "shortcut": null,
             "type": "action"
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "name": "plugins",
+            "type": "slot"
           }
         ],
         "name": "context:folder-tree"
@@ -4616,6 +4990,7 @@
       ],
       "fn": "resolveMenu",
       "out": {
+        "hidden": [],
         "items": [
           {
             "action": "sync.now",
@@ -4643,6 +5018,13 @@
             "label": "@account.action.add",
             "shortcut": null,
             "type": "action"
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "name": "plugins",
+            "type": "slot"
           }
         ],
         "name": "context:folder-tree"
@@ -4656,6 +5038,7 @@
       ],
       "fn": "resolveMenu",
       "out": {
+        "hidden": [],
         "items": [
           {
             "action": "sync.now",
@@ -4683,6 +5066,13 @@
             "label": "@account.action.add",
             "shortcut": null,
             "type": "action"
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "name": "plugins",
+            "type": "slot"
           }
         ],
         "name": "context:folder-tree"
@@ -4696,6 +5086,7 @@
       ],
       "fn": "resolveMenu",
       "out": {
+        "hidden": [],
         "items": [
           {
             "action": "edit.cut",
@@ -4731,6 +5122,13 @@
             "label": "@edit.action.select-all",
             "shortcut": null,
             "type": "action"
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "name": "plugins",
+            "type": "slot"
           }
         ],
         "name": "context:text"
@@ -4744,6 +5142,7 @@
       ],
       "fn": "resolveMenu",
       "out": {
+        "hidden": [],
         "items": [
           {
             "action": "edit.cut",
@@ -4779,6 +5178,13 @@
             "label": "@edit.action.select-all",
             "shortcut": null,
             "type": "action"
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "name": "plugins",
+            "type": "slot"
           }
         ],
         "name": "context:text"
@@ -4792,6 +5198,7 @@
       ],
       "fn": "resolveMenu",
       "out": {
+        "hidden": [],
         "items": [
           {
             "action": "edit.cut",
@@ -4827,6 +5234,13 @@
             "label": "@edit.action.select-all",
             "shortcut": null,
             "type": "action"
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "name": "plugins",
+            "type": "slot"
           }
         ],
         "name": "context:text"
@@ -4840,6 +5254,7 @@
       ],
       "fn": "resolveMenu",
       "out": {
+        "hidden": [],
         "items": [
           {
             "action": "edit.cut",
@@ -4875,6 +5290,13 @@
             "label": "@edit.action.select-all",
             "shortcut": null,
             "type": "action"
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "name": "plugins",
+            "type": "slot"
           }
         ],
         "name": "context:text"
@@ -4888,6 +5310,7 @@
       ],
       "fn": "resolveMenu",
       "out": {
+        "hidden": [],
         "items": [
           {
             "action": "edit.cut",
@@ -4923,6 +5346,13 @@
             "label": "@edit.action.select-all",
             "shortcut": null,
             "type": "action"
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "name": "plugins",
+            "type": "slot"
           }
         ],
         "name": "context:text"
@@ -4936,6 +5366,7 @@
       ],
       "fn": "resolveMenu",
       "out": {
+        "hidden": [],
         "items": [
           {
             "action": "toolbar.customize",
@@ -4944,6 +5375,13 @@
             "label": "@toolbar-editor.action.customize",
             "shortcut": null,
             "type": "action"
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "name": "plugins",
+            "type": "slot"
           }
         ],
         "name": "context:toolbar"
@@ -4957,6 +5395,7 @@
       ],
       "fn": "resolveMenu",
       "out": {
+        "hidden": [],
         "items": [
           {
             "action": "toolbar.customize",
@@ -4965,6 +5404,13 @@
             "label": "@toolbar-editor.action.customize",
             "shortcut": null,
             "type": "action"
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "name": "plugins",
+            "type": "slot"
           }
         ],
         "name": "context:toolbar"
@@ -4978,6 +5424,7 @@
       ],
       "fn": "resolveMenu",
       "out": {
+        "hidden": [],
         "items": [
           {
             "action": "toolbar.customize",
@@ -4986,6 +5433,13 @@
             "label": "@toolbar-editor.action.customize",
             "shortcut": null,
             "type": "action"
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "name": "plugins",
+            "type": "slot"
           }
         ],
         "name": "context:toolbar"
@@ -4999,6 +5453,7 @@
       ],
       "fn": "resolveMenu",
       "out": {
+        "hidden": [],
         "items": [
           {
             "action": "toolbar.customize",
@@ -5007,6 +5462,13 @@
             "label": "@toolbar-editor.action.customize",
             "shortcut": null,
             "type": "action"
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "name": "plugins",
+            "type": "slot"
           }
         ],
         "name": "context:toolbar"
@@ -5020,6 +5482,7 @@
       ],
       "fn": "resolveMenu",
       "out": {
+        "hidden": [],
         "items": [
           {
             "action": "toolbar.customize",
@@ -5028,6 +5491,13 @@
             "label": "@toolbar-editor.action.customize",
             "shortcut": null,
             "type": "action"
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "name": "plugins",
+            "type": "slot"
           }
         ],
         "name": "context:toolbar"
@@ -5040,6 +5510,249 @@
         "global"
       ],
       "fn": "resolveMenu",
+      "out": null
+    },
+    {
+      "args": [
+        [
+          {
+            "action": "mail.reply",
+            "args": [],
+            "type": "action"
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "name": "plugins",
+            "type": "slot"
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "action": "list.select-all",
+            "args": [],
+            "type": "action"
+          }
+        ],
+        "reader"
+      ],
+      "fn": "resolveMenuItems",
+      "out": {
+        "hidden": [],
+        "items": [
+          {
+            "action": "mail.reply",
+            "args": [],
+            "icon": "reply",
+            "label": "@mail.action.reply",
+            "shortcut": "r",
+            "type": "action"
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "name": "plugins",
+            "type": "slot"
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "action": "list.select-all",
+            "args": [],
+            "icon": "list-checks",
+            "label": "@message-list.action.select-all",
+            "shortcut": null,
+            "type": "action"
+          }
+        ],
+        "name": "context:vector"
+      }
+    },
+    {
+      "args": [
+        [
+          {
+            "label": "@toolbar.group.message",
+            "type": "header"
+          },
+          {
+            "name": "plugins",
+            "type": "slot"
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "type": "separator"
+          }
+        ],
+        "reader"
+      ],
+      "fn": "resolveMenuItems",
+      "out": {
+        "hidden": [],
+        "items": [
+          {
+            "label": "@toolbar.group.message",
+            "type": "header"
+          },
+          {
+            "name": "plugins",
+            "type": "slot"
+          }
+        ],
+        "name": "context:vector"
+      }
+    },
+    {
+      "args": [
+        [
+          {
+            "action": "mail.reply",
+            "args": [],
+            "type": "action"
+          },
+          {
+            "action": "mail.forward",
+            "args": [],
+            "type": "action"
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "items": [
+              {
+                "action": "composer.set-mode",
+                "args": [
+                  "plain"
+                ],
+                "type": "action"
+              },
+              {
+                "action": "composer.set-mode",
+                "args": [
+                  "html"
+                ],
+                "type": "action"
+              },
+              {
+                "action": "composer.set-mode",
+                "args": [
+                  "html"
+                ],
+                "type": "hide"
+              }
+            ],
+            "label": "@menu.more",
+            "type": "submenu"
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "action": "print.message",
+            "args": [],
+            "type": "action"
+          },
+          {
+            "action": "print.message",
+            "args": [],
+            "type": "hide"
+          },
+          {
+            "action": "mail.forward",
+            "args": [],
+            "type": "hide"
+          },
+          {
+            "action": "plugin.example.translate",
+            "args": [],
+            "type": "hide"
+          },
+          {
+            "action": "mail.forward",
+            "args": [],
+            "type": "hide"
+          }
+        ],
+        "reader"
+      ],
+      "fn": "resolveMenuItems",
+      "out": {
+        "hidden": [
+          {
+            "action": "composer.set-mode",
+            "args": [
+              "html"
+            ]
+          },
+          {
+            "action": "print.message",
+            "args": []
+          },
+          {
+            "action": "mail.forward",
+            "args": []
+          },
+          {
+            "action": "plugin.example.translate",
+            "args": []
+          }
+        ],
+        "items": [
+          {
+            "action": "mail.reply",
+            "args": [],
+            "icon": "reply",
+            "label": "@mail.action.reply",
+            "shortcut": "r",
+            "type": "action"
+          },
+          {
+            "type": "separator"
+          },
+          {
+            "items": [
+              {
+                "action": "composer.set-mode",
+                "args": [
+                  "plain"
+                ],
+                "icon": "type",
+                "label": "@composer.action.set-mode",
+                "shortcut": null,
+                "type": "action"
+              }
+            ],
+            "label": "@menu.more",
+            "type": "submenu"
+          }
+        ],
+        "name": "context:vector"
+      }
+    },
+    {
+      "args": [
+        [
+          {
+            "action": "mail.reply",
+            "args": [],
+            "type": "action"
+          },
+          {
+            "action": "mail.reply",
+            "args": [],
+            "type": "hide"
+          }
+        ],
+        "reader"
+      ],
+      "fn": "resolveMenuItems",
       "out": null
     },
     {

@@ -42,7 +42,7 @@ function openMenu(env: Env, on: ContextTarget) {
   menuStoreFor(env.store)
     .getState()
     .show({
-      menu: { name: `context:${on.part}`, items: [] },
+      menu: { name: `context:${on.part}`, items: [], hidden: [] },
       target: on,
       x: 10,
       y: 20,

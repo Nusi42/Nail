@@ -59,7 +59,10 @@ export function canPlace(item: CustomizerItem, area: ToolbarArea): boolean {
     case "header":
     case "submenu":
       return area === "more";
+    // R10: slots and `hide` belong to `menu` nodes, never to a toolbar.
     case "more":
+    case "slot":
+    case "hide":
       return false;
   }
 }
@@ -82,6 +85,8 @@ export function asMenuItem(item: CustomizerItem): MenuItem | null {
       return structuredClone(item);
     case "spacer":
     case "more":
+    case "slot":
+    case "hide":
       return null;
   }
 }
@@ -109,6 +114,8 @@ export function asToolbarItem(item: CustomizerItem): ToolbarItem | null {
     case "header":
     case "submenu":
     case "more":
+    case "slot":
+    case "hide":
       return null;
   }
 }

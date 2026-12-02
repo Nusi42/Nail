@@ -388,6 +388,40 @@ layout "default" {
         action "backup.restore"   label="@portability.action.restore" icon="hard-drive-upload"
         action "diagnostics.open" label="@portability.action.diagnostics" icon="stethoscope"
         action "agents.open-center" label="@agents.action.open-center" icon="bot"
+        // R10 (ADR 0264): the right-click menus' new actions (folders, the
+        // junk filter on demand, attachments, links, addresses; events,
+        // contacts and tasks; the menu editor).
+        action "folder.mark-all-read" label="@mail-menus.action.folder-mark-all-read" icon="mail-check"
+        action "folder.empty"     label="@mail-menus.action.folder-empty" icon="trash"
+        action "folder.toggle-favorite" label="@mail-menus.action.folder-toggle-favorite" icon="star"
+        action "folder.properties" label="@mail-menus.action.folder-properties" icon="info"
+        action "junk.run"         label="@mail-menus.action.junk-run" icon="shield-check"
+        action "junk.run-folder"  label="@mail-menus.action.junk-run-folder" icon="shield-check"
+        action "mail.open-window" label="@mail-menus.action.open-window" icon="app-window"
+        action "search.from-sender" label="@mail-menus.action.search-from-sender" icon="user"
+        action "search.same-subject" label="@mail-menus.action.search-same-subject" icon="search"
+        action "attachment.open"  label="@mail-menus.action.attachment-open" icon="file"
+        action "attachment.save"  label="@mail-menus.action.attachment-save" icon="download"
+        action "attachment.save-all" label="@mail-menus.action.attachment-save-all" icon="hard-drive-download"
+        action "link.open"        label="@mail-menus.action.link-open" icon="external-link"
+        action "link.copy"        label="@mail-menus.action.link-copy" icon="link"
+        action "address.compose"  label="@mail-menus.action.address-compose" icon="mail-plus"
+        action "address.copy"     label="@mail-menus.action.address-copy" icon="copy"
+        action "address.add-contact" label="@mail-menus.action.address-add-contact" icon="user-plus"
+        action "event.open"       label="@pim-menus.action.event-open" icon="calendar"
+        action "event.edit"       label="@pim-menus.action.event-edit" icon="pencil"
+        action "event.duplicate"  label="@pim-menus.action.event-duplicate" icon="copy"
+        action "event.delete"     label="@pim-menus.action.event-delete" icon="trash"
+        action "contact.open"     label="@pim-menus.action.contact-open" icon="contact"
+        action "contact.edit"     label="@pim-menus.action.contact-edit" icon="pencil"
+        action "contact.compose"  label="@pim-menus.action.contact-compose" icon="mail-plus"
+        action "contact.export"   label="@pim-menus.action.contact-export" icon="upload"
+        action "contact.delete"   label="@pim-menus.action.contact-delete" icon="trash"
+        action "task.edit"        label="@pim-menus.action.task-edit" icon="pencil"
+        action "task.complete"    label="@pim-menus.action.task-complete" icon="square-check-big"
+        action "task.due-today"   label="@pim-menus.action.task-due-today" icon="calendar-check"
+        action "task.delete"      label="@pim-menus.action.task-delete" icon="trash"
+        action "menu.customize"   label="@menus-editor.action.customize" icon="sliders-horizontal"
         // Actions without an entry above get their label from the app; every
         // registered action still has an icon (M5b).
         action "palette.clear-recent" icon="rotate-ccw"
@@ -734,7 +768,8 @@ layout "default" {
     }
 
     // Right-click menus (also Shift+F10 and the menu key), per part. The
-    // message menus follow the reader's action bar (M5b).
+    // message menus follow the reader's action bar (M5b). Every context
+    // menu has a `slot "plugins"` (R10): the plug-ins' commands for it.
     menu "context:message-list.row" {
         item "mail.reply"
         item "mail.reply-all"
@@ -768,6 +803,10 @@ layout "default" {
         // "Run rule": a submenu of the saved rules (a menu source).
         item "rules.run-menu"
         separator
+        // R10 (ADR 0264): the commands of plug-ins whose manifest names
+        // this menu, at run time.
+        slot "plugins"
+        separator
         item "list.select-all"
     }
 
@@ -788,6 +827,8 @@ layout "default" {
         item "junk.mark" label="@mail-actions.card-junk"
         separator
         item "source.message"
+        separator
+        slot "plugins"
     }
 
     menu "context:message-view" {
@@ -821,6 +862,8 @@ layout "default" {
         item "tasks.from-message"
         item "rules.create-from-message"
         item "rules.add-to-rule"
+        separator
+        slot "plugins"
     }
 
     menu "context:folder-tree.folder" {
@@ -836,6 +879,8 @@ layout "default" {
         item "folder.delete"
         separator
         item "rules.run-menu"
+        separator
+        slot "plugins"
     }
 
     // An account's heading in the folder pane (M5b).
@@ -845,6 +890,8 @@ layout "default" {
         item "exchange.automatic-replies"
         item "exchange.add-mailbox"
         item "gmail.new-label"
+        separator
+        slot "plugins"
         separator
         item "settings.section" "accounts" label="@settings.section.accounts" icon="user-round"
     }
@@ -859,6 +906,8 @@ layout "default" {
         separator
         item "palette.open"
         item "system.about"
+        separator
+        slot "plugins"
     }
     // R9: the menu of the account button at the bottom of the rail ("you
     // and Nail"). The accounts to show come first (built at run time); then
@@ -870,6 +919,8 @@ layout "default" {
         item "system.whats-new"
         item "system.check-updates"
         item "system.about"
+        separator
+        slot "plugins"
     }
     // ADR 0184: right-click in the folder pane around its folders and
     // accounts.
@@ -878,6 +929,8 @@ layout "default" {
         item "mail.compose"
         separator
         item "account.add"
+        separator
+        slot "plugins"
     }
     // ADR 0184: right-click on a text field, an editor or selectable text
     // (mail, addresses, details) instead of the browser's menu.
@@ -887,9 +940,13 @@ layout "default" {
         item "edit.paste"
         separator
         item "edit.select-all"
+        separator
+        slot "plugins"
     }
     // Right-click on any toolbar (M5d): customize that toolbar.
     menu "context:toolbar" {
         item "toolbar.customize"
+        separator
+        slot "plugins"
     }
 }

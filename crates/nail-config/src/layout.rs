@@ -6,13 +6,14 @@ use std::collections::HashSet;
 use indexmap::IndexMap;
 use kdl::{KdlEntry, KdlNode};
 use nail_api::config::layout::used_actions;
+use nail_api::menus::MENU_SLOTS;
 use nail_api::views::{NAV_RAIL_WIDGET, SETTINGS_PAGE_WIDGET, VIEW_HOST_WIDGET};
 use nail_api::windows::{WindowFrame, WindowInstances, WindowSize};
 use nail_api::{
     ActionDef, ActionItem, BadgeSource, Breakpoint, ItemDisplay, KeyBinding, LayoutNode,
-    LayoutPreset, LocalizedMessage, MenuItem, Orientation, PresetNode, RailItem, ResolvedLayout,
-    SettingsGroup, SettingsSection, SourceLocation, ToolbarItem, ToolbarOverflow, ToolbarSettings,
-    ViewDef,
+    LayoutPreset, LocalizedMessage, MenuAnchor, MenuChanges, MenuItem, MenuItemRef, MenuMove,
+    Orientation, PresetNode, RailItem, ResolvedLayout, SettingsGroup, SettingsSection,
+    SourceLocation, ToolbarItem, ToolbarOverflow, ToolbarSettings, ViewDef,
 };
 use schemars::JsonSchema;
 use serde_json::{Map, Value};
@@ -25,8 +26,9 @@ use crate::kdl_util::{
 };
 use crate::l10n::msg;
 use crate::schema::{
-    ActionSchema, BreakpointSchema, MenuItemSchema, PresetSchema, RailItemSchema,
-    SettingsGroupSchema, ToolbarItemSchema, ToolbarSettingsSchema, ViewsSchema, WindowFrameSchema,
+    ActionSchema, BreakpointSchema, MenuChangesSchema, MenuItemSchema, PresetSchema,
+    RailItemSchema, SettingsGroupSchema, ToolbarItemSchema, ToolbarSettingsSchema, ViewsSchema,
+    WindowFrameSchema,
 };
 use crate::theme::{read_extends, read_root_file, root_name};
 use crate::widgets::{self, OptionType};
@@ -90,6 +92,12 @@ pub struct LayoutFile {
     #[schemars(with = "IndexMap<String, Vec<MenuItemSchema>>")]
     #[serde(default)]
     pub menus: IndexMap<String, Vec<MenuItem>>,
+    /// `menu "<name>" extends="default" { hide …; move … }` (R10, ADR
+    /// 0264): sparse changes of a base menu, applied by [`Self::merge`]
+    /// (`menu_changes.rs`). Only in a file that extends the defaults.
+    #[schemars(with = "IndexMap<String, MenuChangesSchema>")]
+    #[serde(default, rename = "menu-changes")]
+    pub menu_changes: IndexMap<String, MenuChanges>,
     /// The properties of each `toolbar` node (M5b: `hide-disabled=`,
     /// `overflow=`); replaced together with the toolbar.
     #[schemars(with = "IndexMap<String, ToolbarSettingsSchema>")]
@@ -188,7 +196,16 @@ impl LayoutFile {
         }
         self.toolbars.extend(overlay.toolbars);
         self.toolbar_settings.extend(overlay.toolbar_settings);
+        for name in overlay.menus.keys() {
+            // A menu defined whole replaces the base's changes of it too.
+            self.menu_changes.shift_remove(name);
+        }
         self.menus.extend(overlay.menus);
+        for (name, changes) in overlay.menu_changes {
+            if let Some(items) = self.menus.get_mut(&name) {
+                *items = crate::menu_changes::apply(items, &changes);
+            }
+        }
         if overlay.views.is_some() {
             self.views = overlay.views;
         }
@@ -223,6 +240,7 @@ impl LayoutReader<'_, '_> {
             keys: Vec::new(),
             toolbars: IndexMap::new(),
             menus: IndexMap::new(),
+            menu_changes: IndexMap::new(),
             toolbar_settings: IndexMap::new(),
             views: None,
             rail: None,
@@ -1027,7 +1045,7 @@ impl LayoutReader<'_, '_> {
                 Ok(ToolbarItem::More {
                     label: self.label_prop(item, "label")?,
                     icon: self.icon_prop(item, "icon")?,
-                    items: self.menu_items(item)?,
+                    items: self.menu_items(item, false)?,
                 })
             }
             "spacer" | "separator" => {
@@ -1411,7 +1429,7 @@ impl LayoutReader<'_, '_> {
 
     fn menu(&self, file: &mut LayoutFile, node: &KdlNode) -> Result<(), ConfigError> {
         let src = self.src;
-        check_props(src, node, &[])?;
+        check_props(src, node, &["extends"])?;
         check_max_args(src, node, 1)?;
         let (name, name_entry) = arg_str(src, node, 0)?;
         let valid = name == "app" || name.strip_prefix("context:").is_some_and(is_dotted_kebab);
@@ -1421,12 +1439,74 @@ impl LayoutReader<'_, '_> {
                 msg("config-menu-name-invalid").arg("name", name),
             ));
         }
-        let items = self.menu_items(node)?;
+        // R10 (ADR 0264): a sparse change of the base's menu.
+        if read_extends(src, node)?.is_some() {
+            if file.extends.is_none()
+                && let Some(entry) = node.entry("extends")
+            {
+                return Err(src.entry_err(entry, msg("config-menu-extends-needs-base")));
+            }
+            let changes = self.menu_changes(node)?;
+            file.menus.shift_remove(name);
+            file.menu_changes.insert(name.to_owned(), changes);
+            return Ok(());
+        }
+        let items = self.menu_items(node, true)?;
+        file.menu_changes.shift_remove(name);
         file.menus.insert(name.to_owned(), items);
         Ok(())
     }
 
-    fn menu_items(&self, node: &KdlNode) -> Result<Vec<MenuItem>, ConfigError> {
+    /// The `hide` and `move` nodes of `menu "<name>" extends="default"`.
+    fn menu_changes(&self, node: &KdlNode) -> Result<MenuChanges, ConfigError> {
+        let src = self.src;
+        let mut changes = MenuChanges::default();
+        for child in children(node) {
+            check_no_children(src, child)?;
+            match k::name(child) {
+                "hide" => {
+                    check_props(src, child, &[])?;
+                    changes.hide.push(self.item_ref(child)?);
+                }
+                "move" => {
+                    check_props(src, child, &["before", "after"])?;
+                    let item = self.item_ref(child)?;
+                    let anchor = |key: &str| -> Result<Option<MenuItemRef>, ConfigError> {
+                        let Some((spec, entry)) = prop_str(src, child, key)? else {
+                            return Ok(None);
+                        };
+                        let (action, args) =
+                            parse_action_spec(spec).map_err(|m| src.entry_err(entry, m))?;
+                        check_action_id(src, entry, &action)?;
+                        Ok(Some(MenuItemRef { action, args }))
+                    };
+                    let to = match (anchor("before")?, anchor("after")?) {
+                        (Some(before), None) => MenuAnchor::Before(before),
+                        (None, Some(after)) => MenuAnchor::After(after),
+                        _ => return Err(src.node_err(child, msg("config-menu-move-anchor"))),
+                    };
+                    changes.moves.push(MenuMove { item, to });
+                }
+                other => {
+                    return Err(src.node_err(
+                        child,
+                        msg("config-menu-changes-unexpected").arg("node", other),
+                    ));
+                }
+            }
+        }
+        Ok(changes)
+    }
+
+    /// `hide "<action> <args>…"` / `move "<action> <args>…"`: the item named.
+    fn item_ref(&self, node: &KdlNode) -> Result<MenuItemRef, ConfigError> {
+        let (action, args) = self.action_ref(node, 0)?;
+        Ok(MenuItemRef { action, args })
+    }
+
+    /// The entries of a menu (`in_menu`) or of a toolbar's "More" menu,
+    /// which has no slots and no `hide` (R10).
+    fn menu_items(&self, node: &KdlNode, in_menu: bool) -> Result<Vec<MenuItem>, ConfigError> {
         let src = self.src;
         let mut items = Vec::new();
         for item in children(node) {
@@ -1448,8 +1528,30 @@ impl LayoutReader<'_, '_> {
                     let label = self.label(label, entry)?;
                     MenuItem::Submenu {
                         label,
-                        items: self.menu_items(item)?,
+                        items: self.menu_items(item, in_menu)?,
                     }
+                }
+                "slot" if in_menu => {
+                    check_props(src, item, &[])?;
+                    check_max_args(src, item, 1)?;
+                    check_no_children(src, item)?;
+                    let (name, entry) = arg_str(src, item, 0)?;
+                    if !MENU_SLOTS.contains(&name) {
+                        return Err(src.entry_err(
+                            entry,
+                            msg("config-menu-slot-unknown")
+                                .arg("name", name)
+                                .arg("slots", MENU_SLOTS.join(", ")),
+                        ));
+                    }
+                    MenuItem::Slot {
+                        name: name.to_owned(),
+                    }
+                }
+                "hide" if in_menu => {
+                    check_props(src, item, &[])?;
+                    check_no_children(src, item)?;
+                    MenuItem::Hide(self.item_ref(item)?)
                 }
                 "header" => {
                     check_props(src, item, &[])?;

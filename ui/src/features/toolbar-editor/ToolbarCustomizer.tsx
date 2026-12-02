@@ -191,6 +191,11 @@ function useItemText() {
         };
       case "more":
         return { text: label(item.label ?? "@toolbar.more"), icon: item.icon ?? "ellipsis" };
+      // R10: never in a toolbar (the parser refuses them in "More").
+      case "slot":
+        return { text: item.name, icon: null };
+      case "hide":
+        return { text: item.action, icon: null };
     }
   };
 }

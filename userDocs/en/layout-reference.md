@@ -461,7 +461,48 @@ menu "context:message-list.row" {
 `"app"` is the application menu; `"context:<part>"` is the right-click menu
 of a part. Defining a menu with an existing name replaces it. `header
 "<label>"` adds a group heading; a heading without an entry below it is
-left out. Parts with a context menu:
+left out. Two more nodes:
+
+- `slot "plugins"` — where the commands of your plug-ins for this menu
+  appear. A plug-in names the menus its commands belong in (its manifest);
+  they show up there while the plug-in is enabled, without any change to
+  your `layout.kdl`. One or two commands of a plug-in show directly, more go
+  into a submenu named after the plug-in, and with more than four plug-in
+  commands in one menu they all go into one **Plug-ins** submenu. Every
+  default context menu has this slot; a menu without it shows no plug-in
+  commands.
+- `hide "<action> <args>…"` — leaves out every entry of that action (with
+  these arguments, if any), wherever it is in the menu, plug-in commands
+  too: `hide "plugin.translate.translate"`.
+
+### Changing a default menu
+
+To change a default menu without copying it, name only what differs, with
+`extends="default"` on the menu (in a layout that extends the defaults):
+
+```kdl
+layout "Mine" extends="default" {
+    menu "context:message-list.row" extends="default" {
+        hide "mail.forward"
+        hide "plugin.translate.translate"
+        move "mail.archive" before="mail.reply"
+        move "print.message" after="mail.delete"
+    }
+}
+```
+
+`hide` leaves an entry out; `move "<action>" before="<action>"` (or
+`after=`) takes the entry out of its place and puts it directly before (or
+after) the other one — also into or out of a submenu. The moves run in
+order; one whose entry or anchor the menu no longer has is skipped. Because
+the menu stays the default's, entries Nail adds to it later still appear.
+Such a menu holds only `hide` and `move`. **Customize menus…** (the rail's
+View menu, the command palette, or **Customize this menu…** at the end of a
+menu opened with Shift+right-click) writes exactly this form for you.
+Defining the whole menu again (without `extends`) replaces the default
+menu instead, and later default entries do not arrive.
+
+Parts with a context menu:
 
 | Part | Where | Shortcuts shown from context |
 | --- | --- | --- |
@@ -469,10 +510,15 @@ left out. Parts with a context menu:
 | `thread-view.message` | A card of the reader's conversation (or a message of the older strip) | `reader` |
 | `message-view` | The shown message | `reader` |
 | `message-view.attachment` | An attachment of the shown message | `reader` |
+| `message-view.link` | A link in the shown message | `reader` |
+| `message-view.address` | An e-mail address in the shown message (its header, or a `mailto:` link) | `reader` |
 | `folder-tree.folder` | A folder (the folder is not opened; its actions use it) | global |
 | `folder-tree.account` | An account's heading in the folder pane | global |
 | `composer` | The composer outside its text fields | `composer` |
 | `calendar-list.calendar` | A calendar in the calendar list (its "…" button) | `calendar` |
+| `calendar.event` | An event in the calendar | `calendar` |
+| `contacts.row` | A contact in the contact list | `contacts` |
+| `tasks.row` | A task in the task list | `tasks` |
 | `nav-rail` | The navigation rail (the default menu is the View menu: Customize layout, Edit theme, the command palette, About Nail) | global |
 | `nav-rail.account` | The account button at the bottom of the rail, on a click as well as a right-click: the accounts to show come first (Nail lists them itself), then this menu (by default Accounts…, Add account, What's new, Check for updates — only in the desktop app — and About Nail) | global |
 | `folder-tree` | The folder pane around its folders and accounts (by default Check for new mail, New message, Add account) | global |

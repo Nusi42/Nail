@@ -280,6 +280,13 @@ function menuItem(value: unknown): MenuItem {
   if (i.type === "submenu") {
     return { type: "submenu", label: str(i.label, ""), items: arr(i.items).map(menuItem) };
   }
+  // R10 (ADR 0264): a slot filled at run time, a hidden entry.
+  if (i.type === "slot") {
+    return { type: "slot", name: str(i.name, "") };
+  }
+  if (i.type === "hide") {
+    return { type: "hide", action: str(i.action, ""), args: jsonArray(i.args) };
+  }
   return {
     type: "action",
     action: str(i.action, ""),

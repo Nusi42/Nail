@@ -191,6 +191,9 @@ crates/nail-config     theme.kdl / layout.kdl / accounts.kdl parsing, defaults, 
                        by kind), GetThemeDetails origins, id_from_name = NFKD without marks like the UI's themeIdFromName),
                        kdl_edit detach / put / reindent / replace_with / set_arg; golden files
                        tests/golden/{layout_edit,theme_edit} (NAIL_UPDATE_GOLDEN=1)
+                       R10 (ADR 0264): menu `slot` / `hide` and `menu "<name>" extends="default" { hide; move }`
+                       (layout.rs, LayoutFile::menu_changes), menu_changes.rs (apply on merge; the menu editor's
+                       CustomizeMenu / ResetMenu write-back), render::menu_changes; tests/integration/r10_menus.rs
 crates/nail-store      SQLite metadata (v19), blob store, per-account operation queue with sync-side
                        merge, threading (JWZ), drafts/outbox + attachments, search filters (ADR 0015);
                        v4: collected addresses, rule runs (undo), MCP clients/grants/audit, saved searches;
@@ -446,7 +449,8 @@ crates/nail-core       Service: routes requests; owns store, search index, accou
                        narrowing, encrypted gate, render_url), launch.rs (launch requests,
                        ImportMessageFile) (ADRs 0036, 0041);
                        M2c (ADR 0048): sieve.rs (upload task, placements, vacation), junk.rs
-                       (classifier on the store, MarkJunk, arrivals, TriageOp → queue), snooze.rs
+                       (classifier on the store, MarkJunk, arrivals, TriageOp → queue; R10: junk_run.rs,
+                       RunJunkFilter on demand), snooze.rs
                        (scheduler + wake task, hidden Snoozed folder), notify.rs (policy +
                        batching → NotificationRequested), bodies.rs (on-demand fetch), headers-only
                        sync in sync.rs / ingest.rs, server search in search.rs, replay connection
@@ -1895,3 +1899,17 @@ The contract, integration and review notes of each wave, in short; the ADRs name
   `rail-pressed` / `cursor.action` (`T.railHover`, `T.railPressed`, `T.cursorAction` in `ui/src/theme/tokens.ts`;
   every clickable skin uses `T.cursorAction`), no divider for `resizable=#false` (`LayoutRenderer`); toolbars count
   their items' margins (`widgets/Toolbar.tsx` `itemRoom`).
+
+### R10
+
+- Contract (ADR 0264): `Request::RunJunkFilter` → `JunkFilterRan` (`nail_api::triage::JunkRunResult`,
+  `JUNK_RUN_NOT_READY`), answered by `nail-core` `junk_run.rs`; context parts `message-view.link`,
+  `message-view.address`, `calendar.event`, `contacts.row`, `tasks.row`; menus' `MenuItem::Slot` / `Hide`
+  (`MenuItemRef`), `ResolvedMenuEntry::Slot`, `ResolvedMenu::hidden`, the plug-in slot's limits
+  (`nail_api::menus::PLUGIN_SLOT_*`); sparse menu changes `MenuChanges` (`nail-config` `menu_changes.rs`, merged in
+  `LayoutFile::merge`) and the patches `CustomizeMenu` / `ResetMenu`; the mail frame's `FrameMenuReport.link`
+  (`mail_frame::mailto_address`). UI: `features/menus/resolve.ts` (`expandSlots`, `menuItemRefMatches`; slots
+  filled in `ContextMenuHost`), `theme/frameHeight.ts` (`FrameMenu.link` / `.address`, `mailtoAddress`),
+  `ContextTarget.link` / `.address`; disabled stubs `actions/pending.ts` (`features/mail-actions/r10.ts`,
+  `features/pim/r10.ts`, `features/menus/r10.ts`); mocks `api/mockMailActions.ts` (`RunJunkFilter`),
+  `features/menus/mock.ts` (menu patches); texts `mail-menus.ftl`, `pim-menus.ftl`, `menus-editor.ftl`.
