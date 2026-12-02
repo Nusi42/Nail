@@ -122,6 +122,19 @@ export function openTextMenu(
   return showMenu(ui, layout, textTarget(root, selection), root, options);
 }
 
+/**
+ * Opens the menu of a target built elsewhere (R10: a link or an address a
+ * mail frame reported, `frameLinkTarget`). Returns whether a menu opened.
+ */
+export function openTargetMenu(
+  ui: UiStore,
+  layout: ResolvedLayout,
+  target: ContextTarget,
+  options: OpenOptions,
+): boolean {
+  return showMenu(ui, layout, target, target.element, options);
+}
+
 function showMenu(
   ui: UiStore,
   layout: ResolvedLayout,

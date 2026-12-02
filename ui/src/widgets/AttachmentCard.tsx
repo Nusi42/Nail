@@ -193,6 +193,7 @@ export function AttachmentCard({
   return (
     <li
       data-part="attachment-card"
+      data-index={attachment.index}
       data-mime={attachment.mime}
       data-inline={attachment.inline ? "" : undefined}
       data-embedded={attachment.shown_in_body ? "" : undefined}

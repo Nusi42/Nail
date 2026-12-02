@@ -5,7 +5,7 @@
  * ADR 0043), with the message / folder / attachment it refers to.
  */
 import type { FrameMenuLink } from "../../api/generated";
-import type { MenuAddress } from "../../theme/frameHeight";
+import { frameLinkAddress, type MenuAddress } from "../../theme/frameHeight";
 import { selectableRoot } from "../../theme/selection";
 import { CONTEXT_MENU_PARTS } from "./resolve";
 
@@ -18,6 +18,14 @@ export const DOM_PARTS: Readonly<Record<string, string>> = {
   // P2 WP203: a card of the reader's feed (its open body is a message-view).
   "thread-view.card": "thread-view.message",
   "message-view.attachment": "message-view.attachment",
+  // R10 (ADR 0264): an attachment's card, a link of a plain-text mail and
+  // an address of the reader's header (a link in an HTML mail comes from
+  // its frame: `frameLinkTarget`).
+  "attachment-card": "message-view.attachment",
+  "message-view.text-link": "message-view.link",
+  "message-view.address": "message-view.address",
+  // The sender of a card of the reader's feed.
+  "thread-view.card.from": "message-view.address",
   "message-view": "message-view",
   "folder-tree.item": "folder-tree.folder",
   "folder-tree.account": "folder-tree.account",
@@ -108,7 +116,7 @@ function targetOf(element: HTMLElement, part: string): ContextTarget {
     element.closest("[data-message]")?.getAttribute("data-message") ??
     null;
   const index = attr(element, "data-index");
-  return {
+  const target: ContextTarget = {
     part,
     element,
     messageId: message,
@@ -117,8 +125,45 @@ function targetOf(element: HTMLElement, part: string): ContextTarget {
     accountId: attr(element, "data-account"),
     attachment: part === "message-view.attachment" && index !== null ? Number(index) : null,
     child: element.getAttribute("data-part") === "message-list.child",
-    card: element.closest('[data-part="thread-view.card"]') !== null,
+    // A message window's reader acts on its message like a card (R10).
+    card:
+      element.closest(
+        '[data-part="thread-view.card"], [data-part="message-view"][data-state="window"]',
+      ) !== null,
   };
+  if (part === "message-view.link") {
+    // A link of a plain-text mail (the core numbers only HTML links).
+    const href = attr(element, "href");
+    if (href !== null) {
+      return linkTarget(target, { href, index: Number(index ?? -1), text: element.textContent });
+    }
+  }
+  if (part === "message-view.address") {
+    const address = attr(element, "data-address");
+    if (address !== null)
+      return { ...target, address: { address, name: attr(element, "data-name") } };
+  }
+  return target;
+}
+
+/**
+ * The menu target of a link (R10, ADR 0264): `message-view.link`, or
+ * `message-view.address` for a `mailto:` link (with its address).
+ */
+function linkTarget(target: ContextTarget, link: FrameMenuLink): ContextTarget {
+  const address = frameLinkAddress(link);
+  return address === null
+    ? { ...target, part: "message-view.link", link, address: null }
+    : { ...target, part: "message-view.address", link, address };
+}
+
+/**
+ * The menu target of a link a mail frame reported (R10, ADR 0264): the
+ * frame's `<iframe>` element, its message (`data-message` around it) and
+ * the link.
+ */
+export function frameLinkTarget(frame: HTMLElement, link: FrameMenuLink): ContextTarget {
+  return linkTarget(targetOf(frame, "message-view.link"), link);
 }
 
 /** The text field or editor `element` is in (`null` for a select or a checkbox). */

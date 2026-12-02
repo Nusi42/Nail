@@ -26,6 +26,7 @@ import {
 } from "./Sync";
 
 export { SYNC_FOLDER_DIALOG };
+export { bodiesText, useFolderSyncPolicy } from "./Sync";
 
 /** Layout widget kinds → components. */
 export const widgets: Feature["widgets"] = {

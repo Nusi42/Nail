@@ -11,6 +11,9 @@
  *   without one) it asks first (`folder-delete`) and deletes for good.
  * - The windows (`./FolderDialogs.tsx`) send the request and wait until the
  *   server confirmed (`runQueued`); a refusal shows the core's reason.
+ * - R10 (ADR 0264): Mark all as read, Empty (Trash / Junk), Properties and
+ *   Add to favorites (`./folderActions.ts`, `./FolderProperties.tsx`; texts
+ *   in `mail-menus.ftl`).
  * - The mock core answers through `./mock.ts`; the look is `./skin.ts`.
  *
  * Texts: `locales/{en,de}/folders.ftl` (the core's reasons in
@@ -24,15 +27,23 @@ import { runQueued } from "../../state/queuedOps";
 import { contextTarget } from "../menus";
 import type { Feature } from "../types";
 import { FolderDeleteDialog, FolderMoveDialog, FolderNameDialog } from "./FolderDialogs";
+import { folderMenuActions } from "./folderActions";
+import { FolderPropertiesDialog } from "./FolderProperties";
+import { DeletePermanentlyDialog, EMPTY_FOLDER_DIALOG } from "../../widgets/DeletePermanently";
 import { accountKind, canManage, deleteMode, isSystemFolder, loadedFolders } from "./model";
 import {
   FOLDER_DELETE_ACTION,
   FOLDER_DELETE_DIALOG,
+  FOLDER_EMPTY_ACTION,
+  FOLDER_MARK_ALL_READ_ACTION,
   FOLDER_MOVE_ACTION,
   FOLDER_MOVE_DIALOG,
   FOLDER_NAME_DIALOG,
   FOLDER_NEW_ACTION,
+  FOLDER_PROPERTIES_ACTION,
+  FOLDER_PROPERTIES_DIALOG,
   FOLDER_RENAME_ACTION,
+  FOLDER_TOGGLE_FAVORITE_ACTION,
 } from "./names";
 import { foldersStoreFor, type FolderTask } from "./store";
 
@@ -73,6 +84,7 @@ const isChangeable = (ctx: ActionContext) => changeable(ctx) !== null;
 
 /** Action ids → handlers. */
 export const actions: Feature["actions"] = {
+  ...folderMenuActions,
   [FOLDER_NEW_ACTION]: {
     run: (ctx) => {
       const accountId = targetAccount(ctx);
@@ -135,6 +147,23 @@ export const actionInfo: Readonly<Record<string, ActionInfo>> = {
     keywords: "folders-action-keywords",
     icon: "trash",
   },
+  // R10: titles and icons from the layout's `actions` (`mail-menus.ftl`).
+  [FOLDER_MARK_ALL_READ_ACTION]: {
+    title: "mail-menus-action-folder-mark-all-read",
+    keywords: "mail-menus-folder-keywords",
+  },
+  [FOLDER_EMPTY_ACTION]: {
+    title: "mail-menus-action-folder-empty",
+    keywords: "mail-menus-folder-keywords",
+  },
+  [FOLDER_PROPERTIES_ACTION]: {
+    title: "mail-menus-action-folder-properties",
+    keywords: "mail-menus-folder-keywords",
+  },
+  [FOLDER_TOGGLE_FAVORITE_ACTION]: {
+    title: "mail-menus-action-folder-toggle-favorite",
+    keywords: "mail-menus-folder-keywords",
+  },
 };
 
 /** Dialogs by window kind. */
@@ -142,6 +171,9 @@ export const dialogs: NonNullable<Feature["dialogs"]> = {
   [FOLDER_NAME_DIALOG]: FolderNameDialog,
   [FOLDER_MOVE_DIALOG]: FolderMoveDialog,
   [FOLDER_DELETE_DIALOG]: FolderDeleteDialog,
+  [FOLDER_PROPERTIES_DIALOG]: FolderPropertiesDialog,
+  // R10: "Empty folder?" is the shared "Delete permanently" confirmation.
+  [EMPTY_FOLDER_DIALOG]: DeletePermanentlyDialog,
 };
 
 /** The window model: small tool windows; deleting for good is a confirmation. */
@@ -156,6 +188,12 @@ export const windows: NonNullable<Feature["windows"]> = {
     min_size: { width: 360, height: 360 },
   },
   [FOLDER_DELETE_DIALOG]: { confirmation: true },
+  [EMPTY_FOLDER_DIALOG]: { confirmation: true },
+  // R10: a few facts, no editing.
+  [FOLDER_PROPERTIES_DIALOG]: {
+    size: { width: 440, height: 360 },
+    min_size: CONFIRMATION_WINDOW_SPEC.min_size,
+  },
 };
 
 /** Layout widget kinds → components (none). */

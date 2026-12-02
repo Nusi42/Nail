@@ -227,7 +227,8 @@ describe("window titles and the title bar", () => {
     const popping = kinds
       .filter((name) => resolveWindowSpec(name, layout, appRegistry.windows).pop_out)
       .sort();
-    expect(popping).toEqual(["composer", "outbox", "rules", "settings", "snoozed"]);
+    // R10: a message window shows core data alone (its message).
+    expect(popping).toEqual(["composer", "message", "outbox", "rules", "settings", "snoozed"]);
 
     // A stateful editor (it edits the main page's selection) stays in the page.
     const desktop = createEnv();

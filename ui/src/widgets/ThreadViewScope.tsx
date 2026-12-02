@@ -58,12 +58,17 @@ export interface ReaderCard {
   subject: string;
 }
 
+/**
+ * A subject without its reply / forward prefixes and list tags (R10: what
+ * "Find messages with this subject" searches for).
+ */
+export function subjectWithoutPrefixes(subject: string): string {
+  return subject.replace(/^\s*((re|fwd?|aw|wg)\s*:\s*|\[[^\]]*\]\s*)+/i, "").trim();
+}
+
 /** A subject without its reply / forward prefixes and list tags, for comparing. */
 function bareSubject(subject: string): string {
-  return subject
-    .replace(/^\s*((re|fwd?|aw|wg)\s*:\s*|\[[^\]]*\]\s*)+/i, "")
-    .trim()
-    .toLowerCase();
+  return subjectWithoutPrefixes(subject).toLowerCase();
 }
 
 /**

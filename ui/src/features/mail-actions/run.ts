@@ -13,6 +13,7 @@ import { NailError, errorMessageOf } from "../../api/client";
 import type {
   FolderId,
   FolderRole,
+  LocalizedMessage,
   MailAction,
   MailActionResult,
   MailBatchId,
@@ -44,6 +45,7 @@ import {
   type WriteContext,
 } from "../../state/mailOps";
 import { queryKeys } from "../../state/queries";
+import { sameJson } from "../../text/json";
 import type { UiStore } from "../../state/uiStore";
 import { undoChange, undoOffered } from "../undo/run";
 import { offeredUndo } from "../undo/store";
@@ -235,7 +237,7 @@ function selectionBefore(ui: UiStore): SelectionBefore {
 }
 
 /** Shows an error of the core in the toast (its own text when it sent one). */
-function showError(ctx: WriteContext, error: unknown): void {
+export function showError(ctx: WriteContext, error: unknown): void {
   mailActionsStoreFor(ctx.store)
     .getState()
     .show({ kind: "error", message: errorMessageOf(error) });
@@ -277,7 +279,12 @@ export function confirmedTargets(
     : resolution.message_ids.map(messageTarget);
 }
 
-/** The targets with each list target replaced by its loaded rows (the list's own update). */
+/**
+ * The targets with each list target replaced by its loaded rows (the list's
+ * own update). A list the message list does not show (R10: a folder's
+ * Mark all as read or Empty from its menu) has no loaded rows here; the
+ * caches follow after the action.
+ */
 function loadedTargets(
   ui: UiStore,
   targets: readonly MessageTarget[],
@@ -285,7 +292,12 @@ function loadedTargets(
 ): MessageTarget[] {
   if (!hasListTarget(targets)) return [...targets];
   const { messageOrder, messageThreads } = ui.getState();
-  return targets.flatMap((t) => loadedRowTargets(t, messageOrder, messageThreads, scope));
+  const shown = listSelectionFor(ui).getState().list;
+  return targets.flatMap((t) =>
+    t.kind === "list" && !sameJson(t.list, shown)
+      ? []
+      : loadedRowTargets(t, messageOrder, messageThreads, scope),
+  );
 }
 
 /** Resolves a whole list and asks before acting on it; `null` = do not act. */
@@ -371,15 +383,42 @@ export async function runMailAction(
     tags: action.type === "tags" ? tagToast(action.add, action.remove, options.tagNoun) : undefined,
     leftOut: result.left_out,
   });
-  if (result.batch_id !== null) {
-    const until = result.undo_until === null ? NaN : Date.parse(result.undo_until);
-    store.setLast({
-      batchId: result.batch_id,
-      until: Number.isNaN(until) ? Number.POSITIVE_INFINITY : until,
-      selection: source === "list" ? selection : null,
-    });
-  }
+  rememberBatch(ctx, result.batch_id, result.undo_until, source === "list" ? selection : null);
   return result;
+}
+
+/** Remembers an undoable batch for `mail.undo` (`z`) until the core's deadline. */
+export function rememberBatch(
+  ctx: WriteContext,
+  batchId: MailBatchId | null,
+  undoUntil: string | null,
+  selection: SelectionBefore | null = null,
+): void {
+  if (batchId === null) return;
+  const until = undoUntil === null ? NaN : Date.parse(undoUntil);
+  mailActionsStoreFor(ctx.store)
+    .getState()
+    .setLast({
+      batchId,
+      until: Number.isNaN(until) ? Number.POSITIVE_INFINITY : until,
+      selection,
+    });
+}
+
+/**
+ * Shows what an R10 menu action did in the toast (ADR 0264), with Undo
+ * while `batchId` can be undone (`mail.undo` undoes it too).
+ */
+export function showMailNote(
+  ctx: WriteContext,
+  message: LocalizedMessage,
+  batch: { batchId: MailBatchId | null; undoUntil: string | null } = {
+    batchId: null,
+    undoUntil: null,
+  },
+): void {
+  mailActionsStoreFor(ctx.store).getState().show({ kind: "note", message, batchId: batch.batchId });
+  rememberBatch(ctx, batch.batchId, batch.undoUntil);
 }
 
 /** What the toast says about a tag change. */

@@ -11,6 +11,7 @@ import {
   FRAME_PARENT_ATTRIBUTE,
   FRAME_SCRIPT,
   FRAME_SELECT_ALL_MESSAGE,
+  MAX_FRAME_LINK_TEXT,
 } from "../api/generated";
 import { must } from "../test/must";
 
@@ -131,9 +132,37 @@ describe("the frame script", () => {
     // Never the browser's menu (ADR 0184).
     expect(menu.defaultPrevented).toBe(true);
     expect(posted.at(-1)).toEqual({
-      message: { type: FRAME_MENU_MESSAGE, x: 12, y: 30, button: 2, text: "world" },
+      message: { type: FRAME_MENU_MESSAGE, x: 12, y: 30, button: 2, text: "world", link: null },
       target: APP,
     });
+  });
+
+  it("reports the link a menu was asked for on, with its number and its text (R10)", () => {
+    const long = "word ".repeat(80);
+    const { doc, view, posted } = runScript(
+      `${LINKS}<a href="mailto:ann@example.com">  Ann
+  Example </a><a href="https://example.com/">${long}</a>`,
+    );
+    const menuOn = (element: Element) => {
+      element.dispatchEvent(
+        new view.MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 }),
+      );
+      return posted.at(-1)?.message.link;
+    };
+    const anchors = doc.querySelectorAll("a[href]");
+    expect(menuOn(must(doc.querySelector("img")))).toEqual({
+      href: "https://example.org/pic",
+      index: 1,
+      text: "",
+    });
+    expect(menuOn(must(anchors[2]))).toEqual({
+      href: "mailto:ann@example.com",
+      index: 2,
+      text: "Ann Example",
+    });
+    const cut = menuOn(must(anchors[3])) as { text: string };
+    expect(cut.text).toHaveLength(MAX_FRAME_LINK_TEXT);
+    expect(menuOn(doc.body)).toBe(null);
   });
 
   it("selects all only when its parent asks", () => {

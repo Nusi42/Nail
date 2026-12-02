@@ -196,6 +196,12 @@ layout "default" {
     window "snoozed" size="720x520" min-size="420x300" pop-out=#true {
         snooze-list id="snoozed"
     }
+    // R10 (ADR 0264): a message in its own window ("Open in new window"),
+    // one per message; in the desktop app it opens as a window of the
+    // system.
+    window "message" size="820x720" min-size="420x320" pop-out=#true instances="multiple" {
+        message-view id="message-window" headers="from to cc reply-to date"
+    }
 
     // Layout presets (M5d): pane arrangements of the mail view that
     // "Customize layout" offers. `pane "<id>"` is a pane of the window by its
@@ -771,37 +777,48 @@ layout "default" {
     // message menus follow the reader's action bar (M5b). Every context
     // menu has a `slot "plugins"` (R10): the plug-ins' commands for it.
     menu "context:message-list.row" {
+        // R10 (ADR 0264, the menu review): reply | state | where | find,
+        // turn into, more | plug-ins | select all.
         item "mail.reply"
         item "mail.reply-all"
         item "mail.forward"
+        item "mail.open-window"
         separator
-        item "mail.archive"
-        item "mail.delete"
-        item "mail.move"
+        item "mail.toggle-read"
         item "mail.toggle-flag"
         item "snooze.open"
         item "mail.continue-draft"
         item "mail.move-out-of-drafts"
         separator
-        header "@toolbar.group.message"
-        item "mail.toggle-read"
+        item "mail.archive"
+        item "mail.move"
+        item "mail.delete"
         item "junk.mark"
         item "junk.not-junk"
-        item "sync.download-message"
+        // The junk filter on demand: only once a classifier is trained.
+        item "junk.run"
         item "gmail.apply-labels"
         item "exchange.apply-categories"
         item "exchange.classify"
-        item "print.message"
-        item "print.thread"
-        item "source.message"
         separator
-        header "@toolbar.group.turn-into"
-        item "calendar.event-from-message"
-        item "tasks.from-message"
-        item "rules.create-from-message"
-        item "rules.add-to-rule"
+        submenu "@mail-menus.find" {
+            item "search.from-sender"
+            item "search.same-subject"
+        }
+        submenu "@toolbar.group.turn-into" {
+            item "calendar.event-from-message"
+            item "tasks.from-message"
+            item "rules.create-from-message"
+            item "rules.add-to-rule"
+        }
         // "Run rule": a submenu of the saved rules (a menu source).
         item "rules.run-menu"
+        submenu "@mail-menus.more" {
+            item "sync.download-message"
+            item "print.message"
+            item "print.thread"
+            item "source.message"
+        }
         separator
         // R10 (ADR 0264): the commands of plug-ins whose manifest names
         // this menu, at run time.
@@ -825,60 +842,111 @@ layout "default" {
         item "mail.move" label="@mail-actions.card-move"
         item "mail.delete" label="@mail-actions.card-delete"
         item "junk.mark" label="@mail-actions.card-junk"
+        item "junk.not-junk"
         separator
-        item "source.message"
+        submenu "@toolbar.group.turn-into" {
+            item "calendar.event-from-message"
+            item "tasks.from-message"
+            item "rules.create-from-message"
+        }
+        submenu "@mail-menus.more" {
+            item "print.message"
+            item "source.message"
+        }
         separator
         slot "plugins"
     }
 
+    // The shown message (the reader, a message window): the row's menu
+    // without "Select all".
     menu "context:message-view" {
         item "mail.reply"
         item "mail.reply-all"
         item "mail.forward"
+        item "mail.open-window"
         separator
-        item "mail.archive"
-        item "mail.delete"
-        item "mail.move"
+        item "mail.toggle-read"
         item "mail.toggle-flag"
         item "snooze.open"
         item "mail.continue-draft"
         item "mail.move-out-of-drafts"
         separator
-        header "@toolbar.group.message"
-        item "mail.toggle-read"
+        item "mail.archive"
+        item "mail.move"
+        item "mail.delete"
         item "junk.mark"
         item "junk.not-junk"
-        item "sync.download-message"
+        item "junk.run"
         item "gmail.apply-labels"
         item "exchange.apply-categories"
         item "exchange.classify"
-        item "security.autocrypt.import"
-        item "print.message"
-        item "print.save-pdf"
-        item "source.message"
         separator
-        header "@toolbar.group.turn-into"
-        item "calendar.event-from-message"
-        item "tasks.from-message"
-        item "rules.create-from-message"
-        item "rules.add-to-rule"
+        submenu "@mail-menus.find" {
+            item "search.from-sender"
+            item "search.same-subject"
+        }
+        submenu "@toolbar.group.turn-into" {
+            item "calendar.event-from-message"
+            item "tasks.from-message"
+            item "rules.create-from-message"
+            item "rules.add-to-rule"
+        }
+        submenu "@mail-menus.more" {
+            item "sync.download-message"
+            item "security.autocrypt.import"
+            item "print.message"
+            item "print.save-pdf"
+            item "source.message"
+        }
+        separator
+        slot "plugins"
+    }
+
+    // R10 (ADR 0264): an attachment's card, a link and an e-mail address in
+    // the shown message (the mail frame reports its links and `mailto:`
+    // addresses; the header's addresses are parts of their own).
+    menu "context:message-view.attachment" {
+        item "attachment.open"
+        item "attachment.save"
+        item "attachment.save-all"
+        separator
+        slot "plugins"
+    }
+    menu "context:message-view.link" {
+        item "link.open"
+        item "link.copy"
+        separator
+        slot "plugins"
+    }
+    menu "context:message-view.address" {
+        item "address.compose"
+        item "address.copy"
+        item "address.add-contact"
+        separator
+        item "search.from-sender"
         separator
         slot "plugins"
     }
 
     menu "context:folder-tree.folder" {
-        item "sync.now"
-        item "sync.folder-policy"
-        item "gmail.new-label"
-        item "exchange.add-mailbox"
-        item "exchange.new-category"
+        // R10: the mail in it | the folder itself | its place and
+        // synchronization. "Empty folder" only on Trash and Junk (asks).
+        item "folder.mark-all-read"
+        item "folder.empty"
+        item "junk.run-folder"
+        item "rules.run-menu"
         separator
         item "folder.new" label="@folders.action.new-subfolder"
+        item "gmail.new-label"
+        item "exchange.new-category"
         item "folder.rename"
         item "folder.move"
         item "folder.delete"
         separator
-        item "rules.run-menu"
+        item "folder.toggle-favorite"
+        item "sync.now"
+        item "sync.folder-policy"
+        item "folder.properties"
         separator
         slot "plugins"
     }
@@ -887,13 +955,33 @@ layout "default" {
     menu "context:folder-tree.account" {
         item "sync.now"
         item "folder.new"
+        item "gmail.new-label"
+        separator
         item "exchange.automatic-replies"
         item "exchange.add-mailbox"
-        item "gmail.new-label"
         separator
         slot "plugins"
         separator
         item "settings.section" "accounts" label="@settings.section.accounts" icon="user-round"
+    }
+
+    // R10 (ADR 0264): the composer outside its text fields.
+    menu "context:composer" {
+        item "composer.send"
+        item "composer.save"
+        item "composer.attach"
+        separator
+        submenu "@composer.format-label" {
+            item "composer.set-mode" "plain" label="@composer.mode-plain"
+            item "composer.set-mode" "html" label="@composer.mode-html"
+            item "composer.set-mode" "markdown" label="@composer.mode-markdown"
+        }
+        item "composer.toggle-preview"
+        item "popout.open"
+        separator
+        item "composer.discard"
+        separator
+        slot "plugins"
     }
 
     // Right-click on the navigation rail (M5d): the View menu.

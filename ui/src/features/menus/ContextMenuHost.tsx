@@ -9,7 +9,9 @@
  * Nail's menu for the place, or nothing. A mail frame's document (opaque
  * origin, ADR 0212) cancels its own right-click in its script and asks for
  * the menu; its `<iframe>` then dispatches `FRAME_MENU_EVENT` with the
- * point and the selected text, and this host opens the text menu.
+ * point and the selected text, and this host opens the text menu — or,
+ * on a link without selected text (R10, ADR 0264), the link's menu
+ * (`message-view.link`) or a `mailto:` address's (`message-view.address`).
  *
  * Shift+F10 and the menu key are ordinary key bindings of the action
  * `menu.context` (default layout), so they can be rebound.
@@ -33,8 +35,8 @@ import { ContextMenu } from "./ContextMenu";
 import { withEditShortcuts } from "./editing";
 import { expandSlots, withoutConversationShortcuts, withoutDisabled } from "./resolve";
 import { menuSourceFor, MenuSourcesContext, type MenuSourceLoader } from "./sources";
-import { menuStoreFor, openContextMenu, openTextMenu, useMenu } from "./store";
-import { TEXT_PART } from "./targets";
+import { menuStoreFor, openContextMenu, openTargetMenu, openTextMenu, useMenu } from "./store";
+import { frameLinkTarget, TEXT_PART } from "./targets";
 import { FRAME_MENU_EVENT, type FrameMenu } from "../../theme/frameHeight";
 
 /** Whether a `contextmenu` event came from the keyboard (no pointer position). */
@@ -81,13 +83,21 @@ export function ContextMenuHost() {
       const keyboard = fromKeyboard({ clientX: menu.x, clientY: menu.y, button: menu.button });
       const rect = frame.getBoundingClientRect();
       const inside = keyboard ? { x: 0, y: 0 } : { x: menu.x, y: menu.y };
-      openTextMenu(
-        ui,
-        layout,
-        frame,
-        { point: { x: rect.left + inside.x, y: rect.top + inside.y }, keyboard },
-        { range: null, field: null, frame: { text: menu.text, window: frame.contentWindow } },
-      );
+      const options = { point: { x: rect.left + inside.x, y: rect.top + inside.y }, keyboard };
+      // R10 (ADR 0264): on a link without selected text, the link's (or a
+      // `mailto:` address's) menu.
+      if (
+        menu.text === "" &&
+        menu.link !== null &&
+        openTargetMenu(ui, layout, frameLinkTarget(frame, menu.link), options)
+      ) {
+        return;
+      }
+      openTextMenu(ui, layout, frame, options, {
+        range: null,
+        field: null,
+        frame: { text: menu.text, window: frame.contentWindow },
+      });
     };
     const listening = new AbortController();
     const { signal } = listening;

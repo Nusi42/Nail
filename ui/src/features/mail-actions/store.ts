@@ -43,7 +43,19 @@ export type MailToast =
       leftOut?: number | undefined;
     }
   | { kind: "undone"; seq: number }
-  | { kind: "error"; seq: number; message: LocalizedMessage };
+  | { kind: "error"; seq: number; message: LocalizedMessage }
+  | {
+      /**
+       * What one of the R10 menu actions did (ADR 0264): the junk filter's
+       * counts, a copied link, saved attachments. Undo while `batchId`
+       * can be undone.
+       */
+      kind: "note";
+      seq: number;
+      /** The Fluent id and arguments of the text. */
+      message: LocalizedMessage;
+      batchId: MailBatchId | null;
+    };
 
 /** The selection before an action, restored by its undo. */
 export interface SelectionBefore {

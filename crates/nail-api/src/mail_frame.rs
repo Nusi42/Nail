@@ -38,7 +38,8 @@
 //! * [`FRAME_MENU_MESSAGE`] `{x, y, button, text, link}` — a `contextmenu`
 //!   (never the browser's menu, ADR 0184): the point in the frame, the
 //!   button (`0` with `x = y = 0` for the keyboard), the selected text and
-//!   (R10, ADR 0264) the link under the pointer ([`FrameMenuReport`]).
+//!   (R10, ADR 0264) the link under the pointer, `null` when none
+//!   ([`FrameMenuReport`]).
 //!
 //! It accepts one message, only from its parent window and origin:
 //! [`FRAME_SELECT_ALL_MESSAGE`] selects the document's body (the text
@@ -161,16 +162,17 @@ pub const FRAME_SCRIPT: &str = concat!(
     "if(document.fonts)document.fonts.ready.then(m);",
     "var c=null;",
     "function a(e){var n=e.target;return n&&n.closest?n.closest(\"a[href]\"):null}",
+    "function i(n){return Array.prototype.indexOf.call(document.querySelectorAll(\"a[href]\"),n)}",
     "function p(n,o){parent.postMessage({type:\"nail-frame-link\",open:o,",
-    "href:n?n.getAttribute(\"href\"):null,",
-    "index:n?Array.prototype.indexOf.call(document.querySelectorAll(\"a[href]\"),n):-1},t)}",
+    "href:n?n.getAttribute(\"href\"):null,index:n?i(n):-1},t)}",
     "function k(n){if(n!==c){c=n;p(n,false)}}",
     "document.addEventListener(\"click\",function(e){var n=a(e);if(n){e.preventDefault();p(n,true)}},true);",
     "document.addEventListener(\"auxclick\",function(e){var n=a(e);if(n){e.preventDefault();if(e.button===1)p(n,true)}},true);",
     "[\"mouseover\",\"focusin\"].forEach(function(y){document.addEventListener(y,function(e){k(a(e))},true)});",
     "[\"mouseout\",\"focusout\"].forEach(function(y){document.addEventListener(y,function(e){if(!e.relatedTarget)k(null)},true)});",
-    "document.addEventListener(\"contextmenu\",function(e){e.preventDefault();",
-    "parent.postMessage({type:\"nail-frame-menu\",x:e.clientX,y:e.clientY,button:e.button,text:String(getSelection())},t)},true);",
+    "document.addEventListener(\"contextmenu\",function(e){e.preventDefault();var n=a(e);",
+    "parent.postMessage({type:\"nail-frame-menu\",x:e.clientX,y:e.clientY,button:e.button,text:String(getSelection()),",
+    "link:n?{href:n.getAttribute(\"href\"),index:i(n),text:(n.textContent||\"\").replace(/\\s+/g,\" \").trim().slice(0,200)}:null},t)},true);",
     "addEventListener(\"message\",function(e){var g=e.data;",
     "if(e.source===parent&&e.origin===t&&g&&g.type===\"nail-frame-select-all\"&&document.body)getSelection().selectAllChildren(document.body)})",
     "})();"
@@ -260,6 +262,13 @@ mod tests {
         // ADR 0212: the text menu, never the browser's.
         assert!(s.contains("addEventListener(\"contextmenu\",function(e){e.preventDefault();"));
         assert!(s.contains(&format!("type:\"{FRAME_MENU_MESSAGE}\"")));
+        // R10 (ADR 0264): the link under the pointer, numbered like the link
+        // reports, its text collapsed and cut to the contract's length.
+        assert!(s.contains("var n=a(e);"));
+        assert!(s.contains("link:n?{href:n.getAttribute(\"href\"),index:i(n),"));
+        assert!(s.contains(&format!(
+            ".trim().slice(0,{MAX_FRAME_LINK_TEXT})}}:null}},t)"
+        )));
         // The one message it accepts: from its parent window and origin.
         assert!(s.contains(&format!(
             "e.source===parent&&e.origin===t&&g&&g.type===\"{FRAME_SELECT_ALL_MESSAGE}\""

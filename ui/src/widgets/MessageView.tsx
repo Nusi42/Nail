@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, type ReactNode } from "react";
+import { Fragment, useEffect, useId, useMemo, type ReactNode } from "react";
 import { errorMessageIdOf } from "../api/client";
 import { FocusMoveButton, MessageCategories } from "../features/exchange";
 import { MessageLabels } from "../features/gmail";
@@ -21,6 +21,7 @@ import type { MailLinkReport } from "./mailLinks";
 import { useMailLinks } from "./ReaderLinks";
 import { splitQuotes } from "./ThreadViewModel";
 import { cardShowsSubject, useReaderCard } from "./ThreadViewScope";
+import { useWindowMessage } from "../features/mail-actions/messageWindow";
 
 /** Header fields the widget can show (`headers` option). */
 export const HEADER_FIELDS = ["from", "to", "cc", "reply-to", "date"] as const;
@@ -30,11 +31,24 @@ function isHeaderField(value: string): value is HeaderField {
   return (HEADER_FIELDS as readonly string[]).includes(value);
 }
 
-function formatAddresses(addresses: readonly Address[]): string {
-  return addresses.map((a) => (a.name ? `${a.name} <${a.email}>` : a.email)).join(", ");
+/**
+ * The addresses of a header field, each its own part (R10, ADR 0264: a
+ * right-click on one opens `context:message-view.address`); `null` when
+ * there are none.
+ */
+function formatAddresses(addresses: readonly Address[]): ReactNode {
+  if (addresses.length === 0) return null;
+  return addresses.map((a, index) => (
+    <Fragment key={index}>
+      {index > 0 && ", "}
+      <span data-part="message-view.address" data-address={a.email} data-name={a.name ?? undefined}>
+        {a.name ? `${a.name} <${a.email}>` : a.email}
+      </span>
+    </Fragment>
+  ));
 }
 
-function headerValue(message: MessageBody, field: HeaderField, locale: string): string {
+function headerValue(message: MessageBody, field: HeaderField, locale: string): ReactNode {
   const h = message.headers;
   switch (field) {
     case "from":
@@ -46,7 +60,7 @@ function headerValue(message: MessageBody, field: HeaderField, locale: string): 
     case "reply-to":
       return formatAddresses(h.reply_to);
     case "date": {
-      if (!h.date) return "";
+      if (!h.date) return null;
       return formatDateTime(h.date, locale, FULL_DATE_TIME);
     }
   }
@@ -147,7 +161,12 @@ export function MessageView({ node }: WidgetProps) {
   const t = useT();
   const label = useLabel();
   const locale = useLocale();
-  const selectedId = useUi((s) => s.selectedMessageId);
+  // R10 (ADR 0264): a message window shows its own message.
+  const windowMessage = useWindowMessage();
+  const selectedMessage = useUi((s) => s.selectedMessageId);
+  const selectMessage = useUi((s) => s.selectMessage);
+  const selectThread = useUi((s) => s.selectThread);
+  const selectedId = windowMessage ?? selectedMessage;
   const query = useMessage(selectedId);
   const fields = optionList(node, "headers", ["from", "to", "cc", "date"]).filter(isHeaderField);
   const markRead = optionBool(node, "mark-read", true);
@@ -242,15 +261,27 @@ export function MessageView({ node }: WidgetProps) {
     );
   }
 
+  // In a message window, its message becomes the selection as soon as the
+  // pointer or the focus is in it (like a card of the feed), so the
+  // window's menus and keys act on it.
+  // The message alone, never a conversation of the list.
+  const selectOwn = () => {
+    if (windowMessage === null || selectedMessage === windowMessage) return;
+    selectMessage(windowMessage);
+    selectThread(null);
+  };
+  const own = windowMessage === null ? {} : { onPointerDown: selectOwn, onFocus: selectOwn };
   return (
     <article
       data-part="message-view"
       data-key-context="reader"
       data-node-id={node.id ?? undefined}
       data-message={message?.id}
+      data-state={windowMessage === null ? undefined : "window"}
       tabIndex={-1}
       aria-label={node.label ? label(node.label) : t("common-message")}
       aria-busy={query.isFetching}
+      {...own}
     >
       {content}
       {links.status}

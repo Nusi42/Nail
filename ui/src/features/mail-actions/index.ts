@@ -25,6 +25,10 @@
  * (`../../widgets/messageListControl.ts`). Every action on it sends one list
  * target and asks once with the true count (`./bulk.ts`,
  * `./BulkConfirm.tsx`); texts in `locales/{en,de}/list-selection.ftl`.
+ * R10 (ADR 0264): the mail menus' actions — the junk filter on demand, a
+ * message in its own window, finding related mail, attachments, links and
+ * addresses in a message (`./r10.ts`; the folder actions are
+ * `../folders`). `JunkReadiness` keeps the accounts' junk status loaded.
  * Texts: `locales/{en,de}/mail-actions.ftl` (labels of what was done:
  * `mail-action-kind-*` in `core-mail-actions.ftl`). The mock core answers
  * the requests (`../../api/mockMailActions.ts`).
@@ -37,7 +41,11 @@ import { BULK_CONFIRM_DIALOG } from "./bulk";
 import { BulkConfirmDialog } from "./BulkConfirm";
 import { isMisplacedInDrafts, runMailAction } from "./run";
 import { MailActionToast } from "./Toast";
-import { r10MailActions } from "./r10";
+import { findRelatedActions } from "./findRelated";
+import { inMessageActions } from "./inMessage";
+import { JunkReadiness, junkRunActions } from "./junkRun";
+import { OPEN_WINDOW_ACTION, openWindowAction } from "./messageWindow";
+import { r10ActionInfo } from "./r10";
 
 /** Selects the whole message list, rows not loaded yet included (R5). */
 export const SELECT_ALL_ACTION = "list.select-all";
@@ -52,8 +60,11 @@ export const MOVE_OUT_OF_DRAFTS_ACTION = "mail.move-out-of-drafts";
 
 export const widgets: Feature["widgets"] = {};
 export const actions: Feature["actions"] = {
-  // R10 (ADR 0264): disabled until the package implements them.
-  ...r10MailActions,
+  // R10 (ADR 0264): the mail menus' actions.
+  ...junkRunActions,
+  ...findRelatedActions,
+  ...inMessageActions,
+  [OPEN_WINDOW_ACTION]: openWindowAction,
   [SELECT_ALL_ACTION]: {
     run: (ctx) => {
       listSelectionFor(ctx.store).getState().selectAll();
@@ -96,6 +107,7 @@ export const actions: Feature["actions"] = {
 
 /** Command-palette descriptions of the actions P3 added. */
 export const actionInfo: Readonly<Record<string, ActionInfo>> = {
+  ...r10ActionInfo,
   [SELECT_ALL_ACTION]: {
     title: "message-list-action-select-all",
     keywords: "message-list-action-select-all-keywords",
@@ -144,5 +156,5 @@ export const windows: NonNullable<Feature["windows"]> = {
   [BULK_CONFIRM_DIALOG]: { confirmation: true },
 };
 
-/** The undo toast. */
-export const effects: NonNullable<Feature["effects"]> = [MailActionToast];
+/** The undo toast; the accounts' junk status for `junk.run` (R10). */
+export const effects: NonNullable<Feature["effects"]> = [MailActionToast, JunkReadiness];

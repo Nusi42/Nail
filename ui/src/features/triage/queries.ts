@@ -4,6 +4,7 @@
  * queued writes like any other (`state/mailOps.ts`).
  */
 import { useQuery, type QueryClient } from "@tanstack/react-query";
+import type { NailClient } from "../../api/client";
 import type {
   AccountId,
   FolderRole,
@@ -23,15 +24,19 @@ export const triageKeys = {
   snoozed: ["triage", "snoozed"] as const,
 };
 
-export function useJunkStatus(accountId: AccountId | null) {
-  const client = useClient();
-  return useQuery({
+/** The query of an account's junk status (the settings, R10's junk filter on demand). */
+export function junkStatusQuery(client: NailClient, accountId: AccountId | null) {
+  return {
     queryKey: triageKeys.junk(accountId),
     queryFn: async () =>
       (await client.request({ type: "GetJunkStatus", account_id: accountId ?? "" }, "JunkStatus"))
         .status,
     enabled: accountId !== null,
-  });
+  };
+}
+
+export function useJunkStatus(accountId: AccountId | null) {
+  return useQuery(junkStatusQuery(useClient(), accountId));
 }
 
 export function useNotificationSettings() {

@@ -197,7 +197,14 @@ function Card({
             name={m.from?.name ?? null}
             email={m.from?.email ?? ""}
           />
-          <span data-part="thread-view.card.from">{sender}</span>
+          {/* R10: a right-click on the sender opens the address's menu. */}
+          <span
+            data-part="thread-view.card.from"
+            data-address={m.from?.email}
+            data-name={m.from?.name ?? undefined}
+          >
+            {sender}
+          </span>
           {open ? (
             m.to.length > 0 && (
               <span data-part="thread-view.card.recipients">

@@ -14,6 +14,9 @@
  * R6 (ADR 0239): the reference confirmation of the shared pattern — a
  * `ConfirmDialog` with a destructive verb ("Delete permanently"), the focus
  * on Cancel, Enter never deleting; ×, Esc and Cancel forget the question.
+ *
+ * R10 (ADR 0264): `folder.empty` asks here too, for the whole list of a
+ * Trash or Junk folder, naming the folder ("Empty “Trash”?").
  */
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -32,11 +35,26 @@ import { askInWindow, ConfirmDialog, pendingSlot, usePendingQuestion } from "./d
 /** The confirmation's window kind (dialog name). */
 export const DELETE_PERMANENTLY_DIALOG = "mail-delete-permanently";
 
+/**
+ * The same confirmation for emptying a folder (R10, `folder.empty`): its
+ * own window kind, so its title says what it does ("Empty folder?").
+ */
+export const EMPTY_FOLDER_DIALOG = "mail-empty-folder";
+
+/** The window of a pending deletion. */
+const windowOf = (what: Pick<PendingDelete, "folder">) =>
+  what.folder === undefined ? DELETE_PERMANENTLY_DIALOG : EMPTY_FOLDER_DIALOG;
+
 /** What the open confirmation would delete. */
 export interface PendingDelete {
   targets: ActionTargets;
   /** The messages the targets resolve to (what Delete permanently acts on). */
   resolution: MailTargetResolution;
+  /**
+   * The folder being emptied (R10: `folder.empty` on Trash or Junk, the
+   * folder's whole list): the question names it; `undefined` otherwise.
+   */
+  folder?: string | undefined;
 }
 
 const pending = pendingSlot<PendingDelete>();
@@ -53,6 +71,7 @@ export function pendingPermanentDelete(store: UiStore): PendingDelete | null {
 export async function askDeletePermanently(
   ctx: WriteContext,
   targets: ActionTargets,
+  folder?: string,
 ): Promise<void> {
   if (targets.targets.length === 0) return;
   try {
@@ -65,7 +84,8 @@ export async function askDeletePermanently(
       "MailTargets",
     );
     if (resolution.messages === 0) return;
-    askInWindow(pending, ctx.store, DELETE_PERMANENTLY_DIALOG, { targets, resolution });
+    const what = { targets, resolution, folder };
+    askInWindow(pending, ctx.store, windowOf(what), what);
   } catch (error) {
     mailActionsStoreFor(ctx.store)
       .getState()
@@ -77,8 +97,8 @@ export async function askDeletePermanently(
 export async function confirmDeletePermanently(ctx: WriteContext): Promise<void> {
   const what = pendingPermanentDelete(ctx.store);
   pending.clear(ctx.store);
-  ctx.store.getState().closeWindow(DELETE_PERMANENTLY_DIALOG);
   if (what === null) return;
+  ctx.store.getState().closeWindow(windowOf(what));
   await runMailAction(
     ctx,
     what.targets,
@@ -98,17 +118,27 @@ export function DeletePermanentlyDialog({ close }: DialogProps) {
   const [busy, setBusy] = useState(false);
   const messages = what?.resolution.messages ?? 0;
   const conversations = what?.resolution.conversations ?? 0;
+  const folder = what?.folder;
+  let question: string;
+  if (folder !== undefined) question = t("mail-menus-empty-question", { folder });
+  else if (conversations > 0 && messages > 1) {
+    question = t("mail-actions-delete-permanently-conversations", { messages, conversations });
+  } else question = t("mail-delete-permanently-question", { count: messages });
   return (
     <ConfirmDialog
-      kind="delete-permanently"
+      kind={folder === undefined ? "delete-permanently" : "empty-folder"}
       risk="destructive"
-      question={
-        conversations > 0 && messages > 1
-          ? t("mail-actions-delete-permanently-conversations", { messages, conversations })
-          : t("mail-delete-permanently-question", { count: messages })
+      question={question}
+      detail={
+        <p data-part="dialog.note">
+          {folder === undefined
+            ? t("mail-delete-permanently-note")
+            : t("mail-menus-empty-note", { count: messages })}
+        </p>
       }
-      detail={<p data-part="dialog.note">{t("mail-delete-permanently-note")}</p>}
-      action={t("mail-action-delete-permanently")}
+      action={
+        folder === undefined ? t("mail-action-delete-permanently") : t("mail-menus-empty-confirm")
+      }
       canConfirm={messages > 0}
       busy={busy}
       onConfirm={() => {

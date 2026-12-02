@@ -626,6 +626,8 @@ describe("window model", () => {
     "gmail-label-delete",
     "mail-bulk-confirm",
     "mail-delete-permanently",
+    // R10: Empty Trash / Junk (the same confirmation).
+    "mail-empty-folder",
     "mail-open-attachment",
     "mail-open-link",
     "theme-delete",

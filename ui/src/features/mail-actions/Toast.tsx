@@ -44,6 +44,7 @@ export function toastMessage(toast: MailToast): {
     case "undone":
       return { id: "mail-actions-undone" };
     case "error":
+    case "note":
       return { id: toast.message.id };
   }
 }
@@ -59,11 +60,13 @@ export function MailActionToast() {
   if (toast === null) return null;
   const message = toastMessage(toast);
   const text =
-    toast.kind === "error" ? t(toast.message.id, toast.message.args) : t(message.id, message.args);
-  const batchId = toast.kind === "done" ? toast.batchId : null;
+    toast.kind === "error" || toast.kind === "note"
+      ? t(toast.message.id, toast.message.args)
+      : t(message.id, message.args);
+  const batchId = toast.kind === "done" || toast.kind === "note" ? toast.batchId : null;
   return (
     <UndoToast
-      kind={toast.kind}
+      kind={toast.kind === "note" ? "done" : toast.kind}
       seq={toast.seq}
       text={text}
       action={toast.kind === "done" ? toast.action : undefined}

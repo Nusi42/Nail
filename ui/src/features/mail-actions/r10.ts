@@ -1,33 +1,86 @@
 /**
- * The mail menus' new actions of R10 (ADR 0264), registered disabled until
- * the mail menus package implements them (`../../actions/pending.ts`):
- * folder actions, the junk filter on demand, a message in its own window,
- * finding related mail, and the actions of attachments, links and
- * addresses in a message. Labels and icons: `defaults/layout.kdl`
- * (`@mail-menus.action.…`, `locales/en/mail-menus.ftl`).
+ * The mail menus' actions of R10 (ADR 0264): folder actions
+ * (`../folders/folderActions.ts`), the junk filter on demand
+ * (`./junkRun.ts`), a message in its own window (`./messageWindow.ts`),
+ * finding related mail (`./findRelated.ts`) and the actions of attachments,
+ * links and addresses in a message (`./inMessage.ts`). Labels and icons:
+ * `defaults/layout.kdl` (`@mail-menus.action.…`,
+ * `locales/en/mail-menus.ftl`).
  */
-import { pendingActions } from "../../actions/pending";
+import { MAIL_AVAILABILITY as MAIL, type ActionInfo } from "../../actions/palette";
+import {
+  FOLDER_EMPTY_ACTION,
+  FOLDER_MARK_ALL_READ_ACTION,
+  FOLDER_PROPERTIES_ACTION,
+  FOLDER_TOGGLE_FAVORITE_ACTION,
+} from "../folders/names";
+import { FROM_SENDER_ACTION, SAME_SUBJECT_ACTION } from "./findRelated";
+import {
+  ADDRESS_ADD_CONTACT_ACTION,
+  ADDRESS_COMPOSE_ACTION,
+  ADDRESS_COPY_ACTION,
+  ATTACHMENT_OPEN_ACTION,
+  ATTACHMENT_SAVE_ACTION,
+  ATTACHMENT_SAVE_ALL_ACTION,
+  LINK_COPY_ACTION,
+  LINK_OPEN_ACTION,
+} from "./inMessage";
+import { JUNK_RUN_ACTION, JUNK_RUN_FOLDER_ACTION } from "./junkRun";
+import { OPEN_WINDOW_ACTION } from "./messageWindow";
 
 /** The action ids (`defaults/layout.kdl` `actions`). */
 export const R10_MAIL_ACTIONS = [
-  "folder.mark-all-read",
-  "folder.empty",
-  "folder.toggle-favorite",
-  "folder.properties",
-  "junk.run",
-  "junk.run-folder",
-  "mail.open-window",
-  "search.from-sender",
-  "search.same-subject",
-  "attachment.open",
-  "attachment.save",
-  "attachment.save-all",
-  "link.open",
-  "link.copy",
-  "address.compose",
-  "address.copy",
-  "address.add-contact",
+  FOLDER_MARK_ALL_READ_ACTION,
+  FOLDER_EMPTY_ACTION,
+  FOLDER_TOGGLE_FAVORITE_ACTION,
+  FOLDER_PROPERTIES_ACTION,
+  JUNK_RUN_ACTION,
+  JUNK_RUN_FOLDER_ACTION,
+  OPEN_WINDOW_ACTION,
+  FROM_SENDER_ACTION,
+  SAME_SUBJECT_ACTION,
+  ATTACHMENT_OPEN_ACTION,
+  ATTACHMENT_SAVE_ACTION,
+  ATTACHMENT_SAVE_ALL_ACTION,
+  LINK_OPEN_ACTION,
+  LINK_COPY_ACTION,
+  ADDRESS_COMPOSE_ACTION,
+  ADDRESS_COPY_ACTION,
+  ADDRESS_ADD_CONTACT_ACTION,
 ] as const;
 
-/** Disabled handlers of {@link R10_MAIL_ACTIONS}. */
-export const r10MailActions = pendingActions(R10_MAIL_ACTIONS);
+/**
+ * Actions that need the thing a menu was opened on (an attachment, a link,
+ * an address): not in the palette — the keyboard opens the menu on the
+ * focused thing (Shift+F10, the menu key).
+ */
+export const MENU_ONLY_ACTIONS: readonly string[] = [
+  ATTACHMENT_OPEN_ACTION,
+  ATTACHMENT_SAVE_ACTION,
+  LINK_OPEN_ACTION,
+  LINK_COPY_ACTION,
+  ADDRESS_COMPOSE_ACTION,
+  ADDRESS_COPY_ACTION,
+  ADDRESS_ADD_CONTACT_ACTION,
+];
+
+/** The palette's description of an R10 mail action (`mail-menus-action-<name>`). */
+const mail = (id: string): ActionInfo => ({
+  title: `mail-menus-action-${id.replace(".", "-")}`,
+  keywords: "mail-menus-mail-keywords",
+  availability: MAIL,
+});
+
+/** Command-palette descriptions (the layout's labels give the titles). */
+export const r10ActionInfo: Readonly<Record<string, ActionInfo>> = {
+  [JUNK_RUN_ACTION]: mail(JUNK_RUN_ACTION),
+  [JUNK_RUN_FOLDER_ACTION]: {
+    title: "mail-menus-action-junk-run-folder",
+    keywords: "mail-menus-folder-keywords",
+  },
+  [OPEN_WINDOW_ACTION]: { ...mail(OPEN_WINDOW_ACTION), title: "mail-menus-action-open-window" },
+  [FROM_SENDER_ACTION]: mail(FROM_SENDER_ACTION),
+  [SAME_SUBJECT_ACTION]: mail(SAME_SUBJECT_ACTION),
+  [ATTACHMENT_SAVE_ALL_ACTION]: mail(ATTACHMENT_SAVE_ALL_ACTION),
+  ...Object.fromEntries(MENU_ONLY_ACTIONS.map((id) => [id, { ...mail(id), hidden: true }])),
+};

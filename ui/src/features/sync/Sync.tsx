@@ -46,13 +46,18 @@ function fromTri(value: Tri): boolean | null {
   return value === "default" ? null : value === "yes";
 }
 
-function bodiesText(bodies: BodyPolicy, t: (id: string, a?: Record<string, number>) => string) {
+/** What a folder downloads, in words (`sync-bodies-*`). */
+export function bodiesText(
+  bodies: BodyPolicy,
+  t: (id: string, a?: Record<string, number>) => string,
+) {
   return bodies.mode === "recent"
     ? t("sync-bodies-recent", { days: bodies.days })
     : t(`sync-bodies-${bodies.mode}`);
 }
 
-function usePolicy(folderId: FolderId | null) {
+/** A folder's sync policy (R10: also the folder's Properties window). */
+export function useFolderSyncPolicy(folderId: FolderId | null) {
   const client = useClient();
   return useQuery({
     queryKey: syncKeys.policy(folderId),
@@ -316,7 +321,7 @@ export function FolderPolicyEditor({
   close?: () => void;
 }) {
   const t = useT();
-  const policy = usePolicy(folderId);
+  const policy = useFolderSyncPolicy(folderId);
   if (policy.isError) {
     const message = errorMessageOf(policy.error);
     return (
