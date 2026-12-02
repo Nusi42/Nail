@@ -186,11 +186,6 @@ export const actions: Feature["actions"] = {
       ctx.store.getState().openWindow(EVENT_FROM_TEXT_DIALOG);
     },
   },
-  "calendar.calendars": {
-    run: (ctx) => {
-      ctx.store.getState().openWindow(SOURCES_DIALOG);
-    },
-  },
   "pim.import": {
     run: (ctx) => {
       ctx.store.getState().openWindow(IMPORT_DIALOG);

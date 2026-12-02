@@ -642,7 +642,7 @@ async fn save_attachments_numbers_clashes_and_never_overwrites() {
         [
             (0, "report (2).pdf".to_owned()),
             (1, "report (3).pdf".to_owned()),
-            (2, "attachment-2".to_owned()),
+            (2, nail_util::file_name::FALLBACK_ATTACHMENT_NAME.to_owned()),
             (3, ".._.._evil.txt".to_owned()),
         ]
     );
@@ -650,7 +650,11 @@ async fn save_attachments_numbers_clashes_and_never_overwrites() {
     assert_eq!(read("report.pdf"), "mine", "never overwritten");
     assert_eq!(read("report (2).pdf").trim(), "first");
     assert_eq!(read("report (3).pdf").trim(), "second");
-    assert_eq!(read("attachment-2").trim(), "third");
+    assert_eq!(
+        read(nail_util::file_name::FALLBACK_ATTACHMENT_NAME).trim(),
+        "third",
+        "an unnamed attachment is saved under the name it is opened under"
+    );
     // The chosen ones, in the order asked for; again nothing replaced.
     match f.service.handle(save(Some(vec![1]), out.path())).await {
         Response::AttachmentsSaved { files } => {

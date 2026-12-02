@@ -87,3 +87,23 @@ export function offerUndo(
     .getState()
     .show({ kind: "done", ...offer, until });
 }
+
+/** Whether two undo handles name the same change. */
+export function sameUndoHandle(a: UndoHandle, b: UndoHandle): boolean {
+  return a.kind === "mail"
+    ? b.kind === "mail" && a.batch_id === b.batch_id
+    : b.kind === "pim" && a.change_id === b.change_id;
+}
+
+/**
+ * Ends the notice when it offers to undo `handle`: the change was undone (or
+ * refused) through another Undo (the activity log, the confirmation center),
+ * so the notice's own Undo has nothing left to do.
+ */
+export function endOfferOf(ui: UiStore, handle: UndoHandle): void {
+  const notices = undoNoticeStoreFor(ui);
+  const { notice } = notices.getState();
+  if (notice?.kind === "done" && sameUndoHandle(notice.handle, handle)) {
+    notices.getState().dismiss();
+  }
+}

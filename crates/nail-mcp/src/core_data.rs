@@ -238,9 +238,7 @@ impl<C: CoreAccess> McpData for CoreData<C> {
             .summary;
         // R11 (ADR 0269): system keywords ($Junk, $Forwarded, …) are not
         // tags; an agent never reads them as tags.
-        summary
-            .tags
-            .retain(|tag| !nail_api::keywords::is_system_keyword(tag));
+        nail_api::keywords::retain_user_tags(&mut summary.tags);
         Ok(summary)
     }
 

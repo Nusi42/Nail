@@ -2,6 +2,34 @@
   "cases": [
     {
       "args": [
+        null
+      ],
+      "fn": "attachmentFileName",
+      "out": "attachment"
+    },
+    {
+      "args": [
+        ""
+      ],
+      "fn": "attachmentFileName",
+      "out": "attachment"
+    },
+    {
+      "args": [
+        "  "
+      ],
+      "fn": "attachmentFileName",
+      "out": "attachment"
+    },
+    {
+      "args": [
+        "report.pdf"
+      ],
+      "fn": "attachmentFileName",
+      "out": "report.pdf"
+    },
+    {
+      "args": [
         "report.pdf",
         1
       ],

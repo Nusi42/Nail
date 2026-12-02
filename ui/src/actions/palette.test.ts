@@ -86,4 +86,56 @@ describe("command palette model", () => {
     expect(alias?.title).toBe("Archive to 2026");
     expect(alias?.available).toBe(false);
   });
+
+  it("lists entries that run the same command once, with every key", () => {
+    const l = layout();
+    l.actions["my.calendar"] = {
+      label: "Calendar",
+      icon: null,
+      alias_of: "view.show",
+      args: ["planner"],
+    };
+    l.actions["my.calendar-old"] = {
+      label: "Calendar (old)",
+      icon: null,
+      alias_of: "view.show",
+      args: ["planner"],
+    };
+    l.actions["my.contacts"] = {
+      label: "Contacts",
+      icon: null,
+      alias_of: "view.show",
+      args: ["people"],
+    };
+    l.actions["my.compose"] = { label: "Write", icon: null, alias_of: "mail.compose", args: [] };
+    l.keys = [
+      { context: "global", key: "ctrl+2", action: "my.calendar", args: [] },
+      { context: "global", key: "g c", action: "my.calendar-old", args: [] },
+      { context: "global", key: "c", action: "mail.compose", args: [] },
+      { context: "global", key: "w", action: "my.compose", args: [] },
+    ];
+    const entries = buildPalette({
+      actionIds: ["mail.compose"],
+      infos,
+      layout: l,
+      contexts: new Set(),
+      recent: [{ action_id: "my.calendar-old", last_used_at: "2026-10-02T10:00:00Z", count: 1 }],
+      t,
+    });
+    const calendar = entries.filter((e) => e.id.startsWith("my.calendar"));
+    expect(calendar).toHaveLength(1);
+    expect(calendar[0]).toMatchObject({
+      id: "my.calendar",
+      title: "Calendar",
+      shortcuts: ["ctrl+2", "g c"],
+      recentRank: 0,
+    });
+    expect(calendar[0]?.keywords).toEqual(expect.arrayContaining(["calendar", "old"]));
+    // Another view's alias stays its own row; an alias of a listed action
+    // joins that action's row.
+    expect(entries.find((e) => e.id === "my.contacts")).toBeDefined();
+    const compose = entries.filter((e) => e.id === "mail.compose" || e.id === "my.compose");
+    expect(compose).toHaveLength(1);
+    expect(compose[0]).toMatchObject({ id: "mail.compose", shortcuts: ["c", "w"] });
+  });
 });

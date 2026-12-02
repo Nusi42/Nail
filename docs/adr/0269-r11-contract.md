@@ -65,9 +65,9 @@ the folder of Nail's log files) and asks the host to show it (`DesktopHost::open
 
 `Request::SaveAttachments { message_id, indexes?, folder }` saves the chosen attachments (left out = all, in the
 message's order) into one folder the UI picked with `PickPath` `open-folder`. Files are named after the
-attachment (`attachment-<index>` without a name); a name already in the folder, or used earlier in the same call,
-gets `nail_api::domain::numbered_file_name` (`report (2).pdf`; ported for the mock, pinned by
-`attachments.json`), so nothing is ever overwritten. Answer `AttachmentsSaved { files: [SavedAttachment { index,
+attachment (`nail_api::domain::attachment_file_name`: `attachment` without a name, the name an opened attachment
+gets too); a name already in the folder, or used earlier in the same call, gets
+`nail_api::domain::numbered_file_name` (`report (2).pdf`; both ported for the mock, pinned by `attachments.json`), so nothing is ever overwritten. Answer `AttachmentsSaved { files: [SavedAttachment { index,
 path }] }`; `not_found` for an unknown message or index, `invalid_request` `attachment-path-not-absolute` for a
 relative folder, `not_found` `attachment-folder-missing` when the folder does not exist; files written before a
 failure stay. The single `SaveAttachment` stays for Save as….

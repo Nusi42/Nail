@@ -46,6 +46,15 @@ export function mockAttachmentContent(name: string): string {
 }
 
 /**
+ * The name an attachment is saved under: its own, or `attachment` without
+ * one (`nail_api::domain::attachment_file_name`, pinned by the ts-vectors
+ * file `attachments.json`).
+ */
+export function attachmentFileName(filename: string | null): string {
+  return filename && filename.trim() !== "" ? filename : "attachment";
+}
+
+/**
  * The `n`th name for a file called `name` whose name is taken
  * (`nail_api::domain::numbered_file_name`, pinned by the ts-vectors file
  * `attachments.json`).
@@ -83,7 +92,7 @@ function saveAll(
   const state = core.data.features.attachments;
   const taken = new Set(state.saved.map((entry) => entry.split(" → ")[1]));
   const files: SavedAttachment[] = chosen.map((attachment) => {
-    const name = attachment.filename ?? `attachment-${String(attachment.index)}`;
+    const name = attachmentFileName(attachment.filename);
     let n = 1;
     while (taken.has(joinPath(folder, numberedFileName(name, n)))) n++;
     const path = joinPath(folder, numberedFileName(name, n));

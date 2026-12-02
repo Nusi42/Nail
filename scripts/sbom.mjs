@@ -19,8 +19,11 @@ import { parseJson, readJson } from "./lib/json.mjs";
 import { repoRoot, runMain } from "./lib/program.mjs";
 import { cargoSbom, npmSbom } from "./lib/sbom.mjs";
 
-/** The shipped binaries' packages. */
-export const ROOTS = ["nail-app", "nail-cli"];
+/**
+ * The shipped binaries' packages: the desktop app, the CLI and the Simple
+ * MAPI DLL (`NailMapi.dll`), each built by `build-installer.mjs`.
+ */
+export const ROOTS = ["nail-app", "nail-cli", "nail-mapi"];
 
 /** The npm workspace whose bundle ships (the UI). */
 export const UI_WORKSPACE = "ui";

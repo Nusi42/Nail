@@ -199,13 +199,18 @@ export async function expectDensity(page: Page, density: string): Promise<void> 
     .toBe(density);
 }
 
+/** Parks the pointer in the bottom-right corner, where it hovers nothing interesting. */
+export async function parkPointer(page: Page): Promise<void> {
+  const size = page.viewportSize() ?? VIEWPORT;
+  await page.mouse.move(size.width - 2, size.height - 2);
+}
+
 /** Fonts loaded, pointer parked where it hovers nothing interesting. */
 async function settle(page: Page): Promise<void> {
   await page.evaluate(async () => {
     await document.fonts.ready;
   });
-  const size = page.viewportSize() ?? VIEWPORT;
-  await page.mouse.move(size.width - 2, size.height - 2);
+  await parkPointer(page);
 }
 
 export interface Shot {

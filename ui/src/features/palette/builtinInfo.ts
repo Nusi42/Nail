@@ -26,7 +26,6 @@ const ANY: readonly ActionAvailability[] = ["global"];
 const ROWS: readonly Row[] = [
   ["account.add", ANY, true],
   ["agents.open-center", ANY, true],
-  ["calendar.calendars", ANY, false],
   ["calendar.event-from-message", MAIL, true],
   ["calendar.goto-today", CALENDAR, false],
   ["calendar.new-event", ANY, true],

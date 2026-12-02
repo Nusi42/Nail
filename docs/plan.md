@@ -2181,8 +2181,17 @@ conditions ignore them too); a future caller of `search_with` that returns summa
 Save all and About's Open buttons; a visual screen of the licences window once a release build carries the list;
 notices raised in a window end with the view switch, not when the window closes (revisit on request). The README
 media in `docs/media` are re-recorded with the current UI (the safety scene opens Show source from the card menu's
-More submenu since R10); the command palette lists some commands twice under one name (Calendar,
-Calendars and address books), noted in the backlog.
+More submenu since R10).
+
+*Status (review fixes):* done. The snooze keyword in the system-keyword list comes from `triage::SNOOZE_KEYWORD`;
+`nail_api::keywords::retain_user_tags` is the one in-place filter (core and MCP). An unnamed attachment is saved and
+opened under one name, `nail_api::domain::attachment_file_name` (`attachment`, then `attachment (2)`; ported for the
+mock, pinned by `attachments.json`). The palette lists entries that run the same command once with every key
+(`view.calendar` and `pim.calendar.open`; `calendar.calendars` is now a layout alias of `pim.sources`); the two
+different "Select all" commands remain (backlog). About opens at 500 × 600 so High contrast shows the links in web
+mode (e2e). An Undo in the activity log or the confirmation center ends the undo notice offering the same change.
+The SBOM and the licence list also walk `nail-mapi` (NailMapi.dll). The README calendar still is taken with the
+pointer parked (no rail tooltip); calendar and palette media re-recorded.
 
 ## 11. Later milestones (outline; each gets a detailed section before it starts)
 

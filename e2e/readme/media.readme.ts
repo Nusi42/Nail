@@ -12,7 +12,7 @@ import { control, repoRoot, startNail, type NailServer } from "../support/nail";
 import { rpc } from "../support/remote";
 import { messageRows, rail, readerToolbar, refreshList, showView } from "../support/views";
 import { CALENDAR_TIME, CONVERSATION, loadMainWindow, MAIN_TIME } from "../visual/screens.ts";
-import { preparePage, seedCalendar } from "../visual/support.ts";
+import { parkPointer, preparePage, seedCalendar } from "../visual/support.ts";
 import { decodePng, type Image } from "../visual/lib/png.ts";
 import { encodeGif, type Frame } from "./lib/gif.ts";
 import { diagonalWipe, wipeSteps } from "./lib/morph.ts";
@@ -278,5 +278,9 @@ test("calendar: the week", async ({ page, nail }) => {
   await loadMainWindow(page, nail.url);
   const calendar = await showView(page, "Calendar");
   await expect(calendar.getByRole("button", { name: /^Design review,/ }).first()).toBeVisible();
+  // The rail button just clicked shows its tooltip while hovered; it would
+  // cover the mini month.
+  await parkPointer(page);
+  await expect(rail(page).locator('[data-part="nav-rail.tooltip"]')).toBeHidden();
   await page.screenshot({ path: path.join(MEDIA, "calendar.png") });
 });

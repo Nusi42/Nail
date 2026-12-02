@@ -161,8 +161,10 @@ export const dialogs: NonNullable<Feature["dialogs"]> = {
  * (`confirmation: true`) are modal. The layout's `window` properties win.
  */
 export const windows: NonNullable<Feature["windows"]> = {
-  // R9: a compact window (about 480 × 520); the facts scroll when they need more room.
-  [ABOUT_DIALOG]: { size: { width: 480, height: 520 }, min_size: { width: 380, height: 360 } },
+  // R9: a compact window; the facts scroll when they need more room. R11:
+  // tall enough that web mode shows everything down to the links (Third-party
+  // licences) in every theme, High contrast's larger text included.
+  [ABOUT_DIALOG]: { size: { width: 500, height: 600 }, min_size: { width: 380, height: 360 } },
   [FIRST_RUN_DIALOG]: { size: { width: 760, height: 600 }, min_size: { width: 560, height: 440 } },
   // R11: room for name, version and licence; the list scrolls.
   [LICENCES_DIALOG]: { size: { width: 560, height: 560 }, min_size: { width: 400, height: 360 } },

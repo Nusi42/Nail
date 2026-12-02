@@ -177,6 +177,33 @@ describe("the notice of an agent's mail change", () => {
     await settleQueries(env);
   });
 
+  it("ends when the same change is undone through another Undo", async () => {
+    const { env } = renderNotice();
+    await archive(env, 1);
+    await screen.findByRole("status");
+    const handle = offered(env);
+    // Another change's undo leaves the notice alone.
+    await act(async () => {
+      await undoChange(
+        { client: env.client, store: env.store, queryClient: env.queryClient },
+        { kind: "mail", batch_id: "batch-someone-else" },
+      );
+    });
+    expect(undoNoticeStoreFor(env.store).getState().notice?.kind).toBe("done");
+    // The activity log's or the confirmation center's Undo of this change.
+    await act(async () => {
+      await undoChange(
+        { client: env.client, store: env.store, queryClient: env.queryClient },
+        handle,
+      );
+    });
+    expect(undoNoticeStoreFor(env.store).getState().notice).toBeNull();
+    await waitFor(() => {
+      expect(notice()).toBeNull();
+    });
+    await settleQueries(env);
+  });
+
   it("offers nothing for a change whose undo window passed", () => {
     const env = createEnv();
     offerUndo(env.store, {

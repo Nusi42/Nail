@@ -22,7 +22,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime};
 
 use base64::Engine as _;
-use nail_api::domain::{SavedAttachment, numbered_file_name};
+use nail_api::domain::{SavedAttachment, attachment_file_name, numbered_file_name};
 use nail_api::{
     ApiError, ErrorCode, LocalizedMessage, MAX_ATTACHMENT_DOWNLOAD, MessageId, Request, Response,
 };
@@ -181,19 +181,16 @@ fn chosen_attachments(
 }
 
 /// Writes one attachment into `folder` under its own (safe) name, or
-/// `attachment-<index>` without one; a name that is taken gets
+/// [`attachment_file_name`]'s fallback without one; a name that is taken gets
 /// [`numbered_file_name`] (`report (2).pdf`). Files are created
 /// new, so nothing is ever overwritten, also when two attachments of one
 /// call share a name.
 fn save_into(folder: &Path, content: &nail_mime::AttachmentContent) -> Result<SavedAttachment> {
     let index = content.info.index;
-    let given = content
-        .info
-        .filename
-        .as_deref()
-        .filter(|name| !name.trim().is_empty())
-        .map_or_else(|| format!("attachment-{index}"), str::to_owned);
-    let name = nail_util::file_name::safe_attachment_name(&given, ATTACHMENT_NAME_CHARS);
+    let name = nail_util::file_name::safe_attachment_name(
+        attachment_file_name(content.info.filename.as_deref()),
+        ATTACHMENT_NAME_CHARS,
+    );
     for n in 1..=MAX_SAVED_ATTACHMENTS + 1 {
         let path = folder.join(numbered_file_name(&name, n));
         match std::fs::OpenOptions::new()
@@ -362,7 +359,7 @@ impl OpenedFiles {
         let folder = root.join(unique);
         create_private_dir(&folder, false)?;
         let file_name = nail_util::file_name::safe_attachment_name(
-            name.unwrap_or_default(),
+            attachment_file_name(name),
             ATTACHMENT_NAME_CHARS,
         );
         let path = folder.join(file_name);

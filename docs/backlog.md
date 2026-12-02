@@ -86,7 +86,7 @@ the encryption-at-rest default) live in `docs/release-checklist.md` "Human gates
 
 | Item | What is missing | Source | Size |
 | --- | --- | --- | --- |
-| Palette names twice | The command palette lists some commands twice under the same name ("Calendar" for the `g c` sequence and for Ctrl+2, "Calendars and address books"); one entry per command, or names that tell them apart. | plan.md R11 (README media review) | S |
+| Palette: two Select all | The command palette lists two different commands as "Select all" (the list's messages and a text field's text); names that tell them apart. Rows that run the same command are one row since R11. | plan.md R11 (README media review) | S |
 | Remaining fields on the shared picker | Plug-in folder-picker nodes, Gmail's parent label, Exchange shared-mailbox address and room lists, the composer's From and the scheduling attendee field. | plan.md R3 deferrals (ADR 0228) | M |
 | Ungranted account in a picker | A hidden folder of an MCP account that is no longer granted shows its id as the chip. | plan.md R3 deferrals | S |
 | Appearance preview | Appearance has no live preview before Save. | plan.md R6 follow-ups (ADR 0242) | M |

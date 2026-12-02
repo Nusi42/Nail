@@ -1128,8 +1128,15 @@ fn keywords_vectors() {
 
 #[test]
 fn attachments_vectors() {
-    use nail_api::domain::numbered_file_name;
+    use nail_api::domain::{attachment_file_name, numbered_file_name};
     let mut v = Vectors::default();
+    for filename in [None, Some(""), Some("  "), Some("report.pdf")] {
+        v.case(
+            "attachmentFileName",
+            json!([filename]),
+            attachment_file_name(filename),
+        );
+    }
     for (name, n) in [
         ("report.pdf", 1),
         ("report.pdf", 2),

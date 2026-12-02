@@ -63,3 +63,7 @@ Aliases you define in the `actions` section of `layout.kdl` appear in the
 palette with their label, and so do the commands plug-ins add. Hidden from
 the palette are only actions that need an argument to make sense (such as
 "open the window named …"); their aliases are listed instead.
+An alias that runs the same thing as an action already listed (the same
+action with the same arguments) does not get a row of its own: the palette
+shows that command once, with every key bound to any of its names (for
+example **Calendar** with Ctrl+2 and G C).

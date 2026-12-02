@@ -12,7 +12,7 @@ import { refreshAfterAction, type WriteContext } from "../../state/mailOps";
 import { mcpKeys } from "../mcp/queries";
 import { invalidatePim } from "../pim/queries";
 import { askPimUndo } from "./Question";
-import { type OfferedUndo, undoNoticeStoreFor } from "./store";
+import { endOfferOf, type OfferedUndo, undoNoticeStoreFor } from "./store";
 
 /** What an undo did. */
 export type UndoOutcome =
@@ -41,8 +41,18 @@ async function undoPimChange(ctx: WriteContext, changeId: PimChangeId): Promise<
   return { kind: "undone", mailSent: result.mail_sent };
 }
 
-/** Undoes the change `handle` names and refreshes what it touched. */
+/**
+ * Undoes the change `handle` names and refreshes what it touched. Unless
+ * the user kept the change, an undo notice still offering the same change
+ * ends: one change never has two Undo controls that disagree.
+ */
 export async function undoChange(ctx: WriteContext, handle: UndoHandle): Promise<UndoOutcome> {
+  const outcome = await runUndo(ctx, handle);
+  if (outcome.kind !== "kept") endOfferOf(ctx.store, handle);
+  return outcome;
+}
+
+async function runUndo(ctx: WriteContext, handle: UndoHandle): Promise<UndoOutcome> {
   try {
     if (handle.kind === "pim") return await undoPimChange(ctx, handle.change_id);
     const { op_ids } = await ctx.client.request(

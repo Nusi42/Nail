@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { FIRST } from "../test/mockIds";
 import { must } from "../test/must";
 import { MockTransport } from "./mock";
-import { numberedFileName } from "./mockAttachments";
+import { attachmentFileName, numberedFileName } from "./mockAttachments";
 
 describe("SaveAttachments in the mock core", () => {
   it("saves into one folder and never overwrites", async () => {
@@ -32,7 +32,7 @@ describe("SaveAttachments in the mock core", () => {
       indexes: [attachment.index],
       folder,
     });
-    const name = attachment.filename ?? `attachment-${String(attachment.index)}`;
+    const name = attachmentFileName(attachment.filename);
     expect(again).toEqual({
       type: "AttachmentsSaved",
       files: [{ index: attachment.index, path: `${folder}\\${numberedFileName(name, 2)}` }],

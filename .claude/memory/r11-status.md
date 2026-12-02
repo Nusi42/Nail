@@ -19,6 +19,10 @@ metadata:
 - Release builds embed the third-party licence list (`scripts/third-party-licences.mjs` →
   `NAIL_THIRD_PARTY_LICENCES` → `nail-build-info` `third_party_licences!()`); a build without it answers `null`
   and About links the release page (also for development builds, so e2e expects the link).
+- Review fixes: `nail_api::keywords::retain_user_tags` (in-place tag filter, used by core and MCP);
+  `nail_api::domain::attachment_file_name` (one name for an unnamed attachment, saved or opened); the palette
+  merges rows that run the same command (`buildPalette` keys aliases by target + args); `undoChange` ends an undo
+  notice offering the same change; SBOM / licence roots include `nail-mapi`.
 - `nail-store` `queue.rs` `ClaimGuard` is created before the claim and shares a slot with it, so a replay pass
   dropped mid-claim leaves nothing `in_flight`.
 
@@ -35,3 +39,7 @@ metadata:
 - `notification_texts_are_rendered` (app/src-tauri) still hangs about once in 500 runs under extreme parallel load
   while removing its temporary data directory (backlog).
 - Theme block changes need the fixture regeneration (see r10-status pitfalls).
+- `defaults/layout.kdl` changes need `NAIL_UPDATE_SNAPSHOTS=1 cargo test -p nail-config --test integration defaults`
+  (writes `crates/nail-api/fixtures/default-layout.json`), not the nail-api fixtures test.
+- README stills taken right after a rail click must park the pointer first (`parkPointer` in
+  `e2e/visual/support.ts`): the rail tooltip otherwise covers the view.

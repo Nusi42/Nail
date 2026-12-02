@@ -326,17 +326,15 @@ layout "default" {
         action "plugins.install"  label="@plugin.action.install" icon="package-plus"
         action "plugins.load-dev" label="@plugin.action.load-dev" icon="code"
         // Calendars, contacts and tasks (M3a); the three `*.open` actions
-        // show their view (M5b).
-        action "pim.calendar.open" label="@pim.action.open-calendar" icon="calendar" alias-of="view.show" "calendar"
-        action "pim.contacts.open" label="@pim.action.open-contacts" icon="book-user" alias-of="view.show" "contacts"
-        action "pim.tasks.open"   label="@pim.action.open-tasks" icon="list-checks"   alias-of="view.show" "tasks"
+        // (after the `view.*` aliases) show their view (M5b).
         action "calendar.goto-today" label="@pim.action.calendar-today" icon="calendar-check"
         action "calendar.next"    label="@pim.action.calendar-next" icon="chevron-right"
         action "calendar.previous" label="@pim.action.calendar-previous" icon="chevron-left"
         action "calendar.view"    label="@pim.action.calendar-view" icon="calendar-range"
         action "calendar.new-event" label="@pim.action.new-event"  icon="plus"
         action "calendar.event-from-message" label="@pim.action.event-from-message" icon="calendar"
-        action "calendar.calendars" label="@pim.action.sources" icon="layers"
+        // The calendar's name for the sources window (one palette row with it).
+        action "calendar.calendars" label="@pim.action.sources" icon="layers" alias-of="pim.sources"
         action "tasks.new"        label="@pim.action.new-task" icon="list-plus"
         action "tasks.from-message" label="@pim.action.task-from-message" icon="square-check-big"
         action "contacts.new"     label="@pim.action.new-contact" icon="user-plus"
@@ -457,6 +455,11 @@ layout "default" {
         action "view.contacts"    label="@view.contacts" icon="users" alias-of="view.show" "contacts"
         action "view.tasks"       label="@view.tasks" icon="square-check-big" alias-of="view.show" "tasks"
         action "view.settings"    label="@view.settings" icon="settings" alias-of="view.show" "settings"
+        // The older names of the views' aliases (M3a). They come after the
+        // `view.*` ones: the palette lists the view once, under the first.
+        action "pim.calendar.open" label="@pim.action.open-calendar" icon="calendar" alias-of="view.show" "calendar"
+        action "pim.contacts.open" label="@pim.action.open-contacts" icon="book-user" alias-of="view.show" "contacts"
+        action "pim.tasks.open"   label="@pim.action.open-tasks" icon="list-checks"   alias-of="view.show" "tasks"
     }
 
     // The top-level views (M5b). Each shows a window; the `view-host` in the

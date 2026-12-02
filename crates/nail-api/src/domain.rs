@@ -373,6 +373,18 @@ pub struct SavedAttachment {
     pub path: String,
 }
 
+/// The file name an attachment is saved or opened under before it is made
+/// safe (R11, ADR 0269): its own name, or
+/// [`nail_util::file_name::FALLBACK_ATTACHMENT_NAME`] (`attachment`) when it
+/// has none or only blanks. A name already taken in the folder gets
+/// [`numbered_file_name`] (`attachment (2)`).
+#[must_use]
+pub fn attachment_file_name(filename: Option<&str>) -> &str {
+    filename
+        .filter(|name| !name.trim().is_empty())
+        .unwrap_or(nail_util::file_name::FALLBACK_ATTACHMENT_NAME)
+}
+
 /// The `n`th name for a file called `name` when that name is taken in the
 /// target folder (R11, ADR 0269): `n` ≤ 1 keeps it, else ` (n)` goes before
 /// the extension (`report.pdf` → `report (2).pdf`; `notes` → `notes (2)`;
@@ -577,6 +589,15 @@ mod tests {
         let back: MessageSummary = serde_json::from_value(old).unwrap();
         assert_eq!(back.thread_id, None);
         assert!(back.tags.is_empty() && back.duplicates.is_empty());
+    }
+
+    #[test]
+    fn an_unnamed_attachment_gets_the_shared_fallback_name() {
+        let fallback = nail_util::file_name::FALLBACK_ATTACHMENT_NAME;
+        assert_eq!(attachment_file_name(None), fallback);
+        assert_eq!(attachment_file_name(Some("")), fallback);
+        assert_eq!(attachment_file_name(Some("  ")), fallback);
+        assert_eq!(attachment_file_name(Some("report.pdf")), "report.pdf");
     }
 
     #[test]

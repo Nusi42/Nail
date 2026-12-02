@@ -103,10 +103,17 @@ function availableIn(info: ActionInfo | undefined, contexts: ReadonlySet<ActionA
   return wanted.some((a) => a === "global" || contexts.has(a));
 }
 
+/** What an entry runs: the action (an alias: its target) with its arguments. */
+function commandKey(action: string, args: readonly JsonValue[]): string {
+  return JSON.stringify([action, args]);
+}
+
 /**
  * The palette's rows: recent actions first (most recent first), then the
  * rest by title. Hidden actions and actions without any title are left
- * out.
+ * out. Entries that run the same command (an action and the layout's
+ * aliases of it, or two aliases with the same target and arguments) are one
+ * row: the first one's title and id, every one's shortcuts.
  */
 export function buildPalette(input: PaletteInput): PaletteEntry[] {
   const { layout, t, recent } = input;
@@ -115,14 +122,28 @@ export function buildPalette(input: PaletteInput): PaletteEntry[] {
   const rank = new Map(recent.map((r, i) => [r.action_id, i]));
   const entries: PaletteEntry[] = [];
   const seen = new Set<string>();
+  const byCommand = new Map<string, PaletteEntry>();
 
-  const push = (entry: Omit<PaletteEntry, "keywords">, keywordText: string) => {
+  const push = (entry: Omit<PaletteEntry, "keywords">, command: string, keywordText: string) => {
     if (entry.title.trim() === "" || seen.has(entry.id)) return;
     seen.add(entry.id);
-    entries.push({
-      ...entry,
-      keywords: [...new Set([...words(entry.title), ...words(keywordText)])],
-    });
+    const keywords = [...words(entry.title), ...words(keywordText)];
+    const same = byCommand.get(command);
+    if (same) {
+      same.shortcuts = [...new Set([...same.shortcuts, ...entry.shortcuts])];
+      same.keywords = [...new Set([...same.keywords, ...keywords])];
+      same.available ||= entry.available;
+      if (
+        entry.recentRank !== null &&
+        (same.recentRank === null || entry.recentRank < same.recentRank)
+      ) {
+        same.recentRank = entry.recentRank;
+      }
+      return;
+    }
+    const added = { ...entry, keywords: [...new Set(keywords)] };
+    byCommand.set(command, added);
+    entries.push(added);
   };
 
   for (const id of input.actionIds) {
@@ -149,6 +170,7 @@ export function buildPalette(input: PaletteInput): PaletteEntry[] {
         recentRank: rank.get(id) ?? null,
         source: plugin !== undefined ? "plugin" : "app",
       },
+      commandKey(id, []),
       info?.keywords ? t(info.keywords) : "",
     );
   }
@@ -168,6 +190,7 @@ export function buildPalette(input: PaletteInput): PaletteEntry[] {
         recentRank: rank.get(id) ?? null,
         source: "layout",
       },
+      commandKey(def.alias_of, def.args),
       "",
     );
   }

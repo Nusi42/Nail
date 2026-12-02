@@ -7,7 +7,7 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeAll, describe, expect, it } from "vitest";
-import type { PaletteEntry } from "../../actions/palette";
+import { buildPalette, type PaletteEntry } from "../../actions/palette";
 import type { ResolvedLayout } from "../../api/generated";
 import { WindowLayer } from "../../layout/WindowLayer";
 import { useActions } from "../../actions/ActionsProvider";
@@ -21,6 +21,9 @@ import { PALETTE_DIALOG, PALETTE_OPEN_ACTION, loadPalette } from ".";
 import { paletteStoreFor } from "./store";
 import { must } from "../../test/must";
 import { violations } from "../../test/axe";
+import { shippedCatalogs } from "../../i18n/catalogs";
+import { createLocalizer } from "../../i18n/localizer";
+import { paletteInfos } from "./infos";
 
 beforeAll(() => loadPalette());
 
@@ -93,6 +96,29 @@ describe("action descriptions", () => {
     );
     expect(missing).toEqual([]);
     for (const id of HIDDEN_ACTIONS) expect(BUILTIN_INFO[id]?.hidden).toBe(true);
+  });
+
+  it("list each command of the default layout once, under a name of its own", () => {
+    const { t } = createLocalizer(shippedCatalogs, ["en"]);
+    const entries = buildPalette({
+      actionIds: Object.keys(appRegistry.actions),
+      infos: paletteInfos(),
+      layout: createEnv().transport.data.layout,
+      contexts: new Set(),
+      recent: [],
+      t,
+    });
+    const titles = entries.map((e) => e.title);
+    // Two different commands still share a name: the list's and a text
+    // field's Select all (docs/backlog.md "Palette: two Select all").
+    const shared = [t("edit-action-select-all")];
+    expect(titles.filter((title, i) => titles.indexOf(title) !== i)).toEqual(shared);
+    // The rail's view and its older `pim.*.open` alias are one row with
+    // every key; so are the two ways to the sources window.
+    const calendar = entries.filter((e) => e.title === t("common-calendar"));
+    expect(calendar).toHaveLength(1);
+    expect(calendar[0]?.shortcuts).toEqual(["ctrl+2", "g c"]);
+    expect(entries.filter((e) => e.title === t("common-pim-sources"))).toHaveLength(1);
   });
 
   it("let features describe their own actions", () => {

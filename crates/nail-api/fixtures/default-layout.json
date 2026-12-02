@@ -1265,30 +1265,6 @@
       "alias_of": null,
       "args": []
     },
-    "pim.calendar.open": {
-      "label": "@pim.action.open-calendar",
-      "icon": "calendar",
-      "alias_of": "view.show",
-      "args": [
-        "calendar"
-      ]
-    },
-    "pim.contacts.open": {
-      "label": "@pim.action.open-contacts",
-      "icon": "book-user",
-      "alias_of": "view.show",
-      "args": [
-        "contacts"
-      ]
-    },
-    "pim.tasks.open": {
-      "label": "@pim.action.open-tasks",
-      "icon": "list-checks",
-      "alias_of": "view.show",
-      "args": [
-        "tasks"
-      ]
-    },
     "calendar.goto-today": {
       "label": "@pim.action.calendar-today",
       "icon": "calendar-check",
@@ -1328,7 +1304,7 @@
     "calendar.calendars": {
       "label": "@pim.action.sources",
       "icon": "layers",
-      "alias_of": null,
+      "alias_of": "pim.sources",
       "args": []
     },
     "tasks.new": {
@@ -1951,6 +1927,30 @@
       "alias_of": "view.show",
       "args": [
         "settings"
+      ]
+    },
+    "pim.calendar.open": {
+      "label": "@pim.action.open-calendar",
+      "icon": "calendar",
+      "alias_of": "view.show",
+      "args": [
+        "calendar"
+      ]
+    },
+    "pim.contacts.open": {
+      "label": "@pim.action.open-contacts",
+      "icon": "book-user",
+      "alias_of": "view.show",
+      "args": [
+        "contacts"
+      ]
+    },
+    "pim.tasks.open": {
+      "label": "@pim.action.open-tasks",
+      "icon": "list-checks",
+      "alias_of": "view.show",
+      "args": [
+        "tasks"
       ]
     }
   },

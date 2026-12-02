@@ -210,6 +210,26 @@ test("High contrast: the hover has a border and the All accounts avatar stands o
   await expect.poll(() => style(calendar, "box-shadow")).toMatch(/rgb\(255, 255, 255\)/);
 });
 
+test("High contrast: About Nail shows everything down to its links at its default size", async ({
+  page,
+}) => {
+  await rpcOk(server, { type: "SetTheme", theme_id: HIGH_CONTRAST_THEME }, "Themes");
+  await page.setViewportSize({ width: 1366, height: 800 });
+  await openMail(page, server.url);
+  await expect(page.locator("html")).toHaveAttribute("data-nail-mode", "high-contrast");
+  await page.keyboard.press("F1");
+  const about = aboutDialog(page);
+  await expect(about.getByText(/Version \d+\.\d+\.\d+/).first()).toBeVisible();
+  // Headless Chromium draws no scrollbars: content below the fold would look
+  // like the end of the window.
+  const body = about.locator('[data-part="about-nail"]');
+  const fits = () => body.evaluate((el) => el.scrollHeight <= el.clientHeight);
+  await expect.poll(fits).toBe(true);
+  await expect(about.getByText("Third-party licences", { exact: true })).toBeInViewport({
+    ratio: 1,
+  });
+});
+
 test("forced colours keep the selected pill and a hover outline", async ({ page, browserName }) => {
   test.skip(browserName !== "chromium", "forced-colors emulation is Chromium's");
   await page.emulateMedia({ forcedColors: "active" });

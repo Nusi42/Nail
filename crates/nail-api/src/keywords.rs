@@ -22,7 +22,7 @@
 //! `ui/src/api/generated/constants.ts`) and the rule pinned by the
 //! ts-vectors file `keywords.json`.
 
-use crate::triage::{JUNK_KEYWORD, NOT_JUNK_KEYWORD};
+use crate::triage::{JUNK_KEYWORD, NOT_JUNK_KEYWORD, SNOOZE_KEYWORD};
 
 /// Keywords that are never shown or offered as tags.
 pub const SYSTEM_KEYWORDS: &[&str] = &[
@@ -53,7 +53,7 @@ pub const SYSTEM_KEYWORDS: &[&str] = &[
     "$HasMemo",
     "$HasAttachment",
     "$HasNoAttachment",
-    "$Snoozed",
+    SNOOZE_KEYWORD,
     // Apple Mail's flag colour bits.
     "$MailFlagBit0",
     "$MailFlagBit1",
@@ -79,6 +79,12 @@ where
     keywords
         .into_iter()
         .filter(|keyword| !is_system_keyword(keyword.as_ref()))
+}
+
+/// Drops the system keywords from `tags` in place, keeping the order: the
+/// in-place form of [`user_tags`] for a summary's tags or a tag change.
+pub fn retain_user_tags(tags: &mut Vec<String>) {
+    tags.retain(|tag| !is_system_keyword(tag));
 }
 
 #[cfg(test)]
@@ -114,13 +120,26 @@ mod tests {
     }
 
     #[test]
-    fn the_list_is_unique_and_holds_the_junk_constants() {
+    fn the_list_is_unique_and_holds_the_shared_constants() {
         let mut seen = std::collections::HashSet::new();
         for keyword in SYSTEM_KEYWORDS {
             assert!(seen.insert(keyword.to_ascii_lowercase()), "{keyword} twice");
         }
         assert!(SYSTEM_KEYWORDS.contains(&JUNK_KEYWORD));
         assert!(SYSTEM_KEYWORDS.contains(&NOT_JUNK_KEYWORD));
+        assert!(SYSTEM_KEYWORDS.contains(&SNOOZE_KEYWORD));
+    }
+
+    #[test]
+    fn retain_user_tags_drops_system_keywords_in_place() {
+        let mut tags = vec![
+            "work".to_owned(),
+            "$junk".to_owned(),
+            SNOOZE_KEYWORD.to_owned(),
+            "Later".to_owned(),
+        ];
+        retain_user_tags(&mut tags);
+        assert_eq!(tags, ["work", "Later"]);
     }
 
     #[test]

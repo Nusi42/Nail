@@ -46,7 +46,6 @@ palette-action-account-add = { setup-label }
 palette-action-account-add-keywords = new account imap pop3 gmail exchange setup
 palette-action-agents-open-center = Open the confirmation center
 palette-action-agents-open-center-keywords = agents ai mcp plug-ins approve deny confirmations
-palette-action-calendar-calendars = Calendars and sources
 palette-action-calendar-event-from-message = Create an event from this message
 palette-action-calendar-event-from-message-keywords = appointment meeting schedule
 palette-action-calendar-goto-today = Go to today

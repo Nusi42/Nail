@@ -27,9 +27,7 @@ pub(crate) fn user_tags(keywords: &[String]) -> Vec<String> {
 
 /// Drops the system keywords from `summary.tags`.
 pub(crate) fn strip_summary(summary: &mut MessageSummary) {
-    summary
-        .tags
-        .retain(|tag| !nail_api::keywords::is_system_keyword(tag));
+    nail_api::keywords::retain_user_tags(&mut summary.tags);
 }
 
 /// Drops the system keywords from every message summary `response`
@@ -74,7 +72,7 @@ pub(crate) fn strip_response(response: &mut Response) {
 /// adds nor removes them.
 pub(crate) fn drop_system_keywords(change: &mut FlagChange) {
     for list in [&mut change.add_tags, &mut change.remove_tags] {
-        list.retain(|tag| !nail_api::keywords::is_system_keyword(tag));
+        nail_api::keywords::retain_user_tags(list);
     }
 }
 

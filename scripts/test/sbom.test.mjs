@@ -1,5 +1,6 @@
 // Tests of scripts/lib/sbom.mjs. Run: node --test scripts/test/
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import {
@@ -12,6 +13,7 @@ import {
   resolveLocation,
   shippedPackageIds,
 } from "../lib/sbom.mjs";
+import { ROOTS } from "../sbom.mjs";
 import { REGISTRY, smallWorkspace as metadata } from "./cargo-fixtures.mjs";
 
 const LOCK = `version = 4
@@ -174,4 +176,12 @@ test("the UI SBOM has the runtime packages only", () => {
       }),
     /not in/,
   );
+});
+
+test("every package the installer builds is a root of the SBOM and licence list", () => {
+  const installer = readFileSync(new URL("../build-installer.mjs", import.meta.url), "utf8");
+  const built = [...installer.matchAll(/"-p", "([\w-]+)"/g)].map((m) => m[1] ?? "");
+  assert.ok(built.includes("nail-mapi"), "the installer builds NailMapi.dll from nail-mapi");
+  for (const name of built) assert.ok(ROOTS.includes(name), `${name} is a root`);
+  assert.ok(ROOTS.includes("nail-app"));
 });
