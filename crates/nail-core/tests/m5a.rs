@@ -555,6 +555,142 @@ async fn attachments_are_not_opened_without_a_desktop_host_or_when_it_fails() {
     }
 }
 
+/// A message with four attachments: two named `report.pdf`, one without a
+/// name, one whose name tries to leave the folder; imported like an opened
+/// `.eml` file.
+async fn four_attachments(service: &Service, dir: &Path) -> MessageId {
+    let part = |name: Option<&str>, body: &str| {
+        let disposition = name.map_or_else(
+            || "attachment".to_owned(),
+            |n| format!("attachment; filename=\"{n}\""),
+        );
+        [
+            "--b".to_owned(),
+            "Content-Type: application/octet-stream".to_owned(),
+            format!("Content-Disposition: {disposition}"),
+            String::new(),
+            body.to_owned(),
+        ]
+        .join("\r\n")
+    };
+    let raw = [
+        "From: Ada <ada@example.org>".to_owned(),
+        "To: bob@example.net".to_owned(),
+        "Subject: Reports".to_owned(),
+        "Message-ID: <reports@example.org>".to_owned(),
+        "Date: Tue, 29 Sep 2026 10:00:00 +0000".to_owned(),
+        "MIME-Version: 1.0".to_owned(),
+        "Content-Type: multipart/mixed; boundary=b".to_owned(),
+        String::new(),
+        "--b".to_owned(),
+        "Content-Type: text/plain".to_owned(),
+        String::new(),
+        "See attached.".to_owned(),
+        part(Some("report.pdf"), "first"),
+        part(Some("report.pdf"), "second"),
+        part(None, "third"),
+        part(Some("../../evil.txt"), "fourth"),
+        "--b--".to_owned(),
+        String::new(),
+    ]
+    .join("\r\n");
+    let path = dir.join("Reports.eml");
+    std::fs::write(&path, raw).unwrap();
+    match service
+        .handle(Request::ImportMessageFile {
+            path: path.display().to_string(),
+        })
+        .await
+    {
+        Response::MessageImported { message } => message.id,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// R11 (ADR 0269): Save all writes every attachment into the chosen
+/// folder and nowhere else; clashing names are numbered, nothing is
+/// overwritten, and only an existing absolute folder is written to.
+#[tokio::test]
+async fn save_attachments_numbers_clashes_and_never_overwrites() {
+    let f = open();
+    let source = tempfile::tempdir().unwrap();
+    let id = four_attachments(&f.service, source.path()).await;
+    let out = tempfile::tempdir().unwrap();
+    std::fs::write(out.path().join("report.pdf"), "mine").unwrap();
+    let save = |indexes: Option<Vec<u32>>, folder: &Path| Request::SaveAttachments {
+        message_id: id.clone(),
+        indexes,
+        folder: folder.display().to_string(),
+    };
+    let files = match f.service.handle(save(None, out.path())).await {
+        Response::AttachmentsSaved { files } => files,
+        other => panic!("{other:?}"),
+    };
+    let names: Vec<(u32, String)> = files
+        .iter()
+        .map(|s| {
+            let path = PathBuf::from(&s.path);
+            assert_eq!(path.parent().unwrap(), out.path());
+            (
+                s.index,
+                path.file_name().unwrap().to_string_lossy().into_owned(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        names,
+        [
+            (0, "report (2).pdf".to_owned()),
+            (1, "report (3).pdf".to_owned()),
+            (2, "attachment-2".to_owned()),
+            (3, ".._.._evil.txt".to_owned()),
+        ]
+    );
+    let read = |name: &str| std::fs::read_to_string(out.path().join(name)).unwrap();
+    assert_eq!(read("report.pdf"), "mine", "never overwritten");
+    assert_eq!(read("report (2).pdf").trim(), "first");
+    assert_eq!(read("report (3).pdf").trim(), "second");
+    assert_eq!(read("attachment-2").trim(), "third");
+    // The chosen ones, in the order asked for; again nothing replaced.
+    match f.service.handle(save(Some(vec![1]), out.path())).await {
+        Response::AttachmentsSaved { files } => {
+            assert_eq!(files.len(), 1);
+            assert!(files[0].path.ends_with("report (4).pdf"), "{files:?}");
+        }
+        other => panic!("{other:?}"),
+    }
+    // An unknown index writes nothing.
+    let before = std::fs::read_dir(out.path()).unwrap().count();
+    match f.service.handle(save(Some(vec![0, 9]), out.path())).await {
+        Response::Error { code, .. } => assert_eq!(code, ErrorCode::NotFound),
+        other => panic!("expected not_found, got {other:?}"),
+    }
+    assert_eq!(std::fs::read_dir(out.path()).unwrap().count(), before);
+    // Only an existing, absolute folder.
+    let localized = |response: Response| match response {
+        Response::Error {
+            code, localized, ..
+        } => (code, localized.map(|l| l.id)),
+        other => panic!("expected an error, got {other:?}"),
+    };
+    assert_eq!(
+        localized(f.service.handle(save(None, Path::new("relative"))).await),
+        (
+            ErrorCode::InvalidRequest,
+            Some("attachment-path-not-absolute".to_owned())
+        )
+    );
+    let gone = out.path().join("gone");
+    assert_eq!(
+        localized(f.service.handle(save(None, &gone)).await),
+        (
+            ErrorCode::NotFound,
+            Some("attachment-folder-missing".to_owned())
+        )
+    );
+    assert!(!gone.exists(), "no folder is created");
+}
+
 #[tokio::test]
 async fn attachments_save_to_a_file_and_replace_only_when_confirmed() {
     let f = open();

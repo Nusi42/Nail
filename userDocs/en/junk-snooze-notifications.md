@@ -28,6 +28,14 @@ Nail's filter gives each arriving message a junk score from 0 to 100:
 The filter starts working only after you have marked enough messages as junk
 **and** as not junk (10 of each by default). Until then it does nothing.
 
+Junk decisions travel to the server as message keywords (`$Junk`,
+`$NotJunk`; older programs also write `Junk` or `NonJunk`), next to other
+keywords mail programs keep for themselves, such as `$Forwarded` or
+`$MDNSent`. Nail reads and keeps them, but they are never your tags: they
+do not appear as tags on messages, in the tag picker or in search
+suggestions, rules and agents (MCP) and plug-ins do not see them as tags,
+and adding or removing tags never changes them.
+
 ### Running the junk filter on mail you already have
 
 The filter normally looks only at arriving mail. To check mail that is

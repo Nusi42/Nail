@@ -230,12 +230,18 @@ impl<C: CoreAccess> McpData for CoreData<C> {
 
     async fn message_summary(&self, id: &MessageId) -> DataResult<MessageSummary> {
         let id = id.clone();
-        Ok(self
+        let mut summary = self
             .0
             .store()
             .call(move |s| s.get_message(&id))
             .await?
-            .summary)
+            .summary;
+        // R11 (ADR 0269): system keywords ($Junk, $Forwarded, …) are not
+        // tags; an agent never reads them as tags.
+        summary
+            .tags
+            .retain(|tag| !nail_api::keywords::is_system_keyword(tag));
+        Ok(summary)
     }
 
     async fn message_body(&self, id: &MessageId) -> DataResult<MessageBody> {

@@ -50,6 +50,7 @@ pub struct ShellHost {
     opener: Opener,
     link_opener: Opener,
     file_opener: FileOpener,
+    folder_opener: FileOpener,
     notify: OnceLock<DesktopNotifier>,
     service: OnceLock<Service>,
     dev: Mutex<Option<DevEndpoint>>,
@@ -94,6 +95,9 @@ pub struct HostParts {
     pub link_opener: Opener,
     /// Opens attachments the user clicked (ADR 0211).
     pub file_opener: FileOpener,
+    /// Shows one of Nail's own folders in the file manager (R11, ADR 0269:
+    /// About's Open buttons; [`crate::win::open_folder`]).
+    pub folder_opener: FileOpener,
 }
 
 impl std::fmt::Debug for HostParts {
@@ -119,6 +123,7 @@ impl ShellHost {
             opener: parts.opener,
             link_opener: parts.link_opener,
             file_opener: parts.file_opener,
+            folder_opener: parts.folder_opener,
             notify: OnceLock::new(),
             service: OnceLock::new(),
             dev: Mutex::new(None),
@@ -433,6 +438,11 @@ impl DesktopHost for ShellHost {
         (self.file_opener)(path)
             .map_err(|e| ApiError::internal(format!("cannot open {}: {e}", path.display())))
     }
+
+    fn open_folder(&self, path: &Path) -> Result<(), ApiError> {
+        (self.folder_opener)(path)
+            .map_err(|e| ApiError::internal(format!("cannot open {}: {e}", path.display())))
+    }
 }
 
 #[cfg(test)]
@@ -467,6 +477,7 @@ mod tests {
         opened: Arc<Mutex<Vec<String>>>,
         links: Arc<Mutex<Vec<String>>>,
         files: Arc<Mutex<Vec<PathBuf>>>,
+        folders: Arc<Mutex<Vec<PathBuf>>>,
         data: tempfile::TempDir,
         _config: tempfile::TempDir,
     }
@@ -482,6 +493,8 @@ mod tests {
         let link_sink = Arc::clone(&links);
         let files = Arc::new(Mutex::new(Vec::new()));
         let file_sink = Arc::clone(&files);
+        let folders = Arc::new(Mutex::new(Vec::new()));
+        let folder_sink = Arc::clone(&folders);
         let runtime = tokio::runtime::Handle::current();
         let host = Arc::new(ShellHost::new(HostParts {
             registry: registry.clone(),
@@ -508,6 +521,13 @@ mod tests {
                 file_sink.lock().unwrap().push(path.to_path_buf());
                 Ok(())
             }),
+            folder_opener: Arc::new(move |path| {
+                if path.ends_with("refused") {
+                    return Err("no file manager".into());
+                }
+                folder_sink.lock().unwrap().push(path.to_path_buf());
+                Ok(())
+            }),
         }));
         let args = crate::AppArgs::in_dirs(data.path(), config.path(), Some("demo"));
         let mut options = args.service_options().unwrap();
@@ -522,6 +542,7 @@ mod tests {
             opened,
             links,
             files,
+            folders,
             data,
             _config: config,
         }
@@ -917,6 +938,62 @@ mod tests {
             about().await,
             has_mapi.then_some(now),
             "read live, not at start"
+        );
+        f.service.shutdown().await;
+    }
+
+    /// R11 (ADR 0269): the installer's `Mapi` flag is not the
+    /// registration: without the DLL registered About says "not
+    /// registered", like Settings → Default apps.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_installers_mapi_flag_does_not_count_as_registered() {
+        use crate::registry::{Hive, RegValue};
+        let f = fixture(None);
+        f.registry.put(
+            Hive::LocalMachine,
+            keys::INSTALL_KEY,
+            keys::MAPI_VALUE,
+            RegValue::Num(1),
+        );
+        let mapi = match f.service.handle(Request::GetAbout).await {
+            Response::About { facts } => facts.installation.unwrap().mapi,
+            other => panic!("{other:?}"),
+        };
+        if PlatformInfo::current(true).has(PlatformFeature::SimpleMapi) {
+            let mapi = mapi.expect("Simple MAPI facts on Windows");
+            assert!(!mapi.registered);
+        } else {
+            assert_eq!(mapi, None);
+        }
+        f.service.shutdown().await;
+    }
+
+    /// R11 (ADR 0269): About's Open buttons reach the shell's folder opener
+    /// with the folder the core resolved; a failing opener is reported.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn known_folders_open_in_the_file_manager() {
+        use nail_api::desktop::KnownFolder;
+        let f = fixture(None);
+        let open = |folder| Request::OpenKnownFolder { folder };
+        assert_eq!(
+            f.service.handle(open(KnownFolder::Data)).await,
+            Response::Done
+        );
+        assert_eq!(
+            *f.folders.lock().unwrap(),
+            [f.data.path().to_path_buf()],
+            "the data folder, nothing else"
+        );
+        // The fixture's install folder does not exist on this machine.
+        match f.service.handle(open(KnownFolder::Install)).await {
+            Response::Error { code, .. } => assert_eq!(code, ErrorCode::NotFound),
+            other => panic!("{other:?}"),
+        }
+        let refused = f.data.path().join("refused");
+        std::fs::create_dir_all(&refused).unwrap();
+        assert_eq!(
+            f.host.open_folder(&refused).unwrap_err().code,
+            ErrorCode::Internal
         );
         f.service.shutdown().await;
     }

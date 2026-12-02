@@ -29,6 +29,11 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
 /** @type {Pin[]} */
 export const PINS = [
   {
+    key: "LICENCES_ENV",
+    rust: { file: "crates/nail-build-info/src/lib.rs", name: "LICENCES_ENV" },
+    ts: { file: "scripts/third-party-licences.mjs", name: "LICENCES_ENV" },
+  },
+  {
     key: "SIGNATURE_SEPARATOR",
     rust: { file: "crates/nail-compose/src/signature.rs", name: "SIGNATURE_SEPARATOR" },
     ts: { file: "ui/src/state/compose.ts", name: "SIGNATURE_SEPARATOR" },

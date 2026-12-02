@@ -299,8 +299,22 @@ pub fn open_link(url: &str) -> Result<(), String> {
 /// `xdg-open` elsewhere; ADR 0211). Only an existing regular file with an
 /// absolute path is accepted, so no URL or program name reaches the shell.
 pub fn open_file(path: &std::path::Path) -> Result<(), String> {
-    if !path.is_absolute() || !path.is_file() {
-        return Err(format!("not an existing file: {}", path.display()));
+    open_existing(path, path.is_file(), "file")
+}
+
+/// Shows a folder in the system's file manager (Explorer through
+/// `ShellExecute` on Windows, `open` on macOS, `xdg-open` elsewhere; R11,
+/// ADR 0269). Only an existing folder with an absolute path is accepted (the
+/// core resolves it from a known folder; no client names it).
+pub fn open_folder(path: &std::path::Path) -> Result<(), String> {
+    open_existing(path, path.is_dir(), "folder")
+}
+
+/// Hands an absolute `path` that `exists` (as a file or a folder: `what`)
+/// to the system; anything else is refused before the shell sees it.
+fn open_existing(path: &std::path::Path, exists: bool, what: &str) -> Result<(), String> {
+    if !path.is_absolute() || !exists {
+        return Err(format!("not an existing {what}: {}", path.display()));
     }
     #[cfg(windows)]
     {
@@ -377,6 +391,23 @@ fn shell_open(uri: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// R11 (ADR 0269): only an existing folder with an absolute path is
+    /// shown; nothing is started for anything else.
+    #[test]
+    fn open_folder_accepts_only_existing_absolute_folders() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.txt");
+        std::fs::write(&file, b"x").unwrap();
+        for refused in [
+            std::path::PathBuf::from("relative"),
+            file,
+            dir.path().join("missing"),
+        ] {
+            let err = open_folder(&refused).unwrap_err();
+            assert!(err.starts_with("not an existing folder"), "{err}");
+        }
+    }
 
     #[test]
     fn tokens_are_random_hex() {

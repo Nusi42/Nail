@@ -157,6 +157,27 @@ fn deletes() {
     ));
 }
 
+/// R11 (ADR 0269): system keywords are not tags; a rule neither adds nor
+/// removes them, even when the message carries them.
+#[test]
+fn rules_never_tag_with_system_keywords() {
+    let mut n = newsletter();
+    n.tags.push("$Junk".into());
+    for then in [
+        r#"tag "$Junk""#,
+        r#"tag "$notjunk""#,
+        r#"tag "NonJunk""#,
+        r#"untag "$Junk""#,
+        r#"untag "$Forwarded""#,
+    ] {
+        assert_eq!(
+            effects(then, &n),
+            [Effect::Skipped(SkipReason::Unchanged)],
+            "{then}"
+        );
+    }
+}
+
 #[test]
 fn tags_flags_and_read_state() {
     let n = newsletter(); // unread, unflagged, tag "Newsletter-Old"

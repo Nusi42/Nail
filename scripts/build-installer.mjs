@@ -26,7 +26,8 @@
  * marks the exe with its installer kind) → Authenticode for the files the
  * bundler does not sign (when configured) → `tauri bundle` (NSIS + MSI,
  * update signatures) → offline NSIS variant → portable zip → SBOMs →
- * checksums.
+ * checksums. The third-party licence list About shows is written first
+ * (scripts/third-party-licences.mjs) and embedded into both binaries.
  *
  * Signing (scripts/lib/sign.mjs): only with NAIL_SIGN_THUMBPRINT; skipped
  * otherwise. Update signatures (scripts/lib/build.mjs updaterKeyFromEnv):
@@ -72,6 +73,7 @@ import { run } from "./lib/run.mjs";
 import { findSigntool, signingFromEnv, signtoolArgs, tauriSigning } from "./lib/sign.mjs";
 import { devKeyPaths } from "./lib/updater-key.mjs";
 import { writeSboms } from "./sbom.mjs";
+import { LICENCES_ENV, LICENCES_FILE, writeThirdPartyLicences } from "./third-party-licences.mjs";
 import { ensureCargoJobs } from "./lib/cargo.mjs";
 import { assertWorkFolder } from "./lib/work-folder.mjs";
 
@@ -195,6 +197,16 @@ function main() {
       ? `Updater: signed update artifacts; endpoint ${updater.endpoints[0] ?? "(none: not configured)"}`
       : "Updater: no update key configured - no update artifacts, updates not configured in the app",
   );
+
+  // About's third-party licence list (R11, ADR 0269): written before the
+  // binaries build, embedded by nail-build-info through the variable.
+  const licences = writeThirdPartyLicences({
+    outFile: path.join(base, LICENCES_FILE),
+    target: triple,
+  });
+  buildEnv[LICENCES_ENV] = licences.file;
+  bundleEnv[LICENCES_ENV] = licences.file;
+  console.log(`Third-party licences: ${String(licences.packages)} packages`);
 
   if (!options.skipUi) run("npm", ["run", "build", "-w", "ui"], { env: buildEnv });
   if (!existsSync(path.join(repoRoot, "ui", "dist", "index.html"))) {

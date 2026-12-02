@@ -22,6 +22,9 @@ import { cargoSbom, npmSbom } from "./lib/sbom.mjs";
 /** The shipped binaries' packages. */
 export const ROOTS = ["nail-app", "nail-cli"];
 
+/** The npm workspace whose bundle ships (the UI). */
+export const UI_WORKSPACE = "ui";
+
 function timestamp() {
   const epoch = process.env.SOURCE_DATE_EPOCH;
   const date = epoch ? new Date(Number(epoch) * 1000) : new Date();
@@ -29,19 +32,14 @@ function timestamp() {
 }
 
 /**
- * Writes both SBOMs into `outDir` (outside the repository).
+ * `cargo metadata` of the workspace for `target` (the resolved graph of a
+ * release build; CI reads exactly the committed lock file).
  *
- * @param {{ outDir: string, target?: string, arch?: string, version?: string }} options
+ * @param {string} target
+ * @returns {import("./lib/sbom.mjs").CargoMetadata}
  */
-export function writeSboms({
-  outDir,
-  target = "x86_64-pc-windows-msvc",
-  arch = "x64",
-  version: versionOverride,
-}) {
-  assertOutsideRepo(outDir, repoRoot);
-  mkdirSync(outDir, { recursive: true });
-  const metadata = /** @type {import("./lib/sbom.mjs").CargoMetadata} */ (
+export function cargoMetadata(target) {
+  return /** @type {import("./lib/sbom.mjs").CargoMetadata} */ (
     parseJson(
       execFileSync(
         "cargo",
@@ -51,13 +49,38 @@ export function writeSboms({
           "1",
           "--filter-platform",
           target,
-          // CI documents exactly the committed lock file.
           ...(process.env.CI ? ["--locked"] : []),
         ],
         { cwd: repoRoot, maxBuffer: 256 * 1024 * 1024, encoding: "utf8" },
       ),
     )
   );
+}
+
+/** package-lock.json of the workspace. */
+export function packageLock() {
+  return /** @type {{ packages: Record<string, import("./lib/sbom.mjs").LockEntry> }} */ (
+    readJson(path.join(repoRoot, "package-lock.json"))
+  );
+}
+
+/** The default release target. */
+export const DEFAULT_TARGET = "x86_64-pc-windows-msvc";
+
+/**
+ * Writes both SBOMs into `outDir` (outside the repository).
+ *
+ * @param {{ outDir: string, target?: string, arch?: string, version?: string }} options
+ */
+export function writeSboms({
+  outDir,
+  target = DEFAULT_TARGET,
+  arch = "x64",
+  version: versionOverride,
+}) {
+  assertOutsideRepo(outDir, repoRoot);
+  mkdirSync(outDir, { recursive: true });
+  const metadata = cargoMetadata(target);
   // A build of another version (build-installer.mjs --version) names its
   // SBOMs after that version.
   const version = versionOverride ?? metadata.packages.find((p) => p.name === "nail-app")?.version;
@@ -77,10 +100,8 @@ export function writeSboms({
   // The UI bundle's npm packages, from package-lock.json (`npm sbom` cannot
   // describe this workspace: the root package has no version).
   const ui = npmSbom({
-    lock: /** @type {{ packages: Record<string, import("./lib/sbom.mjs").LockEntry> }} */ (
-      readJson(path.join(repoRoot, "package-lock.json"))
-    ),
-    workspace: "ui",
+    lock: packageLock(),
+    workspace: UI_WORKSPACE,
     product: { name: "Nail UI", version },
     serialNumber: `urn:uuid:${randomUUID()}`,
     timestamp: timestamp(),

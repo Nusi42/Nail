@@ -53,7 +53,8 @@ impl MessageState {
 #[serde(rename_all = "kebab-case")]
 pub enum SkipReason {
     /// The message already is as the action wants (tagged, in that
-    /// folder, …).
+    /// folder, …), or the action names a system keyword, which a rule never
+    /// adds or removes (R11, ADR 0269).
     Unchanged,
     /// The target folder does not exist in the message's account.
     FolderNotFound,
@@ -365,6 +366,13 @@ fn plan_one(
             });
             state.deleted = true;
             planned(Effect::Queue { op, undo })
+        }
+        // R11 (ADR 0269): system keywords ($Junk, $Forwarded, …) are not
+        // tags; a rule neither adds nor removes them.
+        RuleAction::Tag { tag } | RuleAction::Untag { tag }
+            if nail_api::keywords::is_system_keyword(tag.trim()) =>
+        {
+            skipped(SkipReason::Unchanged)
         }
         RuleAction::Tag { tag } => {
             if state.has_tag(tag) {

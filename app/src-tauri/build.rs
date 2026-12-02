@@ -9,7 +9,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let release = std::env::var("PROFILE").is_ok_and(|p| p == "release");
     let windows = tauri_build::WindowsAttributes::new().static_vc_runtime(release);
     tauri_build::try_build(tauri_build::Attributes::new().windows_attributes(windows))?;
-    // About Nail: the git commit and its date (R9).
+    // About Nail: the git commit and its date (R9) and the third-party
+    // licence list when the release build names one (R11).
     nail_build_info::emit();
     // Delay-load comctl32: Nail.exe's manifest (from tauri-build) selects
     // Common Controls 6, test executables have no manifest and get v5, which

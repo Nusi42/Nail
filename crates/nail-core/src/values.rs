@@ -58,7 +58,8 @@ pub(crate) fn facts_of(data: &MessageData) -> MessageFacts {
         reply_to: data.reply_to.clone(),
         list_id: list_ids(&data.headers).map(|(id, _)| id),
         header_names: header_names(&data.headers),
-        tags: data.tags.clone(),
+        // R11 (ADR 0269): system keywords are not tags.
+        tags: crate::user_tags::user_tags(&data.tags),
     }
 }
 

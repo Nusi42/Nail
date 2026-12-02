@@ -8,6 +8,10 @@
 //! decrypted in memory (never persisted), and the index is the one of
 //! `MessageBody.attachments`.
 //!
+//! `SaveAttachments` (R11, ADR 0269) saves several attachments into one
+//! folder the user picked, numbering clashing names instead of
+//! overwriting ([`save_into`]).
+//!
 //! `OpenAttachment` (ADR 0211) writes the attachment into a private folder
 //! of the data directory and asks the desktop host to open that file; see
 //! [`OpenedFiles`].
@@ -18,6 +22,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime};
 
 use base64::Engine as _;
+use nail_api::domain::{SavedAttachment, numbered_file_name};
 use nail_api::{
     ApiError, ErrorCode, LocalizedMessage, MAX_ATTACHMENT_DOWNLOAD, MessageId, Request, Response,
 };
@@ -25,7 +30,8 @@ use nail_api::{
 use crate::error::{CoreError, Result};
 use crate::service::Service;
 
-/// `GetMessageAttachment`, `SaveAttachment`, `OpenAttachment`.
+/// `GetMessageAttachment`, `SaveAttachment`, `SaveAttachments`,
+/// `OpenAttachment`.
 pub(crate) async fn handle(service: &Service, request: Request) -> Result<Response> {
     match request {
         Request::GetMessageAttachment { message_id, index } => {
@@ -95,18 +101,123 @@ pub(crate) async fn handle(service: &Service, request: Request) -> Result<Respon
                 })?;
             Ok(Response::Done)
         }
-        // R11 (ADR 0269): implemented by P1; refused until then.
-        Request::SaveAttachments { .. } => Err(ApiError::new(
-            ErrorCode::Unsupported,
-            "saving several attachments is not implemented yet",
-        )
-        .into()),
+        Request::SaveAttachments {
+            message_id,
+            indexes,
+            folder,
+        } => {
+            let folder = chosen_folder(&folder)?;
+            let raw = downloaded_raw(service, message_id.clone()).await?;
+            let service = service.clone();
+            let files = tokio::task::spawn_blocking(move || -> Result<Vec<SavedAttachment>> {
+                let (raw, _) = service.readable_raw(raw);
+                let contents = chosen_attachments(&raw, &message_id, indexes)?;
+                contents
+                    .into_iter()
+                    .map(|content| save_into(&folder, &content))
+                    .collect()
+            })
+            .await??;
+            Ok(Response::AttachmentsSaved { files })
+        }
         other => Err(ApiError::internal(format!(
             "not an attachment request: {}",
             other.wire_type()
         ))
         .into()),
     }
+}
+
+/// The folder `SaveAttachments` writes into (R11, ADR 0269): the absolute
+/// path of an existing folder, as the user picked it (`PickPath`
+/// `open-folder`). Nothing is created: a folder that is gone is
+/// `not_found` (`attachment-folder-missing`).
+fn chosen_folder(folder: &str) -> Result<PathBuf> {
+    let path = PathBuf::from(folder);
+    if !path.is_absolute() {
+        return Err(ApiError::invalid_localized(
+            format!("{folder} is not an absolute path"),
+            "attachment-path-not-absolute",
+        )
+        .into());
+    }
+    if !path.is_dir() {
+        return Err(
+            ApiError::not_found(format!("the folder {folder} does not exist"))
+                .with_localized(LocalizedMessage::new("attachment-folder-missing"))
+                .into(),
+        );
+    }
+    Ok(path)
+}
+
+/// Most attachments one `SaveAttachments` without indexes reads (a guard
+/// against a message made of countless parts).
+const MAX_SAVED_ATTACHMENTS: u32 = 1000;
+
+/// The decoded attachments `indexes` (as the reader numbers them; `None` =
+/// every attachment, in the message's order) of `raw`. All are read before
+/// anything is written, so an unknown index writes nothing.
+fn chosen_attachments(
+    raw: &[u8],
+    id: &MessageId,
+    indexes: Option<Vec<u32>>,
+) -> Result<Vec<nail_mime::AttachmentContent>> {
+    match indexes {
+        Some(indexes) => indexes
+            .into_iter()
+            .map(|index| {
+                nail_mime::attachment_content(raw, index).ok_or_else(|| {
+                    CoreError::from(ApiError::not_found(format!(
+                        "message {id} has no attachment {index}"
+                    )))
+                })
+            })
+            .collect(),
+        None => Ok((0..MAX_SAVED_ATTACHMENTS)
+            .map_while(|index| nail_mime::attachment_content(raw, index))
+            .collect()),
+    }
+}
+
+/// Writes one attachment into `folder` under its own (safe) name, or
+/// `attachment-<index>` without one; a name that is taken gets
+/// [`numbered_file_name`] (`report (2).pdf`). Files are created
+/// new, so nothing is ever overwritten, also when two attachments of one
+/// call share a name.
+fn save_into(folder: &Path, content: &nail_mime::AttachmentContent) -> Result<SavedAttachment> {
+    let index = content.info.index;
+    let given = content
+        .info
+        .filename
+        .as_deref()
+        .filter(|name| !name.trim().is_empty())
+        .map_or_else(|| format!("attachment-{index}"), str::to_owned);
+    let name = nail_util::file_name::safe_attachment_name(&given, ATTACHMENT_NAME_CHARS);
+    for n in 1..=MAX_SAVED_ATTACHMENTS + 1 {
+        let path = folder.join(numbered_file_name(&name, n));
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+        {
+            Ok(mut file) => {
+                file.write_all(&content.data)?;
+                file.sync_all()?;
+                return Ok(SavedAttachment {
+                    index,
+                    path: path.display().to_string(),
+                });
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Err(ApiError::new(
+        ErrorCode::Conflict,
+        format!("too many files named {name} in {}", folder.display()),
+    )
+    .into())
 }
 
 /// Name of the data directory's folder for opened attachments.
@@ -116,9 +227,9 @@ const OPENED_DIR: &str = "opened-attachments";
 /// removes it.
 const OPENED_KEEP: Duration = Duration::from_hours(24);
 
-/// Longest file name written for an opened attachment (characters; a long
-/// name keeps its extension).
-const OPENED_NAME_CHARS: usize = 120;
+/// Longest file name written for an opened or saved attachment
+/// (characters; a long name keeps its extension).
+const ATTACHMENT_NAME_CHARS: usize = 120;
 
 /// The `Zone.Identifier` stream of a file from the internet (zone 3), which
 /// Windows' `SmartScreen` and Office's Protected View check.
@@ -250,8 +361,10 @@ impl OpenedFiles {
         );
         let folder = root.join(unique);
         create_private_dir(&folder, false)?;
-        let file_name =
-            nail_util::file_name::safe_attachment_name(name.unwrap_or_default(), OPENED_NAME_CHARS);
+        let file_name = nail_util::file_name::safe_attachment_name(
+            name.unwrap_or_default(),
+            ATTACHMENT_NAME_CHARS,
+        );
         let path = folder.join(file_name);
         let mut options = std::fs::OpenOptions::new();
         options.write(true).create_new(true);
@@ -363,7 +476,7 @@ mod tests {
         let long = format!("{}.pdf", "report ".repeat(40));
         let path = opened.stage(Some(&long), b"%PDF-").unwrap();
         let name = path.file_name().unwrap().to_str().unwrap().to_owned();
-        assert_eq!(name.chars().count(), OPENED_NAME_CHARS);
+        assert_eq!(name.chars().count(), ATTACHMENT_NAME_CHARS);
         assert_eq!(path.extension().unwrap(), "pdf", "{name}");
         assert!(name.starts_with("report report"), "{name}");
     }

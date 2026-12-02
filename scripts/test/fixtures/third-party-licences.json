@@ -1,0 +1,46 @@
+{
+  "packages": [
+    {
+      "name": "libsqlite3-sys",
+      "version": "0.38.2",
+      "licence": "MIT",
+      "url": null,
+      "ecosystem": "cargo"
+    },
+    {
+      "name": "odd",
+      "version": "0.1.0",
+      "licence": null,
+      "url": "https://odd.example.org",
+      "ecosystem": "cargo"
+    },
+    {
+      "name": "serde",
+      "version": "1.0.0",
+      "licence": "MIT OR Apache-2.0",
+      "url": "https://github.com/serde-rs/serde",
+      "ecosystem": "cargo"
+    },
+    {
+      "name": "@scope/lib",
+      "version": "1.0.0",
+      "licence": "ISC",
+      "url": "https://github.com/scope/lib",
+      "ecosystem": "npm"
+    },
+    {
+      "name": "react",
+      "version": "19.0.0",
+      "licence": "MIT",
+      "url": "https://github.com/facebook/react",
+      "ecosystem": "npm"
+    },
+    {
+      "name": "tslib",
+      "version": "2.0.0",
+      "licence": "0BSD",
+      "url": "https://github.com/microsoft/tslib",
+      "ecosystem": "npm"
+    }
+  ]
+}

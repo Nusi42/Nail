@@ -95,6 +95,7 @@ pub mod testing;
 mod triage;
 mod ui_log;
 mod ui_state;
+mod user_tags;
 mod values;
 mod vault;
 mod virtuals;
@@ -102,6 +103,7 @@ mod watch;
 mod windows;
 
 pub use clock::AdjustableClock;
+pub use desktop::third_party_licences_from_json;
 pub use error::{CoreError, Result};
 pub use exchange::{ExchangeHooks, GraphEndpoint};
 pub use mcp::{McpCore, McpRunning, mcp_endpoint_path};

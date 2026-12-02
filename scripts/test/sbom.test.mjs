@@ -12,57 +12,7 @@ import {
   resolveLocation,
   shippedPackageIds,
 } from "../lib/sbom.mjs";
-
-const REGISTRY = "registry+https://github.com/rust-lang/crates.io-index";
-
-/** A small workspace: app → core → serde; app -dev-> testkit; core -build-> cc. */
-function metadata() {
-  /**
-   * @param {string} name
-   * @param {string} version
-   * @param {string | null} source
-   * @param {Partial<import("../lib/sbom.mjs").CargoPackage>} [extra]
-   * @returns {import("../lib/sbom.mjs").CargoPackage}
-   */
-  const pkg = (name, version, source, extra = {}) => ({
-    id: `${name} ${version}`,
-    name,
-    version,
-    source,
-    license: "MIT OR Apache-2.0",
-    ...extra,
-  });
-  const packages = [
-    pkg("app", "0.1.0", null, { license: "LicenseRef-Proprietary" }),
-    pkg("core", "0.1.0", null, { license: "LicenseRef-Proprietary" }),
-    pkg("testkit", "0.1.0", null),
-    pkg("serde", "1.0.0", REGISTRY, { repository: "https://github.com/serde-rs/serde" }),
-    pkg("cc", "1.2.0", REGISTRY),
-    pkg("odd", "0.1.0", REGISTRY, { license: null, license_file: "LICENSE.txt" }),
-  ];
-  /**
-   * @param {string} pkgId
-   * @param {string | null} kind
-   */
-  const dep = (pkgId, kind) => ({ pkg: pkgId, dep_kinds: [{ kind, target: null }] });
-  return {
-    packages,
-    workspace_members: ["app 0.1.0", "core 0.1.0", "testkit 0.1.0"],
-    resolve: {
-      nodes: [
-        { id: "app 0.1.0", deps: [dep("core 0.1.0", null), dep("testkit 0.1.0", "dev")] },
-        {
-          id: "core 0.1.0",
-          deps: [dep("serde 1.0.0", null), dep("cc 1.2.0", "build"), dep("odd 0.1.0", null)],
-        },
-        { id: "testkit 0.1.0", deps: [dep("serde 1.0.0", null)] },
-        { id: "serde 1.0.0", deps: [] },
-        { id: "cc 1.2.0", deps: [] },
-        { id: "odd 0.1.0", deps: [] },
-      ],
-    },
-  };
-}
+import { REGISTRY, smallWorkspace as metadata } from "./cargo-fixtures.mjs";
 
 const LOCK = `version = 4
 

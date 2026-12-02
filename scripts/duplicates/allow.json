@@ -275,6 +275,10 @@
     }
   },
   "rust-ts-const": {
+    "LICENCES_ENV": {
+      "reason": "the variable the release tooling (scripts/third-party-licences.mjs) sets and nail-build-info's build script reads; a build script cannot share a constant with Node, so the pinning test compares both",
+      "pinnedBy": "scripts/test/rust-ts-pins.test.mjs"
+    },
     "KEY_CONTEXTS": {
       "reason": "the UI's own key contexts (every context an element, the default layout or a plug-in uses: a superset of the contract's plug-in KEY_CONTEXTS, which the UI imports generated); the coverage test checks the contract's list is inside it and every entry is labelled",
       "pinnedBy": "ui/src/i18n/coverage.test.ts"

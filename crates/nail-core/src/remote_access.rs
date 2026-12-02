@@ -87,7 +87,11 @@ impl Service {
     /// docs). Never fails: errors become [`Response::Error`].
     pub async fn handle_remote(&self, ctx: &RemoteSessionCtx, request: Request) -> Response {
         match self.dispatch_remote(ctx, request).await {
-            Ok(response) => response,
+            Ok(mut response) => {
+                // R11 (ADR 0269): system keywords never leave as tags.
+                crate::user_tags::strip_response(&mut response);
+                response
+            }
             Err(err) => ApiError::from(err).into(),
         }
     }

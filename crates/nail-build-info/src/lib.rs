@@ -12,6 +12,12 @@
 //! The date is the commit's date, not the time of the build, so the same
 //! commit always builds the same facts. Only the binaries (`nail-cli`, the
 //! desktop app) embed them: a new commit rebuilds those crates only.
+//!
+//! The third-party licence list (R11, ADR 0269): the release tooling writes
+//! it with `scripts/third-party-licences.mjs` and points [`LICENCES_ENV`]
+//! at the file; [`emit`] copies it into the build script's output folder
+//! and [`third_party_licences!`] embeds it as text (empty without the
+//! variable: development builds carry no list).
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -20,6 +26,20 @@ use std::process::Command;
 pub const COMMIT_ENV: &str = "NAIL_BUILD_COMMIT";
 /// The variable that carries the commit's date (RFC 3339).
 pub const DATE_ENV: &str = "NAIL_BUILD_DATE";
+/// The variable that names the third-party licence list's JSON file
+/// (`nail_api::about::ThirdPartyLicences`).
+pub const LICENCES_ENV: &str = "NAIL_THIRD_PARTY_LICENCES";
+/// The list's copy in the build script's output folder.
+pub const LICENCES_FILE: &str = "nail-third-party-licences.json";
+
+/// The third-party licence list the build embeds, as JSON text; empty when
+/// the build has none (the calling crate's build script calls [`emit`]).
+#[macro_export]
+macro_rules! third_party_licences {
+    () => {
+        include_str!(concat!(env!("OUT_DIR"), "/nail-third-party-licences.json"))
+    };
+}
 
 /// The build facts of the crate it is used in, as a
 /// `nail_api::about::BuildInfo` (the calling crate depends on `nail-api`
@@ -39,12 +59,53 @@ macro_rules! build_info {
 /// For a build script: passes the commit and its date to the compiler and
 /// tells cargo when to run the script again (a new commit, a checkout, a
 /// changed override).
+///
+/// # Panics
+///
+/// When [`LICENCES_ENV`] names a file that cannot be read (a release build
+/// must not lose its licence list silently) or the output folder cannot be
+/// written.
 pub fn emit() {
     let dir =
         std::env::var_os("CARGO_MANIFEST_DIR").map_or_else(|| PathBuf::from("."), PathBuf::from);
-    for line in directives(&dir, |name| std::env::var(name).ok()) {
+    let env = |name: &str| std::env::var(name).ok();
+    for line in directives(&dir, env) {
         println!("{line}");
     }
+    let out = std::env::var_os("OUT_DIR").map_or_else(|| PathBuf::from("."), PathBuf::from);
+    match licence_directives(&out, env) {
+        Ok(lines) => lines.iter().for_each(|line| println!("{line}")),
+        Err(e) => panic!("the third-party licence list: {e}"),
+    }
+}
+
+/// Copies the licence list [`LICENCES_ENV`] names to [`LICENCES_FILE`] in
+/// `out` (an empty file without the variable) and answers the `cargo:`
+/// lines that rebuild when the variable or the file changes.
+fn licence_directives(
+    out: &Path,
+    env: impl Fn(&str) -> Option<String>,
+) -> std::io::Result<Vec<String>> {
+    let mut lines = vec![format!("cargo:rerun-if-env-changed={LICENCES_ENV}")];
+    let source = env(LICENCES_ENV)
+        .map(|v| v.trim().to_owned())
+        .filter(|v| !v.is_empty());
+    let text = match source {
+        Some(source) => {
+            let text = std::fs::read_to_string(&source).map_err(|e| {
+                std::io::Error::new(e.kind(), format!("{LICENCES_ENV}={source}: {e}"))
+            })?;
+            lines.push(format!("cargo:rerun-if-changed={source}"));
+            text
+        }
+        None => String::new(),
+    };
+    let target = out.join(LICENCES_FILE);
+    // Unchanged text keeps the file (and its time): no needless rebuild.
+    if std::fs::read_to_string(&target).ok().as_deref() != Some(text.as_str()) {
+        std::fs::write(&target, text)?;
+    }
+    Ok(lines)
 }
 
 /// The `cargo:` lines of [`emit`] for a crate in `dir`; `env` reads an
@@ -180,6 +241,63 @@ mod tests {
         let body = &source[start..start + 400];
         assert!(body.contains(&format!("option_env!(\"{COMMIT_ENV}\")")));
         assert!(body.contains(&format!("option_env!(\"{DATE_ENV}\")")));
+    }
+
+    #[test]
+    fn the_licence_list_is_copied_or_left_empty() {
+        let out = tempfile_dir("out");
+        let lines = licence_directives(&out, |_| None).unwrap();
+        assert_eq!(
+            lines,
+            ["cargo:rerun-if-env-changed=NAIL_THIRD_PARTY_LICENCES"]
+        );
+        assert_eq!(
+            std::fs::read_to_string(out.join(LICENCES_FILE)).unwrap(),
+            ""
+        );
+        let source = out.join("list.json");
+        std::fs::write(&source, r#"{"packages":[]}"#).unwrap();
+        let named = source.display().to_string();
+        let lines = licence_directives(&out, |name| {
+            (name == LICENCES_ENV).then(|| format!(" {named} "))
+        })
+        .unwrap();
+        assert_eq!(
+            lines,
+            [
+                "cargo:rerun-if-env-changed=NAIL_THIRD_PARTY_LICENCES".to_owned(),
+                format!("cargo:rerun-if-changed={named}"),
+            ]
+        );
+        assert_eq!(
+            std::fs::read_to_string(out.join(LICENCES_FILE)).unwrap(),
+            r#"{"packages":[]}"#
+        );
+        // A named file that is missing fails the build.
+        let missing = out.join("missing.json").display().to_string();
+        let err = licence_directives(&out, |_| Some(missing.clone())).unwrap_err();
+        assert!(
+            err.to_string().contains("NAIL_THIRD_PARTY_LICENCES"),
+            "{err}"
+        );
+        drop(std::fs::remove_dir_all(&out));
+    }
+
+    #[test]
+    fn the_licence_macro_names_the_file() {
+        let source = include_str!("lib.rs");
+        let start = source.find("macro_rules! third_party_licences").unwrap();
+        let body = &source[start..start + 200];
+        assert!(body.contains(&format!("\"/{LICENCES_FILE}\"")), "{body}");
+    }
+
+    /// A fresh folder under the system's temp folder for one test.
+    fn tempfile_dir(name: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("nail-build-info-{name}-{}", std::process::id()));
+        drop(std::fs::remove_dir_all(&dir));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
     }
 
     #[test]

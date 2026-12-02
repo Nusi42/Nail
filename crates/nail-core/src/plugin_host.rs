@@ -554,7 +554,8 @@ pub(crate) fn plugin_message(summary: &MessageSummary, encrypted: bool) -> Plugi
         cc: Vec::new(),
         date: summary.date.clone(),
         flags: summary.flags,
-        tags: summary.tags.clone(),
+        // R11 (ADR 0269): system keywords are not tags.
+        tags: crate::user_tags::user_tags(&summary.tags),
         has_attachments: summary.has_attachments,
         encrypted,
     }

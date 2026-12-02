@@ -22,6 +22,7 @@ every work folder.
 | `import-signing-cert.ps1` | CI: Authenticode certificate from secrets → `NAIL_SIGN_THUMBPRINT` (skipped without) |
 | `verify-signatures.ps1` | CI: every exe / msi signed and timestamped |
 | `sbom.mjs` | CycloneDX SBOMs only (Rust crates from `cargo metadata`, UI packages from `package-lock.json`) |
+| `third-party-licences.mjs` | About's third-party licence list (the SBOMs' packages with their licences); `build-installer.mjs` embeds it through `NAIL_THIRD_PARTY_LICENCES` (ADR 0269) |
 | `check-socket-binds.mjs` | fails on sockets bound to unspecified / non-loopback addresses outside the allowlist in `lib/socket-binds.mjs` (ADR 0057; first step of `npm test`) |
 | `dev.mjs` | `npm run dev`: Vite on a free port (`NAIL_DEV_PORT`, else 5791, else any free one); `dev.mjs tauri [args]` also runs `tauri dev` with the matching `devUrl` (docs/dev-setup.md "Development ports") |
 | `tauri.mjs` | `npm run tauri …`: the Tauri CLI, with `dev` routed through `dev.mjs` |
@@ -36,6 +37,7 @@ node scripts/build-installer.mjs --dev-updater-key --update-base https://updates
 powershell -File scripts/installer-smoke.ps1              # newest installer in <build dir>/dist
 powershell -File scripts/installer-payload-smoke.ps1      # the same, read-only, beside an installed Nail
 node scripts/sbom.mjs --out <dir>
+node scripts/third-party-licences.mjs --out <file>
 node --test "scripts/test/*.test.mjs"                     # tests of the helpers
 cargo deny check                                          # deny.toml at the repository root
 ```

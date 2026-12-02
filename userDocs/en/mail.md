@@ -245,8 +245,10 @@ attachment actions.
 ### Right-click in a message
 
 - **An attachment card:** **Open**, **Save as…** and **Save all
-  attachments…** (one Save dialog per file in the desktop app; in a
-  browser each file is downloaded).
+  attachments…** (in the desktop app you choose one folder and every
+  attachment is saved there; a name that is already taken gets a number,
+  such as `report (2).pdf`, so nothing is replaced; in a browser each file
+  is downloaded).
 - **A link:** **Open link** and **Copy link address**. Links of plain-text
   messages have the same menu.
 - **An address** (in the message's header, a `mailto:` link, or the sender

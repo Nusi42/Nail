@@ -167,6 +167,17 @@ pub fn desktop_host<R: Runtime>(
         } else {
             Arc::new(crate::win::open_file)
         },
+        folder_opener: if crate::background::active() {
+            // Test runs: no Explorer window; the folder is recorded with
+            // the opened files (`opened-files` test control).
+            Arc::new(|path: &Path| {
+                tracing::info!(path = %path.display(), "test run: not opening a folder");
+                lock_files().push(path.display().to_string());
+                Ok(())
+            })
+        } else {
+            Arc::new(crate::win::open_folder)
+        },
     }))
 }
 

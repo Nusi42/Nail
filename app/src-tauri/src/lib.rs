@@ -180,6 +180,8 @@ impl AppArgs {
         )?;
         let mut options = ServiceOptions::new(data_dir, config_dir);
         options.build = nail_build_info::build_info!();
+        options.third_party_licences =
+            nail_core::third_party_licences_from_json(nail_build_info::third_party_licences!());
         options.locale.clone_from(&self.locale);
         // OAuth2 sign-ins open the system browser.
         options.open_browser = true;

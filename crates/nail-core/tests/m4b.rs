@@ -37,6 +37,8 @@ struct FakeState {
     run_key: Option<bool>,
     run_key_managed: bool,
     calls: Vec<&'static str>,
+    opened_folders: Vec<std::path::PathBuf>,
+    refuse_folders: bool,
 }
 
 #[derive(Default)]
@@ -129,6 +131,14 @@ impl DesktopHost for FakeHost {
     }
     fn open_default_apps_settings(&self) -> Result<(), ApiError> {
         self.state.lock().unwrap().calls.push("open-settings");
+        Ok(())
+    }
+    fn open_folder(&self, path: &std::path::Path) -> Result<(), ApiError> {
+        let mut state = self.state.lock().unwrap();
+        if state.refuse_folders {
+            return Err(ApiError::internal("no file manager"));
+        }
+        state.opened_folders.push(path.to_path_buf());
         Ok(())
     }
 }
@@ -281,6 +291,71 @@ async fn third_party_licences_and_known_folders() {
         error_of(refused),
         (ErrorCode::Unsupported, Some("desktop-unavailable".into()))
     );
+}
+
+/// R11 (ADR 0269): `OpenKnownFolder` opens only the install, data and log
+/// folders the core resolves; an unknown or missing one is `not_found`, a
+/// failing file manager `unavailable`.
+#[tokio::test]
+async fn known_folders_open_only_nails_own_folders() {
+    use nail_api::desktop::KnownFolder;
+    let install = tempfile::tempdir().unwrap();
+    let host = FakeHost::with(InstallationInfo {
+        install_dir: Some(install.path().display().to_string()),
+        ..nsis()
+    });
+    let (service, data, _c) = desktop_service(Some(host.clone()));
+    let open = |folder| Request::OpenKnownFolder { folder };
+    assert_eq!(
+        service.handle(open(KnownFolder::Install)).await,
+        Response::Done
+    );
+    assert_eq!(
+        service.handle(open(KnownFolder::Data)).await,
+        Response::Done
+    );
+    // No log file yet: the log folder is not there.
+    let logs = data.path().join(nail_api::connlog::LOG_DIR);
+    if !logs.exists() {
+        assert_eq!(
+            error_of(service.handle(open(KnownFolder::Logs)).await),
+            (ErrorCode::NotFound, Some("known-folder-missing".into()))
+        );
+        std::fs::create_dir_all(&logs).unwrap();
+    }
+    assert_eq!(
+        service.handle(open(KnownFolder::Logs)).await,
+        Response::Done
+    );
+    assert_eq!(
+        host.state.lock().unwrap().opened_folders,
+        [
+            install.path().to_path_buf(),
+            data.path().to_path_buf(),
+            logs
+        ]
+    );
+    // A build without an install folder (development) or one that is gone.
+    let gone = install.path().join("gone").display().to_string();
+    for install_dir in [None, Some(gone)] {
+        host.state.lock().unwrap().installation = Some(InstallationInfo {
+            install_dir,
+            ..nsis()
+        });
+        assert_eq!(
+            error_of(service.handle(open(KnownFolder::Install)).await),
+            (ErrorCode::NotFound, Some("known-folder-missing".into()))
+        );
+    }
+    host.state.lock().unwrap().refuse_folders = true;
+    assert_eq!(
+        error_of(service.handle(open(KnownFolder::Data)).await),
+        (
+            ErrorCode::Unavailable,
+            Some("known-folder-open-failed".into())
+        )
+    );
+    assert_eq!(host.state.lock().unwrap().opened_folders.len(), 3);
 }
 
 /// ADR 0202: the desktop app's features (start with the system, default

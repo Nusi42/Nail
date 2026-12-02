@@ -125,7 +125,11 @@ impl CoreAccess for McpCore {
             .search_with(query, crate::search::ServerSearchMode::Off)
             .await
         {
-            Ok(response) => response,
+            Ok(mut response) => {
+                // R11 (ADR 0269): like every answer of `Service::handle`.
+                crate::user_tags::strip_response(&mut response);
+                response
+            }
             Err(err) => ApiError::from(err).into(),
         }
     }

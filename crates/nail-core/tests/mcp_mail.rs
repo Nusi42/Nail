@@ -462,6 +462,76 @@ async fn trashed_hostile(f: &Multi) -> MessageSummary {
     trashed
 }
 
+/// R11 (ADR 0269): system keywords on the server (`$NotJunk`, `NonJunk`,
+/// `$Forwarded`) are stored but never reach an agent as tags, and an
+/// agent's tag change never adds or removes one.
+#[tokio::test]
+async fn agents_never_read_or_write_system_keywords_as_tags() {
+    let m = McpFixture::start().await;
+    let f = &m.f;
+    let agent = organizer(&m).await;
+    let invoice = find(&f.service, MULTI_WORK_ID, FolderRole::Inbox, INVOICE).await;
+    f.control(
+        "imap-flags",
+        &json!({
+            "subject": INVOICE,
+            "flags": ["$Forwarded", "$NotJunk", "NonJunk", "billing"],
+        }),
+    );
+    let raw = || {
+        f.service
+            .store()
+            .get_message(&invoice.id)
+            .unwrap()
+            .summary
+            .tags
+    };
+    eventually("the keywords are stored", || async {
+        common::ok(
+            &f.service,
+            Request::SyncNow {
+                account_id: Some(nail_api::AccountId::new(MULTI_WORK_ID)),
+            },
+        )
+        .await;
+        raw().iter().any(|t| t == "$NotJunk")
+    })
+    .await;
+    // The core keeps them for its own readers (the junk verdict) …
+    assert_eq!(raw(), ["$Forwarded", "$NotJunk", "NonJunk", "billing"]);
+    // … but nothing reads them as tags: the UI's list, MCP's get_message
+    // and search.
+    let summary = find(&f.service, MULTI_WORK_ID, FolderRole::Inbox, INVOICE).await;
+    assert_eq!(summary.tags, ["billing"]);
+    let read = call(&agent, "get_message", json!({"message_id": invoice.id})).await;
+    assert_eq!(read["tags"], json!(["billing"]), "{read}");
+    let found = call(&agent, "search_messages", json!({"query": "tag:billing"})).await;
+    assert_eq!(found["messages"][0]["tags"], json!(["billing"]), "{found}");
+
+    // Naming only system keywords changes nothing …
+    let refused = call(
+        &agent,
+        "update_messages",
+        json!({"message_ids": [invoice.id], "add_tags": ["$Junk"], "remove_tags": ["$NotJunk"]}),
+    )
+    .await;
+    assert_eq!(refused["error"], "invalid_request", "{refused}");
+    // … and beside a real tag they are left out.
+    let done = call(
+        &agent,
+        "update_messages",
+        json!({"message_ids": [invoice.id], "add_tags": ["paid", "$Junk"], "remove_tags": ["NonJunk"]}),
+    )
+    .await;
+    assert_eq!(done["status"], "done", "{done}");
+    assert_eq!(
+        raw(),
+        ["$Forwarded", "$NotJunk", "NonJunk", "billing", "paid"]
+    );
+    let read = call(&agent, "get_message", json!({"message_id": invoice.id})).await;
+    assert_eq!(read["tags"], json!(["billing", "paid"]), "{read}");
+}
+
 #[tokio::test]
 async fn update_messages_changes_flags_and_tags_in_the_core_and_on_the_server() {
     let m = McpFixture::start().await;

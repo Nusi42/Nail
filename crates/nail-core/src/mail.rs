@@ -305,8 +305,11 @@ impl Service {
     pub(crate) async fn update_flags(
         &self,
         messages: &[MessageId],
-        change: FlagChange,
+        mut change: FlagChange,
     ) -> Result<Vec<OpId>> {
+        // R11 (ADR 0269): a client's tag change never touches system
+        // keywords.
+        crate::user_tags::drop_system_keywords(&mut change);
         if change.is_empty() {
             return Err(ApiError::invalid_request("the flag change changes nothing").into());
         }

@@ -971,7 +971,11 @@ impl Service {
     /// Answers one request. Never fails: errors become [`Response::Error`].
     pub async fn handle(&self, request: Request) -> Response {
         match self.dispatch(request).await {
-            Ok(response) => response,
+            Ok(mut response) => {
+                // R11 (ADR 0269): system keywords never leave as tags.
+                crate::user_tags::strip_response(&mut response);
+                response
+            }
             Err(err) => {
                 let err = ApiError::from(err);
                 if err.code == ErrorCode::Internal {

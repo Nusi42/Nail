@@ -535,11 +535,17 @@ impl Service {
                         );
                     }
                 }
-                flags(nail_store::FlagChange {
+                let mut change = nail_store::FlagChange {
                     add_tags: add.clone(),
                     remove_tags: remove.clone(),
                     ..nail_store::FlagChange::default()
-                })
+                };
+                // R11 (ADR 0269): tag actions never touch system keywords.
+                crate::user_tags::drop_system_keywords(&mut change);
+                if change.is_empty() {
+                    return Err(ApiError::invalid_request("the tag change changes nothing").into());
+                }
+                flags(change)
             }
             MailAction::Snooze {
                 until,

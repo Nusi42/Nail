@@ -420,6 +420,194 @@ async fn snooze_and_junk_undo_their_side_effects() {
     assert_eq!(stats.trained_junk, 0, "the training is undone too");
 }
 
+/// R11 (ADR 0269): system keywords are stored but never read, offered or
+/// written as tags; the junk verdict keeps working with them.
+#[tokio::test]
+async fn system_keywords_are_never_tags_but_keep_working() {
+    let f = setup();
+    let (inbox, row) = inbox_nightingale(&f).await;
+    let id = row.latest_message_id.clone();
+    let store = f.service.store();
+    let raw = |id: &MessageId| store.get_message(id).unwrap().summary.tags;
+    let flags = store.get_message(&id).unwrap().summary.flags;
+    let keywords = ["$Forwarded", "$MDNSent", "$NotJunk", "NonJunk", "work"].map(String::from);
+    store.update_flags_and_tags(&id, flags, &keywords).unwrap();
+    let only_work = |tags: &[String], what: &str| assert_eq!(tags, ["work"], "{what}");
+
+    let list = || Request::ListMessages {
+        folder_id: inbox.id.clone(),
+        offset: 0,
+        limit: 200,
+    };
+    let listed_tags = |response: Response| match response {
+        Response::Messages { messages, .. } => {
+            messages.into_iter().find(|m| m.id == id).unwrap().tags
+        }
+        other => panic!("{other:?}"),
+    };
+
+    // Every read that shows tags.
+    only_work(&listed_tags(f.service.handle(list()).await), "list");
+    only_work(
+        &nightingale(&f, &inbox).await.latest_message.tags,
+        "conversation row",
+    );
+    match f
+        .service
+        .handle(Request::GetThread {
+            thread_id: row.id.clone(),
+        })
+        .await
+    {
+        Response::Thread { thread, messages } => {
+            only_work(&thread.latest_message.tags, "thread");
+            let message = messages.iter().find(|m| m.id == id).unwrap();
+            only_work(&message.tags, "thread message");
+        }
+        other => panic!("{other:?}"),
+    }
+    match f
+        .service
+        .handle(Request::GetConversation {
+            thread_id: row.id.clone(),
+            folder_id: Some(inbox.id.clone()),
+        })
+        .await
+    {
+        Response::Conversation { messages, .. } => {
+            let message = messages.iter().find(|m| m.message.id == id).unwrap();
+            only_work(&message.message.tags, "reader");
+        }
+        other => panic!("{other:?}"),
+    }
+    let hits = hits_of(&f, &SearchQuery::new("tag:work", 50)).await;
+    let hit = hits.iter().find(|h| h.message.id == id).unwrap();
+    only_work(&hit.message.tags, "search");
+    // Offered values: tag suggestions and "values from this mail".
+    let suggest = |prefix: &str| Request::SuggestValues {
+        kind: nail_api::rules::SuggestKind::Tag,
+        prefix: prefix.into(),
+        limit: 100,
+    };
+    match f.service.handle(suggest("")).await {
+        Response::ValueSuggestions { values } => {
+            assert!(values.iter().any(|v| v.value == "work"), "{values:?}");
+            assert!(
+                values
+                    .iter()
+                    .all(|v| !nail_api::keywords::is_system_keyword(&v.value)),
+                "{values:?}"
+            );
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(
+        f.service.handle(suggest("$")).await,
+        Response::ValueSuggestions { values: vec![] }
+    );
+    match f
+        .service
+        .handle(Request::GetMessageFacts {
+            message_id: id.clone(),
+        })
+        .await
+    {
+        Response::MessageFacts { facts } => only_work(&facts.tags, "rule values"),
+        other => panic!("{other:?}"),
+    }
+    // A remote session's list.
+    let (_, ctx) = session_without_sent(&f, "tags").await;
+    only_work(
+        &listed_tags(f.service.handle_remote(&ctx, list()).await),
+        "remote list",
+    );
+    // MCP's summary read.
+    let mcp = nail_mcp::CoreData(McpCore(f.service.clone()));
+    only_work(
+        &nail_mcp::McpData::message_summary(&mcp, &id)
+            .await
+            .unwrap()
+            .tags,
+        "mcp",
+    );
+
+    // Tag writes leave system keywords alone.
+    let update = |add: &[&str], remove: &[&str]| Request::UpdateFlags {
+        message_ids: vec![id.clone()],
+        change: nail_api::FlagChange {
+            add_tags: add.iter().map(|t| (*t).to_owned()).collect(),
+            remove_tags: remove.iter().map(|t| (*t).to_owned()).collect(),
+            ..nail_api::FlagChange::default()
+        },
+    };
+    assert_eq!(
+        error_of(f.service.handle(update(&["$Junk"], &["NonJunk"])).await).0,
+        ErrorCode::InvalidRequest
+    );
+    let queued = f
+        .service
+        .handle(update(&["$Junk", "later"], &["$Forwarded", "$notjunk"]))
+        .await;
+    assert!(matches!(queued, Response::Queued { .. }), "{queued:?}");
+    assert_eq!(
+        raw(&id),
+        [
+            "$Forwarded",
+            "$MDNSent",
+            "$NotJunk",
+            "NonJunk",
+            "later",
+            "work"
+        ]
+    );
+    let tag_action = f
+        .service
+        .handle(Request::ApplyMailAction {
+            targets: vec![MessageTarget::message(id.clone())],
+            action: MailAction::Tags {
+                add: vec!["$Junk".into()],
+                remove: vec!["$MDNSent".into()],
+            },
+        })
+        .await;
+    assert_eq!(error_of(tag_action).0, ErrorCode::InvalidRequest);
+
+    // The junk verdict still sets and reads `$Junk` internally.
+    apply(&f, whole(&row, &inbox), MailAction::Junk { junk: true }).await;
+    let junk = demo_folder(&f.service, FolderRole::Junk);
+    let (_, stored) = store.get_thread(&row.id, None).unwrap();
+    let in_junk: Vec<_> = stored.iter().filter(|m| m.folder_id == junk.id).collect();
+    assert_ne!(in_junk.len(), 0);
+    assert!(
+        in_junk.iter().all(|m| m.tags.iter().any(|t| t == "$Junk")),
+        "the verdict is stored with each message"
+    );
+    match f
+        .service
+        .handle(Request::ListMessages {
+            folder_id: junk.id.clone(),
+            offset: 0,
+            limit: 200,
+        })
+        .await
+    {
+        Response::Messages { messages, .. } => {
+            assert_ne!(messages.len(), 0);
+            for message in &messages {
+                assert!(
+                    message
+                        .tags
+                        .iter()
+                        .all(|t| !nail_api::keywords::is_system_keyword(t)),
+                    "{:?}",
+                    message.tags
+                );
+            }
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
 #[tokio::test]
 async fn an_agents_batch_is_undone_by_the_agent_or_the_user() {
     let f = setup();

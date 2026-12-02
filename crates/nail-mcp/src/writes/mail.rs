@@ -495,8 +495,11 @@ pub(crate) async fn update_messages<D: McpData>(
 ) -> Result<Plan, Failure> {
     ctx.access.require(McpScope::Organize)?;
     check_conversations(ctx, &a.conversations)?;
+    // R11 (ADR 0269): an agent's tag change never adds or removes a system
+    // keyword ($Junk, $Forwarded, …); naming one changes nothing.
     let tags = |list: &[String]| -> Result<Vec<String>, Failure> {
         list.iter()
+            .filter(|t| !nail_api::keywords::is_system_keyword(t.trim()))
             .map(|t| {
                 let t = t.trim();
                 if t.is_empty() || t.chars().any(char::is_whitespace) {

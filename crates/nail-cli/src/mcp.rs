@@ -226,6 +226,8 @@ async fn run_headless(
     let catalog = messages::catalog();
     let mut options = ServiceOptions::new(&dirs.data, &dirs.config);
     options.build = nail_build_info::build_info!();
+    options.third_party_licences =
+        nail_core::third_party_licences_from_json(nail_build_info::third_party_licences!());
     let service = Service::open(options).localized(|| {
         LocalizedMessage::new("cli-cannot-open-data-dir")
             .arg("dir", dirs.data.display().to_string())

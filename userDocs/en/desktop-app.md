@@ -35,10 +35,14 @@ organization, as a portable copy or as a development build), for whom
 the WebView2 version, the install and data folders, whether Nail is the
 mail program for "Send to → Mail recipient" (the same as in Settings →
 Default apps; only on Windows, in the desktop app), and the licence.
+In the desktop app, the install, data and log folders have an **Open**
+button that shows the folder in Explorer (only these folders, nothing else).
 Below that is the update status, then links to what's new in this version,
-the source code, the licence and the third-party licences (the software
-bill of materials published with each release; a development build has no
-release, so it shows no such link). **Copy details** puts all
+the source code and the licence, and the third-party licences: a release
+lists every open-source package it is built with (Rust crates and the UI's
+npm packages, with their licences); a development build has no such list
+and links the software bill of materials published with each release
+instead (or nothing, when it has no release). **Copy details** puts all
 of it on the clipboard as plain text, for a bug report.
 
 Open it with **F1**, from the account button at the bottom of the rail

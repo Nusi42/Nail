@@ -280,6 +280,59 @@ pub(crate) struct AboutBase {
     pub(crate) third_party_licences: Option<Arc<nail_api::about::ThirdPartyLicences>>,
 }
 
+/// The path of a [`KnownFolder`] (R11, ADR 0269): the install folder the
+/// shell reports, the data folder, or the log folder in it. Only these are
+/// ever opened; a folder that is unknown or gone is `not_found`
+/// (`known-folder-missing`).
+fn known_folder(
+    service: &Service,
+    host: &Arc<dyn DesktopHost>,
+    folder: nail_api::desktop::KnownFolder,
+) -> Result<std::path::PathBuf> {
+    use nail_api::desktop::KnownFolder;
+    let data_dir = &service.inner.about.data_dir;
+    let data = (!data_dir.as_os_str().is_empty()).then(|| data_dir.clone());
+    let path = match folder {
+        KnownFolder::Install => host
+            .installation()
+            .install_dir
+            .filter(|dir| !dir.is_empty())
+            .map(std::path::PathBuf::from),
+        KnownFolder::Data => data,
+        KnownFolder::Logs => data.map(|dir| dir.join(nail_api::connlog::LOG_DIR)),
+    };
+    path.filter(|path| path.is_absolute() && path.is_dir())
+        .ok_or_else(|| {
+            ApiError::not_found(format!("the {} folder is not known", folder.as_str()))
+                .with_localized(LocalizedMessage::new("known-folder-missing"))
+                .into()
+        })
+}
+
+/// The third-party licence list a binary embedded
+/// (`nail_build_info::third_party_licences!`, R11, ADR 0269) for
+/// [`crate::ServiceOptions::third_party_licences`]: `None` for an empty
+/// text (development builds) or one that does not read (logged; About then
+/// links the release page).
+#[must_use]
+pub fn third_party_licences_from_json(
+    json: &str,
+) -> Option<Arc<nail_api::about::ThirdPartyLicences>> {
+    if json.trim().is_empty() {
+        return None;
+    }
+    match serde_json::from_str::<nail_api::about::ThirdPartyLicences>(json) {
+        Ok(mut licences) => {
+            licences.sort();
+            Some(Arc::new(licences))
+        }
+        Err(e) => {
+            tracing::warn!(error = %e, "the embedded third-party licence list does not read");
+            None
+        }
+    }
+}
+
 /// The answer of `GetThirdPartyLicences` (R11, ADR 0269): the list the
 /// binary embedded, in every mode.
 pub(crate) fn third_party_licences(service: &Service) -> Response {
@@ -424,21 +477,72 @@ pub(crate) async fn handle(service: &Service, request: Request) -> Result<Respon
             host(service)?.open_default_apps_settings()?;
             Ok(Response::Done)
         }
-        // R11 (ADR 0269): resolved and opened by P1; until then the
-        // request is refused like a host without it.
+        // R11 (ADR 0269): only Nail's own folders, resolved here.
         Request::OpenKnownFolder { folder } => {
-            host(service)?;
-            Err(ApiError::new(
-                ErrorCode::Unsupported,
-                format!(
-                    "opening the {} folder is not implemented yet",
-                    folder.as_str()
-                ),
-            )
-            .into())
+            let host = host(service)?.clone();
+            let path = known_folder(service, &host, folder)?;
+            // The host may wait for the system: off the runtime's workers.
+            tokio::task::spawn_blocking(move || host.open_folder(&path))
+                .await?
+                .map_err(|e| {
+                    if e.code == ErrorCode::Unsupported {
+                        return crate::error::CoreError::from(e);
+                    }
+                    tracing::warn!(error = %e, "cannot open a known folder");
+                    ApiError::new(
+                        ErrorCode::Unavailable,
+                        format!("cannot open the {} folder: {e}", folder.as_str()),
+                    )
+                    .with_localized(LocalizedMessage::new("known-folder-open-failed"))
+                    .into()
+                })?;
+            Ok(Response::Done)
         }
         other => Err(
             ApiError::internal(format!("{} is not a desktop request", other.wire_type())).into(),
         ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nail_api::about::PackageEcosystem;
+
+    /// The golden list of `scripts/test/licences.test.mjs`: what the
+    /// build-time script writes reads as `ThirdPartyLicences`, unchanged
+    /// and already in order (R11, ADR 0269).
+    #[test]
+    fn the_scripts_licence_list_reads_unchanged() {
+        let json = include_str!("../../../scripts/test/fixtures/third-party-licences.json");
+        let licences = third_party_licences_from_json(json).unwrap();
+        assert_eq!(
+            serde_json::to_value(&*licences).unwrap(),
+            serde_json::from_str::<serde_json::Value>(json).unwrap()
+        );
+        let mut sorted = (*licences).clone();
+        sorted.sort();
+        assert_eq!(sorted, *licences, "the script writes the documented order");
+        let first = &licences.packages[0];
+        assert_eq!(first.ecosystem, PackageEcosystem::Cargo);
+        assert!(
+            licences
+                .packages
+                .iter()
+                .any(|p| p.ecosystem == PackageEcosystem::Npm && p.licence.is_some())
+        );
+    }
+
+    #[test]
+    fn an_empty_or_broken_list_is_none() {
+        assert!(third_party_licences_from_json("").is_none());
+        assert!(third_party_licences_from_json("  \n").is_none());
+        assert!(third_party_licences_from_json("{\"packages\": 3}").is_none());
+        let unsorted = r#"{"packages": [
+            {"name": "b", "version": "1", "licence": null, "url": null, "ecosystem": "npm"},
+            {"name": "a", "version": "1", "licence": "MIT", "url": null, "ecosystem": "cargo"}
+        ]}"#;
+        let read = third_party_licences_from_json(unsorted).unwrap();
+        assert_eq!(read.packages[0].name, "a", "sorted on reading");
     }
 }

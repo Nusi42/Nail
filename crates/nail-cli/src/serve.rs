@@ -136,6 +136,8 @@ pub(crate) async fn run(args: ServeArgs) -> anyhow::Result<()> {
 
     let mut options = ServiceOptions::new(&data_dir, &config_dir);
     options.build = nail_build_info::build_info!();
+    options.third_party_licences =
+        nail_core::third_party_licences_from_json(nail_build_info::third_party_licences!());
     options.locale = args.locale;
     options.watch_config = !args.no_watch;
     browser_mode(&mut options, args.seed);

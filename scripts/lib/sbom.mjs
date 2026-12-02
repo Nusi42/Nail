@@ -21,6 +21,7 @@
  * @property {string | null} [license_file]
  * @property {string | null} [description]
  * @property {string | null} [repository]
+ * @property {string | null} [homepage]
  */
 
 /**
@@ -323,18 +324,17 @@ export function resolveLocation(packages, location, name) {
 }
 
 /**
- * CycloneDX 1.5 document of the npm packages a workspace ships: everything
- * reachable from its `dependencies` (and their optional / peer
- * dependencies that are installed), from package-lock.json (v3).
+ * The npm packages a workspace ships: everything reachable from its
+ * `dependencies` (and their optional / peer dependencies that are
+ * installed), from package-lock.json (v3). `edges` maps each package's
+ * location (the workspace itself left out) to its dependencies' locations;
+ * `entryAt`, `nameAt` and `versionAt` read a location's lock entry.
  *
- * @param {{ lock: { packages: Partial<Record<string, LockEntry>> }, workspace: string,
- *   product: Product, serialNumber: string, timestamp: string }} options
- * @returns {Bom}
+ * @param {Partial<Record<string, LockEntry>>} packages
+ * @param {string} workspace
  */
-export function npmSbom({ lock, workspace, product, serialNumber, timestamp }) {
-  const packages = lock.packages;
-  const root = packages[workspace];
-  if (!root) throw new Error(`${workspace} is not in package-lock.json`);
+export function shippedNpmPackages(packages, workspace) {
+  if (!packages[workspace]) throw new Error(`${workspace} is not in package-lock.json`);
   /** @param {string} location */
   const entryAt = (location) => {
     const entry = packages[location];
@@ -367,6 +367,21 @@ export function npmSbom({ lock, workspace, product, serialNumber, timestamp }) {
     entryAt(location).name ?? location.slice(location.lastIndexOf("node_modules/") + 13);
   /** @param {string} location */
   const versionAt = (location) => entryAt(location).version ?? "";
+  return { edges, entryAt, nameAt, versionAt };
+}
+
+/**
+ * CycloneDX 1.5 document of the npm packages a workspace ships
+ * ([`shippedNpmPackages`]).
+ *
+ * @param {{ lock: { packages: Partial<Record<string, LockEntry>> }, workspace: string,
+ *   product: Product, serialNumber: string, timestamp: string }} options
+ * @returns {Bom}
+ */
+export function npmSbom({ lock, workspace, product, serialNumber, timestamp }) {
+  const packages = lock.packages;
+  const { edges, entryAt, nameAt, versionAt } = shippedNpmPackages(packages, workspace);
+  const root = entryAt(workspace);
   /** @type {Map<string, string>} location → bom-ref */
   const seen = new Map();
   for (const location of edges.keys()) {

@@ -610,7 +610,16 @@ node scripts/update-check.mjs …                   # checks an endpoint and a d
 node scripts/updater-key.mjs                      # the development update key (%LOCALAPPDATA%\nail-dev\keys; only packaging/updater/dev.pub is committed)
 node scripts/winget-manifest.mjs --version V --artifacts DIR --installer-url-template T --out DIR
 node scripts/sbom.mjs                             # CycloneDX SBOMs of the Rust and npm dependencies
+node scripts/third-party-licences.mjs [--out FILE]   # About's licence list → <build dir>/third-party-licences.json
 ```
+
+About's third-party licence list (R11, ADR 0269) comes from the same
+selection as the SBOMs (`scripts/lib/licences.mjs`). `build-installer.mjs`
+writes it before the binaries build and sets `NAIL_THIRD_PARTY_LICENCES`
+to the file; `nail-build-info` embeds it into `Nail.exe` and `nail.exe`
+(a build without the variable embeds nothing, and About links the release
+page). To try it in a development build, run the script and build with
+the variable set to the file it printed.
 
 Signing runs only when `NAIL_SIGN_THUMBPRINT` is set (`scripts/lib/sign.mjs`):
 the thumbprint of a code-signing certificate in `Cert:\CurrentUser\My`
