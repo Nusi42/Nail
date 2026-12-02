@@ -1971,6 +1971,77 @@ between the kind and the name (`mcp-audit.kind`). `send.spec.ts` waits for the S
 server) with the send budget `SEND_TIMEOUT` instead of the 5 s default; the filing runs in the background after
 "Message sent." (not reproduced in 40 runs under load; the failures came from full parallel runs).
 
+### Wave R10 (right-click menus, junk filter on demand, folder actions)
+
+The right-click menus brought to the level of established mail clients (a menu review against Outlook, Thunderbird,
+Apple Mail and Gmail, 2026-12-02): the junk filter run on demand, Mark all as read and Empty Trash / Junk on folders,
+menus for attachments, links, addresses and the composer, the calendar / contacts / tasks menus moved into
+`layout.kdl`, plug-in menu entries at run time instead of frozen copies of the menu, and a menu editor. Release
+0.8.15. Contract ADR 0264 (next free number).
+
+#### Scope decisions for R10
+
+- **Junk filter on demand:** `Request::RunJunkFilter { targets }` (list targets with `as_of` like `RunRules.list`,
+  in parts, one undoable mail batch); uses the classifier without training, skips messages with a user verdict,
+  moves or marks per `JunkSettings`, answers the counts; the actions `junk.run` (selection) and `junk.run-folder`
+  are hidden until the classifier has its minimum training.
+- **Folder actions:** `folder.mark-all-read` = `ApplyMailAction` with the folder's list target (one batch, Undo
+  notice, no question; virtual folders too); `folder.empty` only on Trash / Junk roles: count via
+  `ResolveMailTargets`, `ConfirmDialog` saying it is permanent, then `DeletePermanently` on the list (subfolders of
+  Trash stay; backlog row); `folder.toggle-favorite` (edits the folder tree's `favorites`); `folder.properties`
+  (counts, path, role, sync policy).
+- **Mail menus (review's KDL):** the row and reader menus regrouped (reply | state | where | Find, Turn into, More
+  submenus | plug-ins | select all); new `mail.open-window` (the reader pop-out generalised), `search.from-sender`,
+  `search.same-subject`; the thread card menu gains Not junk, Turn into and Print; new menus
+  `message-view.attachment` (`attachment.open`, `attachment.save`, `attachment.save-all`), new parts
+  `message-view.link` (`link.open`, `link.copy`) and `message-view.address` (`address.compose`, `address.copy`,
+  `address.add-contact`, `search.from-sender`) reported by the mail frame's script over its channel (ADR 0212),
+  `composer` (send, save, attach | format submenu, preview, pop out | discard); the folder menu's `exchange.add-mailbox`
+  goes (account menu has it), sync entries move to its end.
+- **PIM menus in `layout.kdl`:** new parts `calendar.event`, `contacts.row`, `tasks.row` and the existing
+  `calendar-list.calendar` get default menus; the TSX local items go; event: open, edit | accept, tentative, decline |
+  duplicate, print | delete; contact: open, edit, new message, merge | export vCard | delete; task: edit, complete, due
+  today | delete; calendar list: today's items as actions.
+- **Plug-in entries:** a `slot "plugins"` node in every default context menu; commands whose manifest names that
+  menu appear there at run time (by plug-in name, then manifest order; 1–2 entries inline, more in a submenu named
+  after the plug-in; over 4 in total all in one "Plug-ins" submenu; at most 8 per plug-in and menu); install no
+  longer writes menu placements into `layout.kdl` (existing user placements still work); a `hide
+  "plugin.<id>.<cmd>"` node hides one.
+- **Customize menus:** action `menu.customize` (argument: the menu), "Customize menus…" in the rail's View menu and
+  the palette, Shift+right-click appends "Customize this menu…"; the editor shows the items (plug-in entries too)
+  with checkboxes and drag order and writes a sparse override (only what differs from the default), so later
+  default changes still arrive.
+- **Release:** "Nail 0.8.15" in the release notes and `CHANGELOG.md` (slots prepared by the contract). The
+  maintainer asked to implement, test, build and release without another question.
+
+#### Packages of R10
+
+- **Contract:** ADR 0264; `RunJunkFilter` request and answer; the new context parts in `CONTEXT_MENU_PARTS`; the
+  layout schema's `slot` and `hide` menu nodes and the sparse menu override (nail-config, parsing + validation +
+  `layout-reference.md`); `menu.customize` and the action ids above registered as stubs; the `slot "plugins"` node
+  added to every default context menu; the mail frame's right-click report (link / address) shape; generated TS; UI
+  mock answers; Fluent slots; release slots.
+- **P1 — core (parallel):** `RunJunkFilter` in `nail-core` (junk / triage, list targets, batches, tests against
+  demo-multi), plug-in placements at run time (`nail-plugins` manifest handling, install no longer writing menu
+  placements, migration note), sparse menu overrides in `nail-config` (merge with defaults, `hide`), their tests.
+- **P2 — UI mail menus (parallel):** the mail actions (`folder.*`, `junk.run*`, `mail.open-window`, `search.*`,
+  `attachment.*`, `link.*`, `address.*`), the mail and composer menus in `layout.kdl`, the mail frame script's
+  right-click report, Vitest and e2e `r10-p2-*.spec.ts`.
+- **P3 — UI PIM menus (parallel):** `ui/src/features/pim` menus to `layout.kdl` parts, `event.*` / `contact.*` /
+  `task.*` actions, the PIM menus in `layout.kdl`, Vitest and e2e `r10-p3-*.spec.ts`.
+- **P4 — UI menu infrastructure (parallel):** `ui/src/features/menus` (the plug-in slot, `hide`, the menu editor,
+  Shift+right-click, `menu.customize`), the View menu entry, plug-in manager wording, Vitest and e2e
+  `r10-p4-*.spec.ts`, visual baselines of the editor.
+- **Integration:** rebase, renumber ADRs, overlaps (`layout.kdl` menus, the action registry, shared ftl), API and
+  snapshots once, release notes, docs, memory `r10-status`, the full suite incl. `npm run e2e` and `npm run
+  visual`.
+
+Gates: from a folder's right-click Mark all as read (undo restores), Empty Trash (asks, permanent), Run junk filter
+(moves found junk, undo restores); right-click on an attachment, a link and an address in a mail offers their
+actions; the calendar, contacts and tasks menus come from `layout.kdl`; a plug-in's command appears in a menu's
+plug-in group without a layout write and can be hidden; the menu editor hides and reorders an item and the default
+menu's later changes still arrive; every suite green.
+
 ## 11. Later milestones (outline; each gets a detailed section before it starts)
 
 - **M2:** detailed in section 7.
