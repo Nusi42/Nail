@@ -8,6 +8,8 @@ decisions behind each change are in [`docs/adr/`](docs/adr/).
 
 ## [Unreleased]
 
+## [0.8.16] — 2026-12-02
+
 ### Added — polish, About fixes and stable tests, contract (ADR 0269)
 
 - IMAP system and client keywords (`$Junk`, `$NotJunk`, `Junk`, `NonJunk`,
@@ -1058,6 +1060,7 @@ run, the release update key).
   styled by `theme.kdl`, the web mode (`nail serve`) and the Tauri desktop
   shell.
 
+[0.8.16]: https://github.com/Nusi42/Nail/releases/tag/v0.8.16
 [0.8.15]: https://github.com/Nusi42/Nail/releases/tag/v0.8.15
 [0.8.14]: https://github.com/Nusi42/Nail/releases/tag/v0.8.14
 [0.8.13]: https://github.com/Nusi42/Nail/releases/tag/v0.8.13
