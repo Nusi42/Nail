@@ -1,33 +1,34 @@
 /**
- * PIM menus: a menu button for the calendar list's per-calendar "…" menus
- * and the "+" menus of its groups (WP164; also the rules' add menus), and
- * the right-click menus of events, contacts and tasks (R8, ADR 0251:
- * `usePimContextMenu`). They are the app's one menu popup
- * (`features/menus` `ContextMenu`, local items) opened by the one menu
- * button (`useMenuButton`): the same look, keyboard model and placement as
- * every other menu; they run local commands instead of layout actions.
+ * PIM menus: a menu button for the "+" menus of the calendar list's groups
+ * and the contact list's "More" menu (WP164; also the rules' add menus),
+ * and the right-click menus of events, contacts, tasks and calendars (R8,
+ * ADR 0251; from `layout.kdl` since R10, ADR 0264: `usePimContextMenu`).
+ * Menu buttons are the app's one menu popup (`features/menus`
+ * `ContextMenu`, local items) opened by the one menu button
+ * (`useMenuButton`); right-click menus are the layout's, shown by the app's
+ * context menu host. Both have the same look, keyboard model and placement
+ * as every other menu.
  *
  * Keyboard: Enter / Space / Down on the button open the menu on its first
  * item (Up: on the last); a right-click, the menu key or Shift+F10 on an
  * item open its menu on the first item; Escape closes and returns to where
  * the menu was opened from.
- *
- * A right-click menu is rendered on the app's root (`data-part="app"`):
- * outside the item's containers (container queries make them containing
- * blocks for fixed boxes) but inside the element that carries the theme's
- * font and colours.
  */
-import { useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
-import { createPortal } from "react-dom";
+import type { KeyboardEvent, MouseEvent } from "react";
+import { useStore } from "zustand";
+import type { StoreApi } from "zustand/vanilla";
 import { comboFromEvent } from "../../actions/keys";
-import { useActions } from "../../actions/ActionsProvider";
 import { useLayoutConfig } from "../../layout/LayoutContext";
+import { useUiStoreApi } from "../../state/uiStore";
 import { Icon } from "../../widgets/Icon";
 import { opensContextMenu } from "../../widgets/toolbarModel";
-import { ContextMenu, type MenuEntry } from "../menus/ContextMenu";
+import { type MenuEntry } from "../menus/ContextMenu";
 import { useMenuButton } from "../menus/MenuButton";
+import { contextMenuName, keyContextOf, menuStoreFor, resolveMenu } from "../menus";
 import { literalMenuLabel } from "../menus/sources";
 import { Swatch } from "./common";
+import { subjectElement, subjectOf, type PimSubject, type PimSubjectKind } from "./menuSubjects";
+import { usePimStore, type PimState } from "./store";
 
 /** One entry of a menu. Texts come in localized. */
 export type PimMenuEntry =
@@ -107,48 +108,106 @@ export function PimMenu({
   );
 }
 
-/** The menu of the item a right-click or a key reached. */
-export interface PimItemMenu {
-  /** Accessible name of the menu. */
-  label: string;
-  entries: readonly PimMenuEntry[];
-  /** The item: the menu opens under it from the keyboard and gives the focus back to it. */
-  item: HTMLElement;
-}
-
 /** What a list or an item with right-click menus wires up (`usePimContextMenu`). */
 export interface PimContextMenu {
   /** For `onContextMenu`: a right-click (or the menu key) opens the menu. */
   onContextMenu: (event: MouseEvent<HTMLElement>) => void;
   /** For `onKeyDown`: Shift+F10 (the layout's `menu.context` keys) opens it; `true` = handled. */
   onKeyDown: (event: KeyboardEvent<HTMLElement>) => boolean;
-  /** The open menu (render it beside the item or list), or `null`. */
-  menu: ReactNode;
+  /**
+   * Opens the menu of the item around `element` under it (a "…" button;
+   * `keyboard`: activated with Enter / Space, the first item gets the focus).
+   */
+  openBelow: (element: HTMLElement, keyboard: boolean) => boolean;
+}
+
+/** The context-menu part (`context:<part>` in `layout.kdl`) of each PIM item (R10, ADR 0264). */
+export const PIM_MENU_PARTS: Readonly<Record<PimSubjectKind, string>> = {
+  event: "calendar.event",
+  contact: "contacts.row",
+  task: "tasks.row",
+  calendar: "calendar-list.calendar",
+};
+
+/** Makes the item a menu opens on the current one, as a click would (actions read the selection too). */
+function selectSubject(pim: StoreApi<PimState>, subject: PimSubject): void {
+  const state = pim.getState();
+  switch (subject.kind) {
+    case "event":
+      state.select({
+        eventId: subject.instance.event_id,
+        recurrenceId: subject.instance.recurrence_id,
+      });
+      break;
+    case "contact":
+      // A contact outside the selection becomes the selection; inside, the selection stays.
+      if (!state.selectedContacts.includes(subject.contact.id)) {
+        state.setSelectedContacts([subject.contact.id]);
+        state.showContact(subject.contact.id);
+      }
+      break;
+    case "task":
+      state.showTask(subject.task.id);
+      break;
+    case "calendar":
+      break;
+  }
 }
 
 /**
- * Right-click menus for PIM items (R8, ADR 0251): events, contacts and
- * tasks. `menuFor` answers the menu of the item under an element (the one
- * the pointer or the focus is on), built when it opens so it shows the
- * item as it is then; `null` = none, and the app's own menu handling goes
- * on. The menu takes the place of the app's layout menu for the item (the
- * app's one `contextmenu` handler leaves an event a part already handled
- * alone, ADR 0184), opens at the pointer — or under the item from the
- * keyboard — on its first item, and gives the focus back to the item when
- * it closes.
+ * Right-click menus for PIM items (R8, ADR 0251; from `layout.kdl` since
+ * R10, ADR 0264): events, contacts, tasks and the calendar list's
+ * calendars. The item under the pointer (or the focus) is the one whose
+ * element registered its data (`subjectRef`); its part's layout menu opens
+ * through the app's one context menu host (`features/menus`), with the
+ * item as the menu's target, so the plug-in slot and every layout rule
+ * apply. The handler takes the event before the app's own `contextmenu`
+ * handler (ADR 0184), opens at the pointer — or under the item from the
+ * keyboard — on its first item, and gives the focus back when it closes.
  */
-export function usePimContextMenu(
-  menuFor: (target: Element) => PimItemMenu | null,
-): PimContextMenu {
+export function usePimContextMenu(): PimContextMenu {
   const layout = useLayoutConfig();
-  const { dispatch } = useActions();
-  const [open, setOpen] = useState<(PimItemMenu & { x: number; y: number }) | null>(null);
+  const ui = useUiStoreApi();
+  const pim = usePimStore();
 
-  const show = (target: EventTarget, point: { x: number; y: number } | null) => {
-    const found = target instanceof Element ? menuFor(target) : null;
-    if (!found?.entries.some((e) => e.type === "item")) return false;
-    const rect = found.item.getBoundingClientRect();
-    setOpen({ ...found, ...(point ?? { x: rect.left, y: rect.bottom }) });
+  const show = (
+    from: EventTarget,
+    point: { x: number; y: number } | null,
+    keyboard: boolean,
+  ): boolean => {
+    const element = from instanceof Element ? subjectElement(from) : null;
+    const subject = subjectOf(element);
+    if (element === null || subject === null) return false;
+    const part = PIM_MENU_PARTS[subject.kind];
+    const menu = resolveMenu(layout, contextMenuName(part), keyContextOf(part));
+    if (!menu) return false;
+    selectSubject(pim, subject);
+    const rect = element.getBoundingClientRect();
+    const active = element.ownerDocument.activeElement;
+    const focused = active instanceof HTMLElement && active !== element.ownerDocument.body;
+    // By keyboard: back to what had focus; by pointer: the item when it takes the focus.
+    const focusable = element.hasAttribute("tabindex") || element.tabIndex >= 0;
+    const returnFocus = keyboard && focused ? active : focusable ? element : null;
+    menuStoreFor(ui)
+      .getState()
+      .show({
+        menu,
+        target: {
+          part,
+          element,
+          messageId: null,
+          threadId: null,
+          folderId: null,
+          accountId: null,
+          attachment: null,
+          child: false,
+          card: false,
+        },
+        x: Math.round(point?.x ?? rect.left),
+        y: Math.round(point?.y ?? rect.bottom),
+        returnFocus,
+        keyboard,
+      });
     return true;
   };
 
@@ -156,35 +215,28 @@ export function usePimContextMenu(
     if (event.defaultPrevented) return;
     // A keyboard-invoked event (the menu key) has no pointer position.
     const keyboard = event.clientX === 0 && event.clientY === 0 && event.button !== 2;
-    if (show(event.target, keyboard ? null : { x: event.clientX, y: event.clientY })) {
-      event.preventDefault();
-    }
+    const point = keyboard ? null : { x: event.clientX, y: event.clientY };
+    if (show(event.target, point, keyboard)) event.preventDefault();
   };
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (!opensContextMenu(layout, comboFromEvent(event))) return false;
-    if (!show(event.target, null)) return false;
+    if (!show(event.target, null, true)) return false;
     event.preventDefault();
     event.stopPropagation();
     return true;
   };
-  const menu =
-    open === null
-      ? null
-      : createPortal(
-          <ContextMenu
-            items={menuEntries(open.entries, "pimItemMenu")}
-            label={open.label}
-            x={open.x}
-            y={open.y}
-            focusOnOpen
-            onRun={(action, args) => void dispatch(action, args)}
-            onClose={(refocus) => {
-              const back = open.item;
-              setOpen(null);
-              if (refocus && back.isConnected) back.focus();
-            }}
-          />,
-          open.item.closest('[data-part="app"]') ?? document.body,
-        );
-  return { onContextMenu, onKeyDown, menu };
+  const openBelow = (element: HTMLElement, keyboard: boolean) => {
+    const rect = element.getBoundingClientRect();
+    return show(element, { x: rect.left, y: rect.bottom }, keyboard);
+  };
+  return { onContextMenu, onKeyDown, openBelow };
+}
+
+/** Whether the open context menu was opened on `element` (a "…" button's `aria-expanded`). */
+export function useMenuOpenOn(element: HTMLElement | null): boolean {
+  const ui = useUiStoreApi();
+  return useStore(
+    menuStoreFor(ui),
+    (s) => element !== null && s.open !== null && s.open.target.element === element,
+  );
 }

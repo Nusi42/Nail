@@ -25,6 +25,7 @@ import {
   REMOVE_CALENDAR_DIALOG,
   SOURCES_DIALOG,
 } from "./names";
+import { renderWithMenus } from "./menuTesting";
 import { pimStoreFor } from "./store";
 import { closeGuardOf, MAIN_GUARD } from "../../layout/closeGuard";
 import { must } from "../../test/must";
@@ -187,71 +188,19 @@ describe("calendar list widget", () => {
     );
   });
 
-  it("opens the … menu from the keyboard, recolours and shows a hidden calendar", async () => {
-    const user = userEvent.setup({ delay: null });
-    const env = createEnv();
-    for (const c of pimOf(env).calendars) if (c.id === "cal-personal") c.settings.visible = false;
-    renderNode(widget("calendar-list"), env);
-    const button = await screen.findByRole("button", { name: "Actions for Personal" });
-    button.focus();
-    await user.keyboard("{ArrowDown}");
-    const menu = screen.getByRole("menu", { name: "Actions for Personal" });
-    expect(within(menu).getByRole("menuitem", { name: "Settings…" })).toHaveFocus();
-    expect(within(menu).getByRole("menuitem", { name: "Remove…" })).toBeInTheDocument();
-    // Arrow keys move, Escape closes and returns to the button.
-    await user.keyboard("{ArrowDown}");
-    expect(within(menu).getByRole("menuitem", { name: "Show in the calendar" })).toHaveFocus();
-    await user.keyboard("{End}");
-    expect(within(menu).getByRole("menuitem", { name: "Remove…" })).toHaveFocus();
-    await user.keyboard("{Escape}");
-    expect(screen.queryByRole("menu")).toBeNull();
-    expect(button).toHaveFocus();
-    expect(button).toHaveAttribute("aria-expanded", "false");
-
-    await user.click(button);
-    const colours = within(screen.getByRole("menu")).getAllByRole("menuitemradio");
-    expect(colours.map((c) => c.textContent)).toEqual([
-      "Blue",
-      "Cyan",
-      "Green",
-      "Amber",
-      "Orange",
-      "Red",
-      "Pink",
-      "Purple",
-      "Slate",
-    ]);
-    await user.click(screen.getByRole("menuitemradio", { name: "Purple" }));
-    await waitFor(() => {
-      expect(pimOf(env).calendars.find((c) => c.id === "cal-personal")?.settings.color).toBe(
-        "#9333ea",
-      );
-    });
-    await user.click(screen.getByRole("button", { name: "Actions for Personal" }));
-    expect(screen.getByRole("menuitemradio", { name: "Purple" })).toHaveAttribute(
-      "aria-checked",
-      "true",
-    );
-    await user.click(screen.getByRole("menuitem", { name: "Show in the calendar" }));
-    await waitFor(() => {
-      expect(pimOf(env).calendars.find((c) => c.id === "cal-personal")?.settings.visible).toBe(
-        true,
-      );
-    });
-  });
-
-  it("closes a menu on a click elsewhere and offers unsubscribing for a subscription", async () => {
+  it("offers no new calendars in the subscriptions' + menu and closes it on a click elsewhere", async () => {
     const user = userEvent.setup({ delay: null });
     const env = createEnv();
     renderNode(widget("calendar-list"), env);
-    await user.click(await screen.findByRole("button", { name: "Actions for Public holidays" }));
-    expect(screen.getByRole("menuitem", { name: "Unsubscribe…" })).toBeInTheDocument();
-    expect(screen.queryByRole("menuitem", { name: "Remove…" })).toBeNull();
-    await user.click(document.body);
-    expect(screen.queryByRole("menu")).toBeNull();
     // The subscriptions' "+" menu: no new calendars there.
-    await user.click(screen.getByRole("button", { name: "Add to Subscriptions" }));
-    expect(screen.queryByRole("menuitem", { name: "New calendar" })).toBeNull();
+    const subscriptions = await screen.findByRole("button", { name: "Add to Subscriptions" });
+    for (const close of [() => user.click(document.body), null]) {
+      await user.click(subscriptions);
+      expect(screen.queryByRole("menuitem", { name: "New calendar" })).toBeNull();
+      if (close === null) break;
+      await close();
+      expect(screen.queryByRole("menu")).toBeNull();
+    }
     await user.click(screen.getByRole("menuitem", { name: "New subscription…" }));
     expect(windows(env)).toContain(SOURCES_DIALOG);
     await user.click(screen.getByRole("button", { name: "Add to Work calendars" }));
@@ -296,7 +245,7 @@ describe("calendar list widget", () => {
   it("edits a calendar's settings in the settings dialog", async () => {
     const user = userEvent.setup({ delay: null });
     const env = createEnv();
-    renderNode(widget("calendar-list"), env);
+    renderWithMenus(widget("calendar-list"), env);
     await user.click(await screen.findByRole("button", { name: "Actions for Work" }));
     await user.click(screen.getByRole("menuitem", { name: "Settings…" }));
     expect(windows(env)).toContain(CALENDAR_SETTINGS_DIALOG);
@@ -324,7 +273,7 @@ describe("calendar list widget", () => {
   it("removes a local calendar and unsubscribes from a subscription after asking", async () => {
     const user = userEvent.setup({ delay: null });
     const env = createEnv();
-    renderNode(widget("calendar-list"), env);
+    renderWithMenus(widget("calendar-list"), env);
     await user.click(await screen.findByRole("button", { name: "Actions for Personal" }));
     await user.click(screen.getByRole("menuitem", { name: "Remove…" }));
     expect(windows(env)).toContain(REMOVE_CALENDAR_DIALOG);

@@ -1,8 +1,10 @@
 /**
  * The `calendar-list` widget (M5b, WP164): calendars and task lists grouped
  * by source (`calendarGroups.ts`). Each row is a colour square — the switch
- * that shows or hides the calendar in the views — the name, and a "…" menu
- * (settings, show / hide, colour, remove or unsubscribe); each group header
+ * that shows or hides the calendar in the views — the name, and a "…" button
+ * opening the row's menu (settings, show / hide, colour, remove or
+ * unsubscribe; since R10 the layout's `context:calendar-list.calendar`, also
+ * on a right-click, the menu key and Shift+F10, ADR 0264); each group header
  * has a "+" menu (new calendar, new task list, new subscription, the
  * sources dialog, import). Creating, editing and removing happen in the
  * dialogs of `CalendarDialogs.tsx`, not in inline forms.
@@ -21,18 +23,20 @@ import { useT } from "../../i18n/I18nProvider";
 import { optionBool, optionString, type WidgetProps } from "../../layout/widgetRegistry";
 import { useGeometry } from "../../theme/ThemeProvider";
 import { Icon } from "../../widgets/Icon";
-import { calendarGroups, isTaskList, removalOf, type CalendarGroup } from "./calendarGroups";
-import { CALENDAR_COLORS, isCssColor, paletteColorOf, swatchDeclarations } from "./colors";
-import { Problem, colorOf, geomId, problemOf, useChangeContext } from "./common";
 import {
-  CALENDAR_SETTINGS_DIALOG,
-  IMPORT_DIALOG,
-  NEW_CALENDAR_DIALOG,
-  REMOVE_CALENDAR_DIALOG,
-  SOURCES_DIALOG,
-} from "./names";
-import { PimMenu, type PimMenuEntry } from "./PimMenu";
-import { pimWrite, useCalendars, usePimSources } from "./queries";
+  calendarGroups,
+  isTaskList,
+  removalOf,
+  type CalendarGroup,
+  type Removal,
+} from "./calendarGroups";
+import { isCssColor, swatchDeclarations } from "./colors";
+import { Problem, colorOf, geomId, problemOf, useChangeContext } from "./common";
+import { askRemoveCalendar, editCalendarSettings, saveCalendar } from "./itemCommands";
+import { subjectRef } from "./menuSubjects";
+import { IMPORT_DIALOG, NEW_CALENDAR_DIALOG, SOURCES_DIALOG } from "./names";
+import { PimMenu, useMenuOpenOn, usePimContextMenu, type PimMenuEntry } from "./PimMenu";
+import { useCalendars, usePimSources } from "./queries";
 import { sourceName } from "./Sources";
 import { DueTasks } from "./DueTasks";
 import { useCalendarZones } from "./viewHooks";
@@ -73,11 +77,7 @@ export function CalendarListView({
   const save = async (calendar: Calendar, settings: Calendar["settings"]) => {
     setProblem(null);
     try {
-      await pimWrite(
-        ctx,
-        { type: "UpdateCalendar", calendar_id: calendar.id, settings },
-        "CalendarSaved",
-      );
+      await saveCalendar(ctx, calendar, settings);
     } catch (error) {
       setProblem(problemOf(error));
     }
@@ -152,65 +152,7 @@ export function CalendarListView({
     },
   ];
 
-  const editSettings = (calendar: Calendar) => {
-    pim().editCalendar(calendar.id);
-    open(CALENDAR_SETTINGS_DIALOG);
-  };
-  const askRemove = (calendar: Calendar) => {
-    pim().setRemoveCalendar(calendar.id);
-    open(REMOVE_CALENDAR_DIALOG);
-  };
-
-  const rowEntries = (calendar: Calendar): PimMenuEntry[] => {
-    const removal = removalOf(calendar, sourceList);
-    const current = paletteColorOf(calendar.settings.color);
-    const visible = calendar.settings.visible;
-    return [
-      {
-        type: "item",
-        id: "settings",
-        label: t("pim-calendar-settings-open"),
-        icon: "settings",
-        onSelect: () => {
-          editSettings(calendar);
-        },
-      },
-      {
-        type: "item",
-        id: "visibility",
-        label: visible ? t("pim-calendar-hide") : t("pim-calendar-show"),
-        icon: visible ? "eye-off" : "eye",
-        onSelect: () => void save(calendar, { ...calendar.settings, visible: !visible }),
-      },
-      { type: "header", id: "colors", label: t("pim-calendar-color-label") },
-      ...CALENDAR_COLORS.map((color): PimMenuEntry => ({
-        type: "item",
-        id: `color-${color.id}`,
-        label: t(`pim-color-${color.id}`),
-        color: color.value,
-        checked: current?.id === color.id,
-        onSelect: () => void save(calendar, { ...calendar.settings, color: color.value }),
-      })),
-      ...(removal !== null
-        ? ([
-            { type: "separator", id: "sep-remove" },
-            {
-              type: "item",
-              id: "remove",
-              label:
-                removal === "unsubscribe"
-                  ? t("pim-calendar-unsubscribe-menu")
-                  : t("pim-calendar-remove-menu"),
-              icon: "trash",
-              danger: true,
-              onSelect: () => {
-                askRemove(calendar);
-              },
-            },
-          ] satisfies PimMenuEntry[])
-        : []),
-    ];
-  };
+  const contextMenu = usePimContextMenu();
 
   const Root = landmark ? "section" : "div";
   return (
@@ -219,6 +161,8 @@ export function CalendarListView({
       data-actions={asButtons ? "buttons" : "menu"}
       role={landmark ? undefined : "group"}
       aria-label={t("pim-calendars-label")}
+      onContextMenu={contextMenu.onContextMenu}
+      onKeyDown={contextMenu.onKeyDown}
     >
       {groups.map((group) => {
         const label = groupLabel(group);
@@ -252,15 +196,9 @@ export function CalendarListView({
                     calendar={calendar}
                     color={colorOf(calendars.data, calendar.id, null)}
                     asButtons={asButtons}
-                    entries={rowEntries(calendar)}
-                    removable={removalOf(calendar, sourceList) !== null}
+                    removal={removalOf(calendar, sourceList)}
                     onToggle={(visible) => void save(calendar, { ...calendar.settings, visible })}
-                    onSettings={() => {
-                      editSettings(calendar);
-                    }}
-                    onRemove={() => {
-                      askRemove(calendar);
-                    }}
+                    onMenu={contextMenu.openBelow}
                   />
                 ))}
               </ul>
@@ -278,24 +216,18 @@ interface RowProps {
   /** The colour it is shown in (`colorOf`: kept apart from the other visible calendars'). */
   color: string | null;
   asButtons: boolean;
-  entries: readonly PimMenuEntry[];
-  removable: boolean;
+  /** How it can be removed (`null`: not at all). */
+  removal: Removal;
   onToggle: (visible: boolean) => void;
-  onSettings: () => void;
-  onRemove: () => void;
+  /** Opens the row's menu under the "…" button (`keyboard`: activated with a key). */
+  onMenu: (button: HTMLElement, keyboard: boolean) => void;
 }
 
-function CalendarRow({
-  calendar,
-  color,
-  asButtons,
-  entries,
-  removable,
-  onToggle,
-  onSettings,
-  onRemove,
-}: RowProps) {
+function CalendarRow({ calendar, color, asButtons, removal, onToggle, onMenu }: RowProps) {
   const t = useT();
+  const ctx = useChangeContext();
+  const [row, setRow] = useState<HTMLLIElement | null>(null);
+  const menuOpen = useMenuOpenOn(row);
   const geom = geomId("toggle", calendar.id);
   useGeometry(geom, swatchDeclarations(color));
   const name = calendar.settings.name;
@@ -303,11 +235,16 @@ function CalendarRow({
     calendar.settings.visible ? null : "hidden",
     calendar.read_only ? "read-only" : null,
   ].filter(Boolean);
+  const register = subjectRef({ kind: "calendar", calendar, removal });
   return (
     <li
       data-part="calendar-list.item"
       data-calendar={calendar.id}
       data-state={states.join(" ") || undefined}
+      ref={(element) => {
+        register(element);
+        setRow(element);
+      }}
     >
       <label data-part="calendar-list.label">
         <input
@@ -331,31 +268,48 @@ function CalendarRow({
             data-variant="icon"
             aria-label={t("pim-calendar-settings-of", { name })}
             title={t("pim-calendar-settings-of", { name })}
-            onClick={onSettings}
+            onClick={() => {
+              editCalendarSettings(ctx, calendar);
+            }}
           >
             <Icon name="settings" part="form.button.icon" />
           </button>
-          {removable && (
+          {removal !== null && (
             <button
               type="button"
               data-part="form.button"
               data-variant="icon"
               aria-label={t("common-remove-named", { name })}
               title={t("common-remove-named", { name })}
-              onClick={onRemove}
+              onClick={() => {
+                askRemoveCalendar(ctx, calendar);
+              }}
             >
               <Icon name="trash" part="form.button.icon" />
             </button>
           )}
         </span>
       ) : (
-        <PimMenu
-          label={t("pim-calendar-actions-of", { name })}
-          icon="ellipsis"
-          field="calendar-actions"
-          part="calendar-list.menu"
-          entries={entries}
-        />
+        // The row's right-click menu (`context:calendar-list.calendar`), under the button.
+        <button
+          type="button"
+          data-part="calendar-list.menu"
+          data-field="calendar-actions"
+          aria-label={t("pim-calendar-actions-of", { name })}
+          title={t("pim-calendar-actions-of", { name })}
+          aria-haspopup="menu"
+          aria-expanded={menuOpen}
+          onClick={(event) => {
+            onMenu(event.currentTarget, event.detail === 0);
+          }}
+          onKeyDown={(event) => {
+            if (event.key !== "ArrowDown") return;
+            event.preventDefault();
+            onMenu(event.currentTarget, true);
+          }}
+        >
+          <Icon name="ellipsis" part="calendar-list.menu.icon" />
+        </button>
       )}
     </li>
   );

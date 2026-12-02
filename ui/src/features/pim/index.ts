@@ -80,8 +80,9 @@ export {
   SOURCES_DIALOG,
   TASK_DIALOG,
 } from "./names";
-import { r10PimActions } from "./r10";
+import { pimMenuActionInfo, pimMenuSources, r10PimActions } from "./r10";
 export { pimStoreFor } from "./store";
+export { menuSubject } from "./menuSubjects";
 export { loadPimEditors } from "./lazyDialogs";
 
 /** The core's PIM events (sources, collections, items, reminders, queue). */
@@ -143,7 +144,7 @@ const hasMessage = (ctx: ActionContext) => ctx.store.getState().selectedMessageI
 
 /** Action ids → handlers. */
 export const actions: Feature["actions"] = {
-  // R10 (ADR 0264): disabled until the package implements them.
+  // R10 (ADR 0264): the event, contact, task and calendar menus' actions.
   ...r10PimActions,
   /** Shows today in the calendar views. */
   "calendar.goto-today": {
@@ -258,8 +259,13 @@ export const actions: Feature["actions"] = {
   },
 };
 
+/** Dynamic submenus of the PIM menus (R10: a calendar's colours). */
+export const menuSources: NonNullable<Feature["menuSources"]> = pimMenuSources;
+
 /** Command-palette descriptions of the actions the palette does not describe itself (`pim-actions.ftl`). */
 export const actionInfo: Readonly<Record<string, ActionInfo>> = {
+  // R10: the item menus' actions stay out of the palette.
+  ...pimMenuActionInfo,
   [NEW_EVENT_FROM_TEXT_ACTION]: {
     title: "pim-act-from-text-title",
     keywords: "pim-act-from-text-keywords",

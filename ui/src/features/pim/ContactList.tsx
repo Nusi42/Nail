@@ -6,7 +6,8 @@
  * Keyboard: Up / Down / Home / End move (and show) the contact, Shift +
  * arrows extend the selection, Space toggles a contact in the selection,
  * Enter edits it, Delete deletes the selection; a right-click, the menu key
- * or Shift+F10 open a contact's menu (Open, Edit, Delete; R8, ADR 0251).
+ * or Shift+F10 open a contact's menu (R8, ADR 0251; since R10 the layout's
+ * `context:contacts.row`, ADR 0264).
  * Options: `address-books` (ids), `page-size` (default 200), `header`
  * (M5b review: the Contacts view's header — the title, the search, "New
  * contact" as the primary button and a "More" menu with Groups, Find
@@ -36,6 +37,8 @@ import { Icon } from "../../widgets/Icon";
 import { gestureOf, pick, stepFrom, type SelectGesture } from "../../widgets/listSelection";
 import { Problem, problemOf, useChangeContext, BookOptions } from "./common";
 import { CONTACT_DIALOG, GROUPS_DIALOG, MERGE_DIALOG } from "./names";
+import { editContact } from "./itemCommands";
+import { subjectRef } from "./menuSubjects";
 import { PimMenu, usePimContextMenu, type PimMenuEntry } from "./PimMenu";
 import { useAddressBooks, useContactGroups, useContactSearch, useContacts } from "./queries";
 import { usePim, usePimStore } from "./store";
@@ -129,59 +132,7 @@ export function ContactList({ node }: WidgetProps) {
     });
   };
 
-  const editContact = (id: string) => {
-    pim.getState().editContact({ mode: "edit", contactId: id });
-    ctx.store.getState().openWindow(CONTACT_DIALOG);
-  };
-  const contactMenu = usePimContextMenu((target) => {
-    const item = target.closest<HTMLElement>('[data-part="contact-list.item"]');
-    const contact = contacts.find((c) => c.id === item?.dataset.contact);
-    if (!item || !contact) return null;
-    const name = contactLabel(contact) ?? t("pim-contact-unnamed");
-    const entries: PimMenuEntry[] = [
-      {
-        type: "item",
-        id: "open",
-        label: t("common-open"),
-        icon: "eye",
-        onSelect: () => {
-          show(contact.id, "single");
-        },
-      },
-      {
-        type: "item",
-        id: "edit",
-        label: t("common-edit"),
-        icon: "pencil",
-        onSelect: () => {
-          editContact(contact.id);
-        },
-      },
-    ];
-    if (!contact.read_only) {
-      entries.push(
-        { type: "separator", id: "sep-delete" },
-        {
-          type: "item",
-          id: "delete",
-          label: t("common-delete-ask"),
-          icon: "trash",
-          danger: true,
-          onSelect: () => {
-            askDeleteContacts(ctx, t, {
-              ids: [contact.id],
-              name,
-              onDeleted: () => {
-                pim.getState().setSelectedContacts([]);
-                pim.getState().showContact(null);
-              },
-            });
-          },
-        },
-      );
-    }
-    return { label: t("pim-calendar-actions-of", { name }), entries, item };
-  });
+  const contactMenu = usePimContextMenu();
 
   const onKeyDown = (event: KeyboardEvent<HTMLUListElement>) => {
     if (contactMenu.onKeyDown(event)) return;
@@ -206,7 +157,7 @@ export function ContactList({ node }: WidgetProps) {
         return;
       case "Enter":
         event.preventDefault();
-        editContact(active);
+        editContact(ctx, active);
         return;
       case "Delete":
         event.preventDefault();
@@ -385,8 +336,6 @@ export function ContactList({ node }: WidgetProps) {
           onKeyDown={onKeyDown}
           onContextMenu={contactMenu.onContextMenu}
         >
-          {/* A portal: nothing of it is inside the list. */}
-          {contactMenu.menu}
           {contacts.map((c) => {
             const selected = selection.includes(c.id);
             const states = [
@@ -402,13 +351,14 @@ export function ContactList({ node }: WidgetProps) {
                 data-part="contact-list.item"
                 data-contact={c.id}
                 data-state={states.join(" ") || undefined}
+                ref={subjectRef({ kind: "contact", contact: c })}
                 aria-selected={selected}
                 tabIndex={c.id === active ? 0 : -1}
                 onClick={(e) => {
                   onClick(e, c.id);
                 }}
                 onDoubleClick={() => {
-                  editContact(c.id);
+                  editContact(ctx, c.id);
                 }}
               >
                 <span

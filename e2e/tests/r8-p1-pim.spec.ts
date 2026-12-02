@@ -94,8 +94,15 @@ test("events, contacts and tasks have right-click menus", async ({ page }) => {
   const calendar = await openCalendar(page, { agenda: true });
   const event = eventChip(calendar, "Team sync");
   await event.click({ button: "right" });
-  const eventMenu = page.getByRole("menu", { name: /^Actions for Team sync/ });
-  await expect(eventMenu.getByRole("menuitem")).toHaveText(["Open", "Edit", "Delete"]);
+  // R10: the layout's `context:calendar.event`.
+  const eventMenu = page.getByRole("menu", { name: "Event actions" });
+  await expect(eventMenu.getByRole("menuitem")).toHaveText([
+    "Open",
+    "Edit…",
+    "Duplicate",
+    "Print the event…",
+    "Delete",
+  ]);
   // The menu is themed like the app: the UI face, not the browser's default serif.
   const fonts = await eventMenu.getByRole("menuitem", { name: "Open" }).evaluate((item) => ({
     item: getComputedStyle(item).fontFamily,
@@ -115,8 +122,14 @@ test("events, contacts and tasks have right-click menus", async ({ page }) => {
   const contacts = await showView(page, "Contacts");
   const grace = contacts.getByRole("option", { name: /Grace Hopper/ }).first();
   await grace.click({ button: "right" });
-  const contactMenu = page.getByRole("menu", { name: /^Actions for Grace Hopper/ });
-  await expect(contactMenu.getByRole("menuitem")).toHaveText(["Open", "Edit", "Delete…"]);
+  const contactMenu = page.getByRole("menu", { name: "Contact actions" });
+  await expect(contactMenu.getByRole("menuitem")).toHaveText([
+    "Open",
+    "Edit…",
+    "New message",
+    "Merge contacts",
+    "Delete…",
+  ]);
   // The menu handles Escape once it holds the focus.
   await expect(contactMenu.getByRole("menuitem", { name: "Open" })).toBeFocused();
   await page.keyboard.press("Escape");
@@ -131,8 +144,8 @@ test("events, contacts and tasks have right-click menus", async ({ page }) => {
   const task = tasks.getByRole("treeitem", { name: /Water the plants/ });
   await task.focus();
   await page.keyboard.press("Shift+F10");
-  const taskMenu = page.getByRole("menu", { name: /^Actions for Water the plants/ });
-  await taskMenu.getByRole("menuitem", { name: /as done/ }).click();
+  const taskMenu = page.getByRole("menu", { name: "Task actions" });
+  await taskMenu.getByRole("menuitem", { name: "Mark as complete" }).click();
   await expect(task).toBeHidden();
 });
 

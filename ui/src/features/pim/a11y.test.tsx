@@ -25,6 +25,7 @@ import { dialogs, loadPimEditors } from ".";
 import { fireReminder } from "./mock";
 import { DIALOGS } from "./names";
 import { PimToasts } from "./Reminders";
+import { renderWithMenus } from "./menuTesting";
 import { pimStoreFor } from "./store";
 import { VIEW_KINDS } from "./time";
 import { THEME_DENSITY_CASES, builtinTheme } from "../../test/themes";
@@ -268,17 +269,14 @@ describe("axe: calendar, contacts and tasks in every theme (M5b)", () => {
       }
       const user = userEvent.setup({ delay: null });
       const env = createEnv();
-      const { container } = renderWithProviders(
-        <>
-          <NodeView node={widget("calendar-list")} path="t/0" />
-          <NodeView node={widget("pim-settings")} path="t/1" />
-        </>,
+      const { container } = renderWithMenus(
+        [widget("calendar-list"), widget("pim-settings")],
         env,
         { theme },
       );
       await settle(env);
       await user.click(must(screen.getAllByRole("button", { name: "Actions for Work" })[0]));
-      expect(screen.getByRole("menu", { name: "Actions for Work" })).toBeInTheDocument();
+      expect(await screen.findByRole("menu", { name: "Calendar actions" })).toBeInTheDocument();
       expect(await violations(container)).toEqual([]);
       await user.keyboard("{Escape}");
       await user.click(must(screen.getAllByRole("button", { name: "Add to On this computer" })[0]));

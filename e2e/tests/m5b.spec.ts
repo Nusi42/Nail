@@ -322,15 +322,17 @@ test("the calendar switches views and recolours a calendar from its menu", async
   const first = list.locator('[data-part="calendar-list.item"]').first();
   const actions = first.getByRole("button", { name: /^Actions for / });
   await actions.click();
-  const menu = page.getByRole("menu");
-  await menu.getByRole("menuitemradio", { name: "Purple" }).click();
+  // R10: the layout's `context:calendar-list.calendar`, the colours in a submenu.
+  const menu = page.getByRole("menu", { name: "Calendar actions" });
+  const colours = page.getByRole("menu", { name: "Colour" });
+  await menu.getByRole("menuitem", { name: "Colour" }).hover();
+  await colours.getByRole("menuitem", { name: "Purple" }).click();
   await expect(menu).toBeHidden();
-  // The "…" menu shows the new colour as chosen.
+  // The colour submenu shows the new colour as chosen.
   await actions.click();
-  await expect(menu.getByRole("menuitemradio", { name: "Purple" })).toHaveAttribute(
-    "aria-checked",
-    "true",
-  );
+  await menu.getByRole("menuitem", { name: "Colour" }).hover();
+  await expect(colours.getByRole("menuitem", { name: "Purple (current)" })).toBeVisible();
+  await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
   await expect(menu).toBeHidden();
 });

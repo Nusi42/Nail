@@ -11,8 +11,8 @@
  *
  * Keyboard: Up / Down move between tasks, Right / Left expand / collapse
  * subtasks, Space completes, Enter opens the editor, Delete deletes; a
- * right-click, the menu key or Shift+F10 open a task's menu (Edit, Mark as
- * done / not done, Delete; R8, ADR 0251).
+ * right-click, the menu key or Shift+F10 open a task's menu (R8, ADR 0251;
+ * since R10 the layout's `context:tasks.row`, ADR 0264).
  */
 import { useId, useRef, useState, type SubmitEvent, type KeyboardEvent } from "react";
 import { TaskListChooser } from "../exchange";
@@ -31,10 +31,11 @@ import { Problem, problemOf, useChangeContext } from "./common";
 import { EmptyState } from "./EmptyState";
 import { formatPimTime } from "./fmt";
 import { openNewTask } from "./newEvent";
-import { TASK_DIALOG } from "./names";
 import { pimWrite, useCalendars, useTasks } from "./queries";
 import { usePim } from "./store";
-import { usePimContextMenu, type PimMenuEntry } from "./PimMenu";
+import { completeTask, deleteTask, editTask } from "./itemCommands";
+import { subjectRef } from "./menuSubjects";
+import { usePimContextMenu } from "./PimMenu";
 import { emptyTaskFields } from "./defaults";
 import { localZone, pimTimeIn } from "./time";
 
@@ -200,13 +201,11 @@ export function TaskList({ node }: WidgetProps) {
     return true;
   });
 
-  const run = async (
-    request: Parameters<typeof pimWrite>[1],
-    expected: Parameters<typeof pimWrite>[2],
-  ) => {
+  /** Runs a write; a refusal shows above the list (`null`). */
+  const attempt = async <T,>(write: () => Promise<T>): Promise<T | null> => {
     setProblem(null);
     try {
-      return await pimWrite(ctx, request, expected);
+      return await write();
     } catch (error) {
       setProblem(problemOf(error));
       return null;
@@ -217,22 +216,23 @@ export function TaskList({ node }: WidgetProps) {
     event.preventDefault();
     const text = title.trim();
     if (!text || !addTarget) return;
-    const saved = await run(
-      {
-        type: "CreateTask",
-        calendar_id: addTarget.id,
-        fields: emptyTaskFields(text),
-        recurrence: null,
-      },
-      "TaskSaved",
+    const saved = await attempt(() =>
+      pimWrite(
+        ctx,
+        {
+          type: "CreateTask",
+          calendar_id: addTarget.id,
+          fields: emptyTaskFields(text),
+          recurrence: null,
+        },
+        "TaskSaved",
+      ),
     );
     if (saved) setTitle("");
   };
 
   const open = (task: Task) => {
-    ctx.pim.getState().showTask(task.id);
-    ctx.pim.getState().editTask({ mode: "edit", taskId: task.id });
-    ctx.store.getState().openWindow(TASK_DIALOG);
+    editTask(ctx, task);
   };
 
   const focusRow = (id: string | undefined) => {
@@ -243,52 +243,9 @@ export function TaskList({ node }: WidgetProps) {
       ?.focus();
   };
 
-  const complete = (task: Task) =>
-    void run({ type: "CompleteTask", task_id: task.id, completed: !isDone(task) }, "TaskSaved");
-  const remove = (task: Task) =>
-    void run({ type: "DeleteTask", task_id: task.id, with_subtasks: true }, "PimDeleted");
-  const taskMenu = usePimContextMenu((element) => {
-    const item = element.closest<HTMLElement>("[data-task]");
-    const task = visible.find((r) => r.task.id === item?.dataset.task)?.task;
-    if (!item || !task) return null;
-    const title = task.fields.title || t("common-no-title");
-    const entries: PimMenuEntry[] = [
-      {
-        type: "item",
-        id: "edit",
-        label: t("common-edit"),
-        icon: "pencil",
-        onSelect: () => {
-          open(task);
-        },
-      },
-    ];
-    if (!task.read_only) {
-      entries.push(
-        {
-          type: "item",
-          id: "complete",
-          label: t(isDone(task) ? "pim-task-reopen" : "pim-task-complete", { title }),
-          icon: isDone(task) ? "rotate-ccw" : "check",
-          onSelect: () => {
-            complete(task);
-          },
-        },
-        { type: "separator", id: "sep-delete" },
-        {
-          type: "item",
-          id: "delete",
-          label: t("common-delete"),
-          icon: "trash",
-          danger: true,
-          onSelect: () => {
-            remove(task);
-          },
-        },
-      );
-    }
-    return { label: t("pim-calendar-actions-of", { name: title }), entries, item };
-  });
+  const complete = (task: Task) => void attempt(() => completeTask(ctx, task, !isDone(task)));
+  const remove = (task: Task) => void attempt(() => deleteTask(ctx, task));
+  const taskMenu = usePimContextMenu();
 
   const onKeyDown = (event: KeyboardEvent<HTMLUListElement>) => {
     if (taskMenu.onKeyDown(event)) return;
@@ -409,8 +366,6 @@ export function TaskList({ node }: WidgetProps) {
           onKeyDown={onKeyDown}
           onContextMenu={taskMenu.onContextMenu}
         >
-          {/* A portal: nothing of it is inside the tree. */}
-          {taskMenu.menu}
           {visible.map(({ task, level, children }) => {
             const done = isDone(task);
             const due = dueMs(task, tz);
@@ -437,6 +392,7 @@ export function TaskList({ node }: WidgetProps) {
                 })}
                 data-part="task-list.item"
                 data-task={task.id}
+                ref={subjectRef({ kind: "task", task })}
                 data-level={level}
                 data-state={states.join(" ") || undefined}
                 tabIndex={task.id === active ? 0 : -1}
@@ -451,12 +407,9 @@ export function TaskList({ node }: WidgetProps) {
                   checked={done}
                   disabled={task.read_only}
                   aria-label={t(done ? "pim-task-reopen" : "pim-task-complete", { title: name })}
-                  onChange={() =>
-                    void run(
-                      { type: "CompleteTask", task_id: task.id, completed: !done },
-                      "TaskSaved",
-                    )
-                  }
+                  onChange={() => {
+                    complete(task);
+                  }}
                 />
                 {children > 0 && (
                   <button

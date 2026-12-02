@@ -427,6 +427,16 @@ layout "default" {
         action "task.complete"    label="@pim-menus.action.task-complete" icon="square-check-big"
         action "task.due-today"   label="@pim-menus.action.task-due-today" icon="calendar-check"
         action "task.delete"      label="@pim-menus.action.task-delete" icon="trash"
+        action "event.accept"     label="@pim-menus.action.event-accept" icon="check"
+        action "event.tentative"  label="@pim-menus.action.event-tentative" icon="circle-question-mark"
+        action "event.decline"    label="@pim-menus.action.event-decline" icon="x"
+        action "calendars.settings" label="@pim-menus.action.calendars-settings" icon="settings"
+        action "calendars.show"   label="@pim-menus.action.calendars-show" icon="eye"
+        action "calendars.hide"   label="@pim-menus.action.calendars-hide" icon="eye-off"
+        action "calendars.color"  label="@pim-menus.action.calendars-color" icon="palette"
+        action "calendars.set-color" label="@pim-menus.action.calendars-set-color" icon="palette"
+        action "calendars.remove" label="@pim-menus.action.calendars-remove" icon="trash"
+        action "calendars.unsubscribe" label="@pim-menus.action.calendars-unsubscribe" icon="trash"
         action "menu.customize"   label="@menus-editor.action.customize" icon="sliders-horizontal"
         // Actions without an entry above get their label from the app; every
         // registered action still has an icon (M5b).
@@ -1028,6 +1038,58 @@ layout "default" {
         item "edit.paste"
         separator
         item "edit.select-all"
+        separator
+        slot "plugins"
+    }
+    // R10: right-click (also Shift+F10 and the menu key) on an event in the
+    // calendar views, a contact, a task and a calendar of the calendar list
+    // (its "…" button opens the same menu). Entries that do not apply to the
+    // item (a read-only event's Delete, answers to an event the user
+    // organizes, a finished task's Complete) are left out.
+    menu "context:calendar.event" {
+        item "event.open"
+        item "event.edit"
+        separator
+        item "event.accept"
+        item "event.tentative"
+        item "event.decline"
+        separator
+        item "event.duplicate"
+        item "print.event"
+        separator
+        item "event.delete"
+        separator
+        slot "plugins"
+    }
+    menu "context:contacts.row" {
+        item "contact.open"
+        item "contact.edit"
+        item "contact.compose"
+        item "contacts.merge"
+        separator
+        item "contact.export"
+        separator
+        item "contact.delete"
+        separator
+        slot "plugins"
+    }
+    menu "context:tasks.row" {
+        item "task.edit"
+        item "task.complete"
+        item "task.due-today"
+        separator
+        item "task.delete"
+        separator
+        slot "plugins"
+    }
+    menu "context:calendar-list.calendar" {
+        item "calendars.settings"
+        item "calendars.show"
+        item "calendars.hide"
+        item "calendars.color"
+        separator
+        item "calendars.remove"
+        item "calendars.unsubscribe"
         separator
         slot "plugins"
     }

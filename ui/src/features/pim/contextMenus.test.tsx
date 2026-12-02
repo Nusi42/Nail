@@ -1,19 +1,35 @@
 /**
- * Right-click menus of PIM items (R8, ADR 0251) against the mock core:
- * events in the calendar views, contacts in the contact list and tasks in
- * the task list. A right-click opens the item's menu at the pointer (the
- * app's layout menu stays away), Shift+F10 opens it from the keyboard on
- * its first item, Up / Down / Escape work like every PIM menu and Escape
- * gives the focus back to the item; the entries run the item's commands.
+ * Right-click menus of PIM items (R8, ADR 0251; from `layout.kdl` since
+ * R10, ADR 0264) against the mock core: events in the calendar views,
+ * contacts in the contact list, tasks in the task list and calendars in
+ * the calendar list. A right-click opens the item's layout menu at the
+ * pointer (the app's own handler stays away), Shift+F10 and the menu key
+ * open it from the keyboard on its first item, Escape gives the focus back
+ * to the item; the entries run the item's actions, and entries that do not
+ * apply to the item are left out.
  */
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { createEnv, renderNode, settleQueries, widget, type Env } from "../../test/harness";
+import { userAddresses } from "../../api/mockAccounts";
+import { createEnv, settleQueries, widget, type Env } from "../../test/harness";
 import { must } from "../../test/must";
-import { CONTACT_DIALOG, DELETE_CONTACTS_DIALOG, EVENT_DIALOG, TASK_DIALOG } from "./names";
+import { PRINT_DIALOG } from "../print";
+import { undoNoticeStoreFor } from "../undo/store";
+import { renderWithMenus } from "./menuTesting";
+import {
+  CALENDAR_SETTINGS_DIALOG,
+  CONTACT_DIALOG,
+  DELETE_CONTACTS_DIALOG,
+  EVENT_DIALOG,
+  MERGE_DIALOG,
+  REMOVE_CALENDAR_DIALOG,
+  TASK_DIALOG,
+} from "./names";
 import { pimStoreFor } from "./store";
+import { dateString, localZone, todayIn } from "./time";
 
 const pimOf = (env: Env) => env.transport.data.features.pim;
+const windows = (env: Env) => env.store.getState().windows;
 
 /** Right-clicks `element` and answers the menu that opened. */
 async function rightClick(element: HTMLElement, name?: string): Promise<HTMLElement> {
@@ -37,26 +53,33 @@ const focus = (element: HTMLElement) => {
   });
 };
 
+/** A fresh env with the `kind` widget and its menus; answers the env and the item named `name`. */
+async function listWith(kind: string, role: "option" | "treeitem", name: RegExp) {
+  const env = createEnv();
+  renderWithMenus(widget(kind), env);
+  return { env, item: await screen.findByRole(role, { name }) };
+}
+
 /** The day view with the demo's lunch. */
 async function dayWithLunch(env: Env): Promise<HTMLElement> {
-  renderNode(widget("calendar", { options: { view: "day" } }), env);
+  renderWithMenus(widget("calendar", { options: { view: "day" } }), env);
   const lunch = await screen.findByRole("button", { name: /Lunch with Grace/ });
   await settleQueries(env);
   return lunch;
 }
 
-describe("right-click menus of PIM items", () => {
-  it("events: Open, Edit and Delete at the pointer; Edit opens the editor", async () => {
+describe("right-click menus of events", () => {
+  it("come from the layout: Open, Edit, Duplicate, Print, Delete; Edit opens the editor", async () => {
     const user = userEvent.setup({ delay: null });
     const env = createEnv();
     const lunch = await dayWithLunch(env);
-    const menu = await rightClick(lunch, "Actions for Lunch with Grace");
-    expect(menuItems(menu)).toEqual(["Open", "Edit", "Delete"]);
-    expect(within(menu).getByRole("menuitem", { name: "Open" })).toHaveFocus();
-    await user.keyboard("{ArrowDown}");
-    expect(within(menu).getByRole("menuitem", { name: "Edit" })).toHaveFocus();
-    await user.keyboard("{Enter}");
-    expect(env.store.getState().windows).toContain(EVENT_DIALOG);
+    const menu = await rightClick(lunch, "Event actions");
+    // Not an invitation: no answers.
+    expect(menuItems(menu)).toEqual(["Open", "Edit…", "Duplicate", "Print the event…", "Delete"]);
+    // The event is the selected one, as after a click.
+    expect(pimStoreFor(env.store).getState().selected?.eventId).toBe("ev-lunch");
+    await user.click(within(menu).getByRole("menuitem", { name: "Edit…" }));
+    expect(windows(env)).toContain(EVENT_DIALOG);
     expect(pimStoreFor(env.store).getState().eventEditor).toMatchObject({
       mode: "edit",
       eventId: "ev-lunch",
@@ -64,13 +87,13 @@ describe("right-click menus of PIM items", () => {
     expect(screen.queryByRole("menu")).toBeNull();
   });
 
-  it("events: Shift+F10 opens the menu on its first item, Escape returns to the card, Delete deletes", async () => {
+  it("Shift+F10 opens the menu on its first item, Escape returns to the card, Delete deletes", async () => {
     const user = userEvent.setup({ delay: null });
     const env = createEnv();
     const lunch = await dayWithLunch(env);
     focus(lunch);
     await user.keyboard("{Shift>}{F10}{/Shift}");
-    const menu = await screen.findByRole("menu", { name: "Actions for Lunch with Grace" });
+    const menu = await screen.findByRole("menu", { name: "Event actions" });
     expect(within(menu).getByRole("menuitem", { name: "Open" })).toHaveFocus();
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("menu")).toBeNull();
@@ -79,64 +102,248 @@ describe("right-click menus of PIM items", () => {
     await waitFor(() => {
       expect(pimOf(env).events.some((e) => e.id === "ev-lunch")).toBe(false);
     });
+    // R9: the deletion can be undone.
+    expect(undoNoticeStoreFor(env.store).getState().notice).toMatchObject({ source: "pim" });
   });
 
-  it("events: the agenda's entries have the same menu", async () => {
+  it("the menu key opens it under the card, on its first item", async () => {
     const env = createEnv();
-    renderNode(widget("calendar", { options: { view: "agenda" } }), env);
-    const lunch = (await screen.findAllByRole("button", { name: /^Lunch with Grace/ }))[0];
-    const menu = await rightClick(must(lunch), "Actions for Lunch with Grace");
-    expect(menuItems(menu)).toEqual(["Open", "Edit", "Delete"]);
+    const lunch = await dayWithLunch(env);
+    focus(lunch);
+    // A keyboard `contextmenu` has no pointer position.
+    fireEvent.contextMenu(lunch, { clientX: 0, clientY: 0, button: 0 });
+    const menu = await screen.findByRole("menu", { name: "Event actions" });
+    expect(within(menu).getByRole("menuitem", { name: "Open" })).toHaveFocus();
   });
 
-  it("events: Open shows the quick look; a read-only event's menu has no Delete", async () => {
+  it("the agenda's entries have the same menu; Open shows the quick look", async () => {
     const user = userEvent.setup({ delay: null });
     const env = createEnv();
-    must(pimOf(env).events.find((e) => e.id === "ev-lunch")).read_only = true;
-    const lunch = await dayWithLunch(env);
-    const menu = await rightClick(lunch);
-    expect(menuItems(menu)).toEqual(["Open", "Edit"]);
+    renderWithMenus(widget("calendar", { options: { view: "agenda" } }), env);
+    const lunch = must((await screen.findAllByRole("button", { name: /^Lunch with Grace/ }))[0]);
+    await settleQueries(env);
+    const menu = await rightClick(lunch, "Event actions");
     await user.click(within(menu).getByRole("menuitem", { name: "Open" }));
     expect(pimStoreFor(env.store).getState().quickLook?.instance.event_id).toBe("ev-lunch");
   });
 
-  it("contacts: Open shows the card, Edit opens the editor, Delete asks first", async () => {
+  it("a read-only event's menu has no Delete", async () => {
+    const env = createEnv();
+    must(pimOf(env).events.find((e) => e.id === "ev-lunch")).read_only = true;
+    const lunch = await dayWithLunch(env);
+    expect(menuItems(await rightClick(lunch))).not.toContain("Delete");
+  });
+
+  it("Duplicate opens the editor on a copy without the people", async () => {
     const user = userEvent.setup({ delay: null });
     const env = createEnv();
-    renderNode(widget("contact-list"), env);
-    const ada = await screen.findByRole("option", { name: /Ada Lovelace/ });
+    const lunch = await dayWithLunch(env);
+    await user.click(within(await rightClick(lunch)).getByRole("menuitem", { name: "Duplicate" }));
+    await waitFor(() => {
+      expect(windows(env)).toContain(EVENT_DIALOG);
+    });
+    const editor = must(pimStoreFor(env.store).getState().eventEditor);
+    expect(editor).toMatchObject({ mode: "new", calendarId: "cal-personal" });
+    expect(editor).toMatchObject({
+      fields: { title: "Lunch with Grace", location: "Canteen", organizer: null, attendees: [] },
+    });
+    const original = must(pimOf(env).events.find((e) => e.id === "ev-lunch"));
+    expect(editor).toMatchObject({ start: original.fields.start, end: original.fields.end });
+  });
+
+  it("Print opens the print dialog for the event", async () => {
+    const user = userEvent.setup({ delay: null });
+    const env = createEnv();
+    const lunch = await dayWithLunch(env);
+    await user.click(
+      within(await rightClick(lunch)).getByRole("menuitem", { name: "Print the event…" }),
+    );
+    expect(windows(env)).toContain(PRINT_DIALOG);
+  });
+
+  it("an invitation offers the answers it does not have yet; Accept answers it", async () => {
+    const user = userEvent.setup({ delay: null });
+    const env = createEnv();
+    const lunch = must(pimOf(env).events.find((e) => e.id === "ev-lunch"));
+    lunch.fields.organizer = { email: "grace@example.org", name: "Grace" };
+    lunch.fields.attendees = [
+      {
+        email: must(userAddresses(env.transport.data)[0]),
+        name: null,
+        role: "required",
+        status: "needs-action",
+        kind: "individual",
+        rsvp: true,
+        delegated_to: [],
+        delegated_from: [],
+      },
+    ];
+    const card = await dayWithLunch(env);
+    const menu = await rightClick(card);
+    expect(menuItems(menu)).toEqual([
+      "Open",
+      "Edit…",
+      "Accept",
+      "Maybe",
+      "Decline",
+      "Duplicate",
+      "Print the event…",
+      "Delete",
+    ]);
+    await user.click(within(menu).getByRole("menuitem", { name: "Accept" }));
+    await waitFor(() => {
+      expect(lunch.fields.attendees[0]?.status).toBe("accepted");
+    });
+    await settleQueries(env);
+    expect(menuItems(await rightClick(card))).not.toContain("Accept");
+  });
+});
+
+describe("right-click menus of contacts", () => {
+  it("Open shows the card, Edit opens the editor, New message writes to the contact, Delete asks", async () => {
+    const user = userEvent.setup({ delay: null });
+    const { env, item: ada } = await listWith("contact-list", "option", /Ada Lovelace/);
     const id = must(ada.dataset.contact);
-    const menu = await rightClick(ada);
-    expect(menu).toHaveAccessibleName(/^Actions for Ada Lovelace/);
-    expect(menuItems(menu)).toEqual(["Open", "Edit", "Delete…"]);
+    const menu = await rightClick(ada, "Contact actions");
+    // Export waits for the core's export of single contacts.
+    expect(menuItems(menu)).toEqual(["Open", "Edit…", "New message", "Merge contacts", "Delete…"]);
+    // The contact is the selection now.
+    expect(pimStoreFor(env.store).getState().selectedContacts).toEqual([id]);
     await user.click(within(menu).getByRole("menuitem", { name: "Open" }));
     expect(pimStoreFor(env.store).getState().contactId).toBe(id);
-    await user.click(within(await rightClick(ada)).getByRole("menuitem", { name: "Edit" }));
-    expect(env.store.getState().windows).toContain(CONTACT_DIALOG);
+    await user.click(within(await rightClick(ada)).getByRole("menuitem", { name: "Edit…" }));
+    expect(windows(env)).toContain(CONTACT_DIALOG);
+    await user.click(within(await rightClick(ada)).getByRole("menuitem", { name: "New message" }));
+    await waitFor(() => {
+      const composers = Object.values(env.store.getState().composers);
+      expect(composers.some((c) => c.to.includes("ada@"))).toBe(true);
+    });
     await user.click(within(await rightClick(ada)).getByRole("menuitem", { name: "Delete…" }));
     // The shared delete question opens; nothing is deleted yet.
-    expect(env.store.getState().windows).toContain(DELETE_CONTACTS_DIALOG);
+    expect(windows(env)).toContain(DELETE_CONTACTS_DIALOG);
     expect(pimOf(env).contacts.some((c) => c.id === id)).toBe(true);
   });
 
-  it("tasks: Edit, Mark as done and Delete; Shift+F10 on the focused task", async () => {
+  it("Shift+F10 on the focused contact; Merge acts on the selection", async () => {
     const user = userEvent.setup({ delay: null });
-    const env = createEnv();
-    renderNode(widget("task-list"), env);
-    const groceries = await screen.findByRole("treeitem", { name: /Buy groceries/ });
+    const { env, item: ada } = await listWith("contact-list", "option", /Ada Lovelace/);
+    const grace = await screen.findByRole("option", { name: /Grace Hopper/ });
+    await user.click(ada);
+    await user.keyboard("{Control>}");
+    await user.click(grace);
+    await user.keyboard("{/Control}");
+    const selected = pimStoreFor(env.store).getState().selectedContacts;
+    expect(selected).toHaveLength(2);
+    focus(grace);
+    await user.keyboard("{Shift>}{F10}{/Shift}");
+    const menu = await screen.findByRole("menu", { name: "Contact actions" });
+    expect(within(menu).getByRole("menuitem", { name: "Open" })).toHaveFocus();
+    await user.click(within(menu).getByRole("menuitem", { name: "Merge contacts" }));
+    expect(windows(env)).toContain(MERGE_DIALOG);
+    expect(pimStoreFor(env.store).getState().mergeIds).toEqual(selected);
+  });
+});
+
+describe("right-click menus of tasks", () => {
+  it("Edit, Mark as complete, Due today and Delete; Shift+F10 on the focused task", async () => {
+    const user = userEvent.setup({ delay: null });
+    const { env, item: groceries } = await listWith("task-list", "treeitem", /Buy groceries/);
     focus(groceries);
     await user.keyboard("{Shift>}{F10}{/Shift}");
-    const menu = await screen.findByRole("menu", { name: "Actions for Buy groceries" });
-    expect(menuItems(menu)).toEqual(["Edit", "Mark “Buy groceries” as done", "Delete"]);
-    await user.click(within(menu).getByRole("menuitem", { name: "Edit" }));
-    expect(env.store.getState().windows).toContain(TASK_DIALOG);
+    const menu = await screen.findByRole("menu", { name: "Task actions" });
+    expect(menuItems(menu)).toEqual(["Edit…", "Mark as complete", "Due today", "Delete"]);
+    await user.click(within(menu).getByRole("menuitem", { name: "Edit…" }));
+    expect(windows(env)).toContain(TASK_DIALOG);
+    const task = () => must(pimOf(env).tasks.find((t) => t.id === "tk-groceries"));
     await user.click(
-      within(await rightClick(groceries)).getByRole("menuitem", { name: /as done/ }),
+      within(await rightClick(groceries)).getByRole("menuitem", { name: "Due today" }),
     );
     await waitFor(() => {
-      expect(must(pimOf(env).tasks.find((t) => t.id === "tk-groceries")).fields.status).toBe(
-        "completed",
+      expect(task().fields.due).toEqual({
+        type: "date",
+        date: dateString(todayIn(localZone())),
+      });
+    });
+    await user.click(
+      within(await rightClick(groceries)).getByRole("menuitem", { name: "Mark as complete" }),
+    );
+    await waitFor(() => {
+      expect(task().fields.status).toBe("completed");
+    });
+  });
+
+  it("Delete deletes the task and offers Undo", async () => {
+    const user = userEvent.setup({ delay: null });
+    const { env, item: groceries } = await listWith("task-list", "treeitem", /Buy groceries/);
+    await user.click(within(await rightClick(groceries)).getByRole("menuitem", { name: "Delete" }));
+    await waitFor(() => {
+      expect(pimOf(env).tasks.some((t) => t.id === "tk-groceries")).toBe(false);
+    });
+    expect(undoNoticeStoreFor(env.store).getState().notice).toMatchObject({
+      action: "task-deleted",
+    });
+  });
+});
+
+describe("right-click menus of the calendar list", () => {
+  it("the … button and a right-click open the calendar's menu; it recolours and shows", async () => {
+    const user = userEvent.setup({ delay: null });
+    const env = createEnv();
+    for (const c of pimOf(env).calendars) if (c.id === "cal-personal") c.settings.visible = false;
+    renderWithMenus(widget("calendar-list"), env);
+    const button = await screen.findByRole("button", { name: "Actions for Personal" });
+    await settleQueries(env);
+    button.focus();
+    await user.keyboard("{ArrowDown}");
+    const menu = await screen.findByRole("menu", { name: "Calendar actions" });
+    expect(button).toHaveAttribute("aria-expanded", "true");
+    expect(menuItems(menu)).toEqual(["Settings…", "Show in the calendar", "Colour", "Remove…"]);
+    expect(within(menu).getByRole("menuitem", { name: "Settings…" })).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(button).toHaveFocus();
+    expect(button).toHaveAttribute("aria-expanded", "false");
+
+    const row = must(button.closest<HTMLElement>('[data-part="calendar-list.item"]'));
+    await user.hover(within(await rightClick(row)).getByRole("menuitem", { name: "Colour" }));
+    const colours = await screen.findByRole("menu", { name: "Colour" });
+    await user.click(within(colours).getByRole("menuitem", { name: "Purple" }));
+    await waitFor(() => {
+      expect(pimOf(env).calendars.find((c) => c.id === "cal-personal")?.settings.color).toBe(
+        "#9333ea",
       );
     });
+    await settleQueries(env);
+    await user.hover(within(await rightClick(row)).getByRole("menuitem", { name: "Colour" }));
+    expect(
+      within(await screen.findByRole("menu", { name: "Colour" })).getByRole("menuitem", {
+        name: "Purple (current)",
+      }),
+    ).toBeInTheDocument();
+    fireEvent.pointerDown(document.body);
+    await user.click(
+      within(await rightClick(row)).getByRole("menuitem", { name: "Show in the calendar" }),
+    );
+    await waitFor(() => {
+      expect(pimOf(env).calendars.find((c) => c.id === "cal-personal")?.settings.visible).toBe(
+        true,
+      );
+    });
+  });
+
+  it("offers settings, unsubscribing for a subscription, and asks before removing", async () => {
+    const user = userEvent.setup({ delay: null });
+    const env = createEnv();
+    renderWithMenus(widget("calendar-list"), env);
+    await user.click(await screen.findByRole("button", { name: "Actions for Public holidays" }));
+    const menu = await screen.findByRole("menu");
+    expect(within(menu).getByRole("menuitem", { name: "Unsubscribe…" })).toBeInTheDocument();
+    expect(within(menu).queryByRole("menuitem", { name: "Remove…" })).toBeNull();
+    await user.click(within(menu).getByRole("menuitem", { name: "Settings…" }));
+    expect(windows(env)).toContain(CALENDAR_SETTINGS_DIALOG);
+    await user.click(screen.getByRole("button", { name: "Actions for Personal" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Remove…" }));
+    expect(windows(env)).toContain(REMOVE_CALENDAR_DIALOG);
+    expect(pimStoreFor(env.store).getState().removeCalendarId).toBe("cal-personal");
   });
 });

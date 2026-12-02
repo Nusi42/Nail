@@ -35,7 +35,9 @@ import { anchorOf } from "../../widgets/Popover";
 import { requestDelete } from "./changes";
 import { Swatch, colorOf, geomId, useChangeContext, useFollowingDay } from "./common";
 import { useDayDrag } from "./dayDrag";
-import { EventItem, useEventMenu, useOpenInstance } from "./EventItem";
+import { EventItem, useOpenInstance } from "./EventItem";
+import { subjectRef } from "./menuSubjects";
+import { usePimContextMenu } from "./PimMenu";
 import { dayDate, formatClock, formatDay, formatHour } from "./fmt";
 import { lengthText } from "./eventLook";
 import { MonthGrid } from "./MonthGrid";
@@ -399,7 +401,7 @@ function AgendaEntry({
         ? t("pim-views-agenda-until", { time: end })
         : start;
   const spoken = row.time === "timed" ? t("common-time-range", { start, end }) : time;
-  const menu = useEventMenu(instance);
+  const menu = usePimContextMenu();
   const states = [
     row.past ? "past" : null,
     instance.my_status === "declined" ? "declined" : null,
@@ -410,6 +412,7 @@ function AgendaEntry({
       type="button"
       data-part={`${part}.entry`}
       data-event={instance.event_id}
+      ref={subjectRef({ kind: "event", instance })}
       data-time={row.time}
       data-state={states.join(" ") || undefined}
       aria-label={t("pim-views-agenda-entry", {
@@ -447,8 +450,6 @@ function AgendaEntry({
       />
       <span data-part={`${part}.title`}>{title}</span>
       {instance.location && <span data-part={`${part}.place`}>{instance.location}</span>}
-      {/* A portal: nothing of it is inside the button. */}
-      {menu.menu}
     </button>
   );
 }
