@@ -2090,6 +2090,65 @@ Open in new window hidden inside a message window, Empty folder's toast counts m
 role's name ("Inbox", not the server's "INBOX"). Follow-ups: the composer's Formatting submenu shows no current
 mode (layout entries have no checked state yet); "Merge contacts" with one contact opens the duplicate search.
 
+### Wave R11 (polish: stale notices, junk keywords, About, follow-ups, stable tests, README media)
+
+Small fixes the maintainer saw after 0.8.15, the open R9 / R10 follow-ups, the flaky tests of `docs/backlog.md`
+"Tests and flaky tests", and the README's pictures re-recorded at the end. Release 0.8.16 (the maintainer asked for
+it). Contract ADR 0269 (next free number).
+
+#### Scope decisions for R11
+
+- **Stale notices:** a notice (toast) belongs to the view or window that raised it; switching views hides it (or
+  ends it), and coming back does not bring an expired one back. One rule for every notice host.
+- **System keywords are not tags:** IMAP system / client keywords (`$Junk`, `$NotJunk`, `Junk`, `NonJunk`,
+  `$Phishing`, `$Forwarded`, `$MDNSent`, `$SubmitPending`, `$Submitted` and the like — one list, one source of
+  truth in the core) are never shown or offered as tags (rows, reader, tag pickers, search suggestions, rules
+  values, MCP / plug-in tag reads); they keep working internally. Existing stores need no migration if the
+  filtering happens where tags are read; decide in the ADR.
+- **About: "Send to → Mail recipient":** the row uses the same real registration check as Settings → Default apps
+  (`default_apps.rs` `mapi_status`: registered DLL, default mail client) — one source; the installer flag goes or
+  is only an input to it. The row appears only where the `simple-mapi` platform feature exists and the facts are
+  known (never in web mode or on Linux / macOS).
+- **About follow-ups (R9):** Open buttons for the install and data folders (a core request that opens only those
+  known folders, desktop only); third-party licences listed in the app (generated at build time from the release's
+  SBOM / dependency data, no network), with the release page as fallback for development builds.
+- **Undo in the confirmation center (R9):** approved writes show Undo there like in the activity log (one shared
+  component).
+- **Save all attachments (R10):** one folder pick, all files saved there (core request `SaveAttachments`; name
+  clashes get a suffix).
+- **Stable tests:** every "Flaky: …" row of `docs/backlog.md` fixed at its cause (no blind timeouts, retries or
+  skips; product races fixed with a regression test), plus the ones seen in R9 / R10 runs (`send.spec.ts`,
+  `vault-recovery.spec.ts:42`, `desktop-health.spec.ts:42`, the WebKit `mail-links` / `p3-card-height` /
+  `remote-content` load failures); each fixed test ten runs in a row under parallel load. Rows that cannot be
+  reproduced stay with a note.
+- **README media:** `npm run readme:media` re-records the README's GIFs and stills in `docs/media` after the UI
+  changes of R9–R11 (rail, account menu, About, menus, undo notices); reviewed before commit.
+- **Release:** "Nail 0.8.16" in the release notes and `CHANGELOG.md`.
+
+#### Packages of R11
+
+- **Contract:** ADR 0269; the system-keyword list in the core (and how tag reads filter it); the
+  `MapiClientStatus` reuse in `InstallationInfo` / About facts; the `OpenKnownFolder` (or similar) and
+  `SaveAttachments` requests; the third-party licence data shape; generated TS; mock answers; release slots.
+- **P1 — core (parallel):** the keyword filter everywhere tags are read (store / core / MCP / plug-ins / search
+  suggestions / rules values), the MAPI status unification (`app/src-tauri` `install.rs` / `default_apps.rs`),
+  `OpenKnownFolder`, `SaveAttachments`, the licence data generated at build time (`scripts/` release tooling or a
+  build script), Rust tests.
+- **P2 — UI (parallel):** the notice ownership rule, the About rows (MAPI row rule, Open buttons, the licences
+  list), Undo in the confirmation center, Save all into one folder, Vitest and e2e `r11-p2-*.spec.ts`.
+- **P3 — stable tests (parallel):** the flaky rows and the R9 / R10 flakes: e2e specs and `e2e/support`, the
+  flaky Rust tests' files and the races they expose (product fixes coordinated with P1 / P2 in the report),
+  `scripts/` test tooling.
+- **Integration:** rebase, renumber ADRs, overlaps, API and snapshots once, release notes, docs, memory
+  `r11-status`, the full suite incl. `npm run e2e` and `npm run visual`, then `npm run readme:media` and a review of
+  the new media before committing them.
+
+Gates: a notice does not follow the user into another view; no `$Junk` / `$NotJunk` (or other system keyword)
+chip or tag anywhere; About's "Send to" row matches Settings → Default apps on Windows and is absent in web mode;
+About opens the install and data folders and lists the third-party licences; Undo works from the confirmation
+center; Save all saves every attachment into one chosen folder; the flaky rows are fixed or noted; the README media
+show the current UI; every suite green.
+
 ## 11. Later milestones (outline; each gets a detailed section before it starts)
 
 - **M2:** detailed in section 7.
