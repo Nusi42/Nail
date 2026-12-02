@@ -5,6 +5,10 @@
  * accounts and times; while pending, approve / deny and — only for kinds
  * that may be relaxed — "always allow". Labels of affected items are
  * mailbox content and shown as plain text.
+ *
+ * An approved write that can be undone shows the activity log's own Undo
+ * (R11, `ChangeUndoControl` of `../mcp/AuditUndo.tsx`) for the log entry
+ * the write left (`approvedWriteEntry`).
  */
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
@@ -13,7 +17,10 @@ import type { Confirmation, ConfirmationDecision, LocalizedMessage } from "../..
 import { DATE_TIME, useDateFormat } from "../../i18n/format";
 import { useT } from "../../i18n/I18nProvider";
 import { useAccounts, useClient } from "../../state/queries";
+import { ChangeUndoControl } from "../mcp/AuditUndo";
+import { useMcpAudit } from "../mcp/queries";
 import {
+  approvedWriteEntry,
   attributionMessage,
   isDestructive,
   isOutgoing,
@@ -38,6 +45,33 @@ export function riskOf(
 ): "destructive" | "outgoing" | "change" {
   if (isDestructive(confirmation.kind)) return "destructive";
   return isOutgoing(confirmation.kind) ? "outgoing" : "change";
+}
+
+/** Undo of an approved write, from its activity-log entry (nothing until it is there). */
+function ApprovedUndo({ confirmation }: { confirmation: Confirmation }) {
+  const t = useT();
+  const actor = confirmation.requested_by.actor;
+  const audit = useMcpAudit(
+    actor.kind === "mcp-client" ? actor.client_id : null,
+    actor.kind === "plugin" ? actor.plugin_id : null,
+  );
+  const entry = approvedWriteEntry(confirmation, audit.data?.pages.flat() ?? []);
+  const { refetch } = audit;
+  const loaded = audit.isSuccess;
+  // The log may be older than the write: read it again once.
+  const missing = loaded && entry === null;
+  useEffect(() => {
+    if (missing) void refetch();
+  }, [missing, refetch]);
+  if (entry?.undo === undefined) return null;
+  return (
+    <ChangeUndoControl
+      undo={entry.undo}
+      label={t("agents-undo-label", {
+        summary: t(confirmation.summary.id, confirmation.summary.args),
+      })}
+    />
+  );
 }
 
 function Changes({ confirmation }: { confirmation: Confirmation }) {
@@ -236,6 +270,7 @@ export function ConfirmationCard({ confirmation, focused = false, onDecided }: P
           )}
         </p>
       )}
+      {confirmation.state === "approved" && <ApprovedUndo confirmation={confirmation} />}
       {confirmation.error && (
         <p data-part="confirmation.error" role="alert">
           {t(confirmation.error.id, confirmation.error.args)}

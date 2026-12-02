@@ -7,6 +7,10 @@
  * no undo and show nothing. The MCP clients' log and the plug-in activity
  * view (the same log, `./AuditLog.tsx`) both use it; the undo itself is the
  * undo feature's (`../undo/run.ts`, which asks first when mail went out).
+ *
+ * `ChangeUndoControl` is the control itself, for any recorded change: the
+ * confirmation center shows it for approved writes too (R11), so both say
+ * and do exactly the same.
  */
 import { useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
@@ -48,7 +52,25 @@ function stateText(undo: ChangeUndo, state: ChangeUndo["state"], locale: string)
   }
 }
 
+/** The activity log's Undo cell of `entry` (nothing for entries without an undo). */
 export function AuditUndo({ entry, call }: { entry: McpAuditEntry; call: string }) {
+  const t = useT();
+  const locale = useLocale();
+  if (entry.undo === undefined) return null;
+  return (
+    <ChangeUndoControl
+      undo={entry.undo}
+      label={t("mcp-audit-undo-label", { call, time: formatAuditTime(entry.at, locale) })}
+    />
+  );
+}
+
+/**
+ * Undo of a recorded change with its state and result (parts
+ * `mcp-audit.undo`, `.state`, `.result`); `label` names what it undoes for
+ * assistive technology.
+ */
+export function ChangeUndoControl({ undo, label }: { undo: ChangeUndo; label: string }) {
   const t = useT();
   const locale = useLocale();
   const id = useId();
@@ -58,8 +80,6 @@ export function AuditUndo({ entry, call }: { entry: McpAuditEntry; call: string 
   const [busy, setBusy] = useState(false);
   const [outcome, setOutcome] = useState<UndoOutcome | null>(null);
   const [now] = useState(Date.now);
-  const undo = entry.undo;
-  if (undo === undefined) return null;
   const state = shownUndoState(undo, now);
   const text = stateText(undo, state, locale);
   const result = outcome === null ? null : outcomeText(outcome);
@@ -85,10 +105,7 @@ export function AuditUndo({ entry, call }: { entry: McpAuditEntry; call: string 
         data-action="undo"
         disabled={blocked && !pressed}
         aria-disabled={blocked && pressed ? true : undefined}
-        aria-label={t("mcp-audit-undo-label", {
-          call,
-          time: formatAuditTime(entry.at, locale),
-        })}
+        aria-label={label}
         aria-describedby={`${id}-state`}
         onClick={() => void run()}
       >

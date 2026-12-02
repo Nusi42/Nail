@@ -8,7 +8,7 @@
  *
  * Contributions: widgets `update-settings` (option `show-installation`),
  * `desktop-settings` (option `show-dev-endpoint`), `default-apps` (option
- * `show-mapi`); dialogs `about-nail`, `first-run`; actions `system.about`,
+ * `show-mapi`); dialogs `about-nail`, `third-party-licences`, `first-run`; actions `system.about`,
  * `system.check-updates`, `system.first-run`, `system.default-apps`,
  * `system.reload`; the
  * effect `FirstRunGate`; for other slots `openProgramDraft` (launch) and
@@ -28,6 +28,7 @@ import { openMailLink } from "../../widgets/ReaderLinks";
 import { DefaultAppsWidget } from "./DefaultApps";
 import { DesktopSettingsWidget } from "./DesktopSettings";
 import { FirstRunDialog, FirstRunGate } from "./FirstRun";
+import { LicencesDialog } from "./ThirdPartyLicences";
 import {
   ABOUT_ACTION,
   ABOUT_DIALOG,
@@ -38,6 +39,7 @@ import {
   DESKTOP_SETTINGS_WIDGET,
   FIRST_RUN_ACTION,
   FIRST_RUN_DIALOG,
+  LICENCES_DIALOG,
   RELOAD_ACTION,
   UPDATE_SETTINGS_WIDGET,
   WHATS_NEW_ACTION,
@@ -149,6 +151,8 @@ export const actionInfo: Readonly<Record<string, ActionInfo>> = {
 export const dialogs: NonNullable<Feature["dialogs"]> = {
   [ABOUT_DIALOG]: AboutNailDialog,
   [FIRST_RUN_DIALOG]: FirstRunDialog,
+  // R11 (ADR 0269): the build's third-party licences, opened from About.
+  [LICENCES_DIALOG]: LicencesDialog,
 };
 
 /**
@@ -160,6 +164,8 @@ export const windows: NonNullable<Feature["windows"]> = {
   // R9: a compact window (about 480 × 520); the facts scroll when they need more room.
   [ABOUT_DIALOG]: { size: { width: 480, height: 520 }, min_size: { width: 380, height: 360 } },
   [FIRST_RUN_DIALOG]: { size: { width: 760, height: 600 }, min_size: { width: 560, height: 440 } },
+  // R11: room for name, version and licence; the list scrolls.
+  [LICENCES_DIALOG]: { size: { width: 560, height: 560 }, min_size: { width: 400, height: 360 } },
 };
 
 /** Keeps the queries fresh: the update status arrives with its event. */

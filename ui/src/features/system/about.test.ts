@@ -9,6 +9,7 @@ import {
   aboutDetailsText,
   aboutLinks,
   aboutRows,
+  matchingPackages,
   versionLine,
   type AboutRowContext,
 } from "./about";
@@ -143,6 +144,54 @@ describe("about rows", () => {
   });
 });
 
+describe("about folders and licences (R11)", () => {
+  const installation: NonNullable<AboutFacts["installation"]> = {
+    version: "0.8.16",
+    kind: "nsis",
+    scope: "per-user",
+    architecture: "x64",
+    install_dir: "/opt/nail",
+    webview_version: null,
+    updates_disabled: null,
+    mapi: null,
+  };
+
+  it("offers Open for the install and data folders in the desktop app only", () => {
+    const desktop = facts({ host: "desktop", installation, data_dir: "/srv/data" });
+    expect(row(desktop, "install-folder")?.folder).toBe("install");
+    expect(row(desktop, "data-folder")?.folder).toBe("data");
+    expect(aboutRows(desktop, ctx).filter((r) => r.folder !== undefined)).toHaveLength(2);
+    // Web mode knows the data folder but cannot open it; the install row is marked.
+    const web = facts({ data_dir: "/srv/nail" });
+    expect(aboutRows(web, ctx).some((r) => r.folder !== undefined)).toBe(false);
+    // The copied text stays the same.
+    expect(aboutDetailsText(desktop, aboutRows(desktop, ctx), ctx.t)).toContain(
+      "system-about-data-folder: /srv/data",
+    );
+  });
+
+  it("finds packages by every word of the search in name, version or licence", () => {
+    const packages = [
+      {
+        name: "serde",
+        version: "1.0.219",
+        licence: "MIT OR Apache-2.0",
+        url: null,
+        ecosystem: "cargo",
+      },
+      { name: "tokio", version: "1.45.0", licence: "MIT", url: null, ecosystem: "cargo" },
+      { name: "react", version: "19.1.0", licence: null, url: null, ecosystem: "npm" },
+    ] as const;
+    const names = (query: string) => matchingPackages(packages, query).map((p) => p.name);
+    expect(names("")).toEqual(["serde", "tokio", "react"]);
+    expect(names("  ")).toEqual(["serde", "tokio", "react"]);
+    expect(names("mit")).toEqual(["serde", "tokio"]);
+    expect(names("APACHE serde")).toEqual(["serde"]);
+    expect(names("19.1")).toEqual(["react"]);
+    expect(names("gpl")).toEqual([]);
+  });
+});
+
 describe("about links and details", () => {
   it("links the release of the version and the licence of the build's source", () => {
     const tagged = aboutLinks(facts({ source_url: "https://example.org/nail/" }));
@@ -158,8 +207,8 @@ describe("about links and details", () => {
       }),
     );
     expect(built.licence).toBe(`${NAIL_SOURCE_URL}/blob/abc1234/LICENSE`);
-    // A development build has no release and no bill of materials.
-    expect(built.thirdParty).toBeNull();
+    // R11: a development build without its own list links its version's release.
+    expect(built.thirdParty).toBe(`${NAIL_SOURCE_URL}/releases/tag/v0.8.14`);
     // The release page is the one the release scripts create.
     expect(tagged.releaseNotes).toBe(releasePage("https://example.org/nail", "0.8.14"));
   });

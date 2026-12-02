@@ -14,6 +14,7 @@ export const systemKeys = {
   all: ["system"] as const,
   installation: ["system", "installation"] as const,
   about: ["system", "about"] as const,
+  licences: ["system", "licences"] as const,
   updates: ["system", "updates"] as const,
   desktop: ["system", "desktop"] as const,
   defaultApps: ["system", "default-apps"] as const,
@@ -46,6 +47,20 @@ function aboutQuery(client: NailClient) {
 /** What "About Nail" shows: the build, the system, the desktop facts. */
 export function useAbout() {
   return useQuery(aboutQuery(useClient()));
+}
+
+/**
+ * The build's third-party packages and their licences (R11, ADR 0269;
+ * every mode): `null` when the build carries no list. Fixed for a build.
+ */
+export function useThirdPartyLicences() {
+  const client = useClient();
+  return useQuery({
+    queryKey: systemKeys.licences,
+    staleTime: "static" as const,
+    queryFn: async () =>
+      (await client.request({ type: "GetThirdPartyLicences" }, "ThirdPartyLicences")).licences,
+  });
 }
 
 /** The About facts, loading them once (for actions, outside React). */

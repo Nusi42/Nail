@@ -38,6 +38,7 @@ import {
   resolveFolder,
   search,
   updateFlags,
+  userFlagChange,
   type MockCore,
 } from "./mockMail";
 import {
@@ -337,7 +338,8 @@ function apply(core: MockCore, ids: MessageId[], action: MailAction): Response {
       return updateFlags(
         core,
         ids,
-        flagChange({ add_tags: action.add, remove_tags: action.remove }),
+        // R11 (ADR 0269): a client's tag change never touches system keywords.
+        userFlagChange(flagChange({ add_tags: action.add, remove_tags: action.remove })),
       );
     case "snooze":
       return answerTriage(core, {

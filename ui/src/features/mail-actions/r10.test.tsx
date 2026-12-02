@@ -336,9 +336,9 @@ describe("attachments, links and addresses", () => {
     expect(isEnabled(env, ATTACHMENT_OPEN_ACTION)).toBe(false);
   });
 
-  it("save all attachments one Save dialog after the other", async () => {
+  /** The first message with a second attachment, in the reader's cache and the mock. */
+  async function withTwoAttachments() {
     const env = await setup();
-    env.transport.data.features.portability.desktop = true;
     renderWithProviders(<MailActionToast />, env);
     const stored = must(env.transport.data.bodies.get(FIRST));
     const second = { ...must(stored.attachments[0]), index: 1, filename: "notes.txt" };
@@ -347,11 +347,48 @@ describe("attachments, links and addresses", () => {
       attachments: [...stored.attachments, second],
     });
     stored.attachments = [...stored.attachments, second];
+    return env;
+  }
+
+  it("save all attachments into one chosen folder (R11)", async () => {
+    const env = await withTwoAttachments();
+    env.transport.data.features.portability.desktop = true;
+    env.transport.data.features.portability.pickAnswers.push("/home/ada/Saved");
     expect(isEnabled(env, ATTACHMENT_SAVE_ALL_ACTION)).toBe(true);
     await runAction(env, ATTACHMENT_SAVE_ALL_ACTION);
-    expect(requestsOf(env, "PickPath")).toHaveLength(2);
-    expect(requestsOf(env, "SaveAttachment").map((r) => r.index)).toEqual([0, 1]);
-    expect(await screen.findByRole("status")).toHaveTextContent("2 attachments saved.");
+    expect(requestsOf(env, "PickPath").map((r) => r.pick.kind)).toEqual(["open-folder"]);
+    expect(
+      requestsOf(env, "SaveAttachments").map((r) => ({ indexes: r.indexes, folder: r.folder })),
+    ).toEqual([{ indexes: [0, 1], folder: "/home/ada/Saved" }]);
+    expect(requestsOf(env, "SaveAttachment")).toEqual([]);
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "2 attachments saved in /home/ada/Saved.",
+    );
+    // Cancelling the folder pick saves nothing.
+    env.transport.data.features.portability.pickAnswers.push(null);
+    await runAction(env, ATTACHMENT_SAVE_ALL_ACTION);
+    expect(requestsOf(env, "SaveAttachments")).toHaveLength(1);
+  });
+
+  it("save all attachments as downloads without the desktop app", async () => {
+    const env = await withTwoAttachments();
+    env.transport.data.features.portability.desktop = false;
+    const created = vi.fn(() => "blob:x");
+    Object.defineProperty(URL, "createObjectURL", { configurable: true, value: created });
+    Object.defineProperty(URL, "revokeObjectURL", { configurable: true, value: vi.fn() });
+    try {
+      await runAction(env, ATTACHMENT_SAVE_ALL_ACTION);
+      expect(requestsOf(env, "SaveAttachments")).toEqual([]);
+      expect(requestsOf(env, "GetMessageAttachment").map((r) => r.index)).toEqual([0, 1]);
+      expect(await screen.findByRole("status")).toHaveTextContent("2 attachments saved.");
+    } finally {
+      Reflect.deleteProperty(URL, "createObjectURL");
+      Reflect.deleteProperty(URL, "revokeObjectURL");
+    }
+  });
+
+  it("save all attachments is off without attachments", async () => {
+    const env = await withTwoAttachments();
     // A message without attachments has nothing to save.
     act(() => {
       env.store.getState().selectMessage(must(inbox(env)[1]).id);

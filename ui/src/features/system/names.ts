@@ -15,6 +15,8 @@ export const DEFAULT_APPS_WIDGET = "default-apps";
 export const ABOUT_DIALOG = "about-nail";
 /** Widget: "About Nail" as a settings section (R9; the dialog's content, so its name). */
 export const ABOUT_WIDGET = ABOUT_DIALOG;
+/** Dialog: the build's third-party packages and their licences (R11, opened from About). */
+export const LICENCES_DIALOG = "third-party-licences";
 /** Dialog: the first-run screen. */
 export const FIRST_RUN_DIALOG = "first-run";
 

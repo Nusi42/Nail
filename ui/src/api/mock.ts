@@ -191,7 +191,9 @@ export class MockTransport extends ClosableTransport implements MockCore {
           folder_id: request.folder_id,
           offset: request.offset,
           total: all.length,
-          messages: all.slice(request.offset, request.offset + request.limit),
+          messages: all
+            .slice(request.offset, request.offset + request.limit)
+            .map(mail.shownMessage),
         };
       }
       case "GetMessage": {
@@ -253,7 +255,7 @@ export class MockTransport extends ClosableTransport implements MockCore {
       case "ListAccountStatuses":
         return { type: "AccountStatuses", statuses: d.statuses.map((s) => ({ ...s })) };
       case "UpdateFlags":
-        return mail.updateFlags(this, request.message_ids, request.change);
+        return mail.updateFlags(this, request.message_ids, mail.userFlagChange(request.change));
       case "MoveMessages":
         return mail.moveMessages(this, request.message_ids, request.target);
       case "DeleteMessages":

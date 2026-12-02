@@ -6,21 +6,17 @@
  * client column, each call named by its operation.
  */
 import { errorMessageIdOf } from "../../api/client";
-import {
-  PLUGIN_AUDIT_NAME_PREFIX,
-  type McpAuditEntry,
-  type McpClientId,
-  type PluginId,
-} from "../../api/generated";
+import type { McpAuditEntry, McpClientId, PluginId } from "../../api/generated";
 import { useLocale, useT } from "../../i18n/I18nProvider";
 import { useMcpAudit } from "./queries";
 import { RefreshButton } from "../../widgets/RefreshButton";
 import { AuditUndo } from "./AuditUndo";
+import { pluginAuditPrefix } from "./auditNames";
 import { formatAuditTime } from "./auditTime";
 
 /** The call's name as the log shows it: a plug-in's without its `plugin:<id> ` prefix. */
 export function callName(entry: McpAuditEntry, pluginId: PluginId | null): string {
-  const prefix = pluginId === null ? null : `${PLUGIN_AUDIT_NAME_PREFIX}${pluginId} `;
+  const prefix = pluginId === null ? null : pluginAuditPrefix(pluginId);
   return prefix !== null && entry.name.startsWith(prefix)
     ? entry.name.slice(prefix.length)
     : entry.name;

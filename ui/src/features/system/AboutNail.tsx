@@ -8,6 +8,12 @@
  * source, licence, third-party licences); and the footer by the ADR 0239
  * roles: Copy details (plain text, "Copied" in a live region) and Close.
  *
+ * R11 (ADR 0269): in the desktop app the install and data folders' rows
+ * have Open (`OpenKnownFolder`: the core opens only Nail's own folders;
+ * a refusal shows below the facts). "Third-party licences" opens the
+ * licences window when the build lists its packages
+ * (`GetThirdPartyLicences`), else it links the release page.
+ *
  * Web mode (`nail serve`, remote UI) shows the same window with the facts
  * the server knows; the desktop-only rows are marked as such.
  *
@@ -16,17 +22,22 @@
  * Opened by the action `system.about` (F1, the account menu, the rail's
  * right-click menu, the palette).
  */
-import { useState, type MouseEvent } from "react";
-import type { AboutFacts } from "../../api/generated";
+import { useState } from "react";
+import {
+  KNOWN_FOLDER_MESSAGE_IDS,
+  type AboutFacts,
+  type KnownFolder,
+  type LocalizedMessage,
+} from "../../api/generated";
 import { errorMessageIdOf, errorMessageOf } from "../../api/client";
 import { useLabel, useLocale, useT } from "../../i18n/I18nProvider";
 import { DATE_TIME, formatDateTime } from "../../i18n/format";
 import type { DialogProps } from "../../layout/dialogRegistry";
 import type { WidgetProps } from "../../layout/widgetRegistry";
-import { useComposeContext } from "../../state/hooks";
 import { usePlatformFeature } from "../../state/platform";
+import { useClient } from "../../state/queries";
+import { useUiStoreApi } from "../../state/uiStore";
 import { DialogFooter } from "../../widgets/dialog";
-import { openMailLink } from "../../widgets/ReaderLinks";
 import {
   aboutDetailsText,
   aboutLinks,
@@ -35,8 +46,10 @@ import {
   type AboutLinks,
   type AboutRow,
 } from "./about";
-import { useAbout } from "./queries";
+import { LICENCES_DIALOG } from "./names";
+import { useAbout, useThirdPartyLicences } from "./queries";
 import { UpdateSection } from "./UpdateSettings";
+import { WebLink } from "./WebLink";
 
 /** The loaded facts with their rows and details text, and "Copy details" with its status. */
 function useAboutState() {
@@ -64,39 +77,110 @@ function useAboutState() {
   return { content, status, copy };
 }
 
+/** Open for a known folder (desktop app); `onProblem` gets the core's refusal, `null` on success. */
+function OpenFolder({
+  folder,
+  onProblem,
+}: {
+  folder: KnownFolder;
+  onProblem: (problem: LocalizedMessage | null) => void;
+}) {
+  const t = useT();
+  const client = useClient();
+  const open = async () => {
+    try {
+      await client.request({ type: "OpenKnownFolder", folder }, "Done");
+      onProblem(null);
+    } catch (error) {
+      onProblem(errorMessageOf(error));
+    }
+  };
+  return (
+    <button
+      type="button"
+      data-part="about-nail.fact.open"
+      data-folder={folder}
+      aria-label={t("system-about-open-folder", { folder: t(KNOWN_FOLDER_MESSAGE_IDS[folder]) })}
+      onClick={() => void open()}
+    >
+      {t("common-open")}
+    </button>
+  );
+}
+
 function Facts({ rows }: { rows: readonly AboutRow[] }) {
   const t = useT();
+  const [problem, setProblem] = useState<LocalizedMessage | null>(null);
   return (
-    <dl data-part="about-nail.facts" aria-label={t("system-about-facts")}>
-      {rows.map((row) => (
-        <div
-          key={row.key}
-          data-part="about-nail.fact"
-          data-fact={row.key}
-          data-state={row.desktopOnly === true ? "desktop-only" : undefined}
-        >
-          <dt data-part="about-nail.fact.label">{row.label}</dt>
-          <dd data-part="about-nail.fact.value" data-kind={row.code === true ? "code" : undefined}>
-            {row.value}
-          </dd>
-        </div>
-      ))}
-    </dl>
+    <>
+      <dl data-part="about-nail.facts" aria-label={t("system-about-facts")}>
+        {rows.map((row) => (
+          <div
+            key={row.key}
+            data-part="about-nail.fact"
+            data-fact={row.key}
+            data-state={row.desktopOnly === true ? "desktop-only" : undefined}
+          >
+            <dt data-part="about-nail.fact.label">{row.label}</dt>
+            <dd
+              data-part="about-nail.fact.value"
+              data-kind={row.code === true ? "code" : undefined}
+            >
+              {row.value}
+              {row.folder !== undefined && (
+                <OpenFolder folder={row.folder} onProblem={setProblem} />
+              )}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      {problem !== null && (
+        <p data-part="about-nail.problem" role="alert">
+          {t(problem.id, problem.args)}
+        </p>
+      )}
+    </>
   );
 }
 
 /** One web link, opened in the browser through the core. */
 function Link({ name, href, label }: { name: string; href: string; label: string }) {
-  const ctx = useComposeContext();
-  const open = (event: MouseEvent<HTMLAnchorElement>) => {
-    event.preventDefault();
-    void openMailLink(ctx, href);
-  };
   return (
     <li data-part="about-nail.links.item">
-      <a data-part="about-nail.link" data-link={name} href={href} onClick={open}>
+      <WebLink part="about-nail.link" name={name} href={href}>
         {label}
-      </a>
+      </WebLink>
+    </li>
+  );
+}
+
+/**
+ * "Third-party licences": the licences window when the build lists its
+ * packages, else the release page (also when the list cannot be read);
+ * nothing while it loads.
+ */
+function ThirdPartyLink({ href }: { href: string }) {
+  const t = useT();
+  const store = useUiStoreApi();
+  const licences = useThirdPartyLicences();
+  if (licences.isPending) return null;
+  if (licences.data === null || licences.data === undefined) {
+    return <Link name="third-party" href={href} label={t("system-about-third-party")} />;
+  }
+  return (
+    <li data-part="about-nail.links.item">
+      <button
+        type="button"
+        data-part="about-nail.link"
+        data-link="third-party"
+        data-kind="button"
+        aria-haspopup="dialog"
+        onClick={() => {
+          store.getState().openWindow(LICENCES_DIALOG);
+        }}
+      >
+        {t("system-about-third-party")}
+      </button>
     </li>
   );
 }
@@ -112,9 +196,7 @@ function Links({ links, licence }: { links: AboutLinks; licence: string }) {
         href={links.licence}
         label={t("system-about-licence-link", { licence })}
       />
-      {links.thirdParty !== null && (
-        <Link name="third-party" href={links.thirdParty} label={t("system-about-third-party")} />
-      )}
+      <ThirdPartyLink href={links.thirdParty} />
     </ul>
   );
 }

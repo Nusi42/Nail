@@ -26,6 +26,7 @@ import { matches, parseQuery, type Searchable } from "./mockSearch";
 import type { Event as NailEvent } from "./generated";
 import { ALL_ACCOUNTS, FOLDER_ROLES } from "./contract";
 import { enqueueOps } from "./mockOps";
+import { userTags } from "./keywords";
 
 /** Roles merged across the members of a virtual account: every special-use role, in the contract's order. */
 export const MERGED_ROLES: readonly FolderRole[] = FOLDER_ROLES;
@@ -243,6 +244,28 @@ export function queue(
   return { type: "Queued", op_ids: ops.map((op) => op.opId) };
 }
 
+/**
+ * A message as the core shows it (R11, ADR 0269): its tags without the
+ * system keywords (`$Junk`, `$Forwarded`, …), which the mock keeps stored
+ * like the core's store.
+ */
+export function shownMessage<M extends MessageSummary>(m: M): M {
+  return { ...m, tags: userTags(m.tags) };
+}
+
+/**
+ * A tag change sent by a client: it never adds or removes a system keyword
+ * (the core's own paths — junk marks, the junk run — call `updateFlags`
+ * with the raw change).
+ */
+export function userFlagChange(change: FlagChange): FlagChange {
+  return {
+    ...change,
+    add_tags: userTags(change.add_tags),
+    remove_tags: userTags(change.remove_tags),
+  };
+}
+
 export function updateFlags(core: MockCore, ids: MessageId[], change: FlagChange): Response {
   const targets = findMessages(core.data, ids);
   if (!targets) return errorResponse("not_found", "message not found");
@@ -444,7 +467,11 @@ export function getThread(d: MockData, threadId: string): Response {
     .filter((m) => threadKey(m) === threadId)
     .sort((a, b) => Date.parse(a.date) - Date.parse(b.date));
   if (messages.length === 0) return errorResponse("not_found", `thread ${threadId} not found`);
-  return { type: "Thread", thread: summarize(d, threadId, messages), messages };
+  return {
+    type: "Thread",
+    thread: summarize(d, threadId, messages),
+    messages: messages.map(shownMessage),
+  };
 }
 
 /**
@@ -483,7 +510,7 @@ export function getConversation(
   return {
     type: "Conversation",
     thread: summarize(d, threadId, messages),
-    messages: messages.map((m) => ({ ...m, from_me: isFromMe(d, mine, m) })),
+    messages: messages.map((m) => ({ ...shownMessage(m), from_me: isFromMe(d, mine, m) })),
   };
 }
 
@@ -546,6 +573,6 @@ export function search(d: MockData, query: SearchQuery): Response {
     total: hits.length,
     hits: hits
       .slice(query.offset, query.offset + query.limit)
-      .map((message, index) => ({ message, score: hits.length - index })),
+      .map((message, index) => ({ message: shownMessage(message), score: hits.length - index })),
   };
 }

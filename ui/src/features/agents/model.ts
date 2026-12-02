@@ -18,9 +18,12 @@ import {
   type ActionTargetKind,
   CONFIRMATION_SOURCE_VALUES,
   CONFIRMATION_STATE_MESSAGE_IDS,
+  type Confirmation,
   type ConfirmationSource,
   type ConfirmationState,
+  type McpAuditEntry,
 } from "../../api/generated";
+import { auditName } from "../mcp/auditNames";
 
 export {
   ACTION_KIND_VALUES as ACTION_KINDS,
@@ -101,4 +104,35 @@ export function attributionMessage(by: ActionAttribution): { id: string; args: {
   return by.actor.kind === "plugin"
     ? { id: "agents-actor-plugin", args: { name: by.name } }
     : { id: "agents-actor-mcp-client", args: { name: by.name } };
+}
+
+/** How long after its approval an approved write's log entry may be written (ms). */
+export const APPROVED_WRITE_LOG_MS = 10 * 60_000;
+
+/**
+ * The activity-log entry of an approved write (R11): the confirmation
+ * center offers its Undo. The core runs the write when it is approved and
+ * then logs the call under the actor's audit name (`auditName`), so the
+ * entry is the first one of that name with an undo logged at or after the
+ * approval (the log counts whole seconds), within
+ * {@link APPROVED_WRITE_LOG_MS}. `null` for other states, or while the
+ * entry is not (or no longer) in `entries`.
+ */
+export function approvedWriteEntry(
+  confirmation: Confirmation,
+  entries: readonly McpAuditEntry[],
+): McpAuditEntry | null {
+  if (confirmation.state !== "approved" || confirmation.decided_at === null) return null;
+  const decided = Math.floor(Date.parse(confirmation.decided_at) / 1000) * 1000;
+  const name = auditName(confirmation.requested_by.actor, confirmation.operation);
+  let found: { entry: McpAuditEntry; at: number } | null = null;
+  for (const entry of entries) {
+    const at = Date.parse(entry.at);
+    if (entry.name !== name || entry.undo === undefined) continue;
+    if (!(at >= decided && at <= decided + APPROVED_WRITE_LOG_MS)) continue;
+    if (found === null || at < found.at || (at === found.at && entry.id < found.entry.id)) {
+      found = { entry, at };
+    }
+  }
+  return found?.entry ?? null;
 }

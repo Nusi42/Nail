@@ -13,6 +13,11 @@
  * The "Send to → Mail recipient" row (R11, ADR 0269) appears only with the
  * `simple-mapi` platform feature and the shell's registration facts, and
  * says what Settings → Default apps says (`defaultAppStatusMessageId`).
+ *
+ * In the desktop app the install and data folders' rows name the folder
+ * About can open (`folder`, `OpenKnownFolder`, R11); the build's
+ * third-party packages are filtered for the licences window by
+ * `matchingPackages`.
  */
 import {
   ABOUT_HOST_MESSAGE_IDS,
@@ -20,6 +25,8 @@ import {
   SHORT_COMMIT_LEN,
   type AboutFacts,
   type InstallationInfo,
+  type KnownFolder,
+  type ThirdPartyPackage,
 } from "../../api/generated";
 import { defaultAppStatusMessageId, installKindMessageId, installScopeMessageId } from "./model";
 import { releasePage, releaseTag } from "../../../../scripts/lib/release-links.mjs";
@@ -37,6 +44,8 @@ export interface AboutRow {
   desktopOnly?: boolean;
   /** A path or hash: shown in monospace, wraps anywhere. */
   code?: boolean;
+  /** The folder its Open button opens (desktop app only, R11). */
+  folder?: KnownFolder;
 }
 
 /** How the rows are built: texts, dates, what the platform offers. */
@@ -94,8 +103,24 @@ function desktopRows(info: InstallationInfo | null, ctx: AboutRowContext): About
   return rows.filter((r): r is AboutRow => r !== null);
 }
 
+/** The folder About can open for row `key`: only in the desktop app. */
+const OPENABLE: Readonly<Record<string, KnownFolder>> = {
+  "install-folder": "install",
+  "data-folder": "data",
+};
+
 /** Every fact of `facts`, in display order. */
 export function aboutRows(facts: AboutFacts, ctx: AboutRowContext): AboutRow[] {
+  const rows = factRows(facts, ctx);
+  if (facts.host !== "desktop") return rows;
+  return rows.map((row) => {
+    const folder = OPENABLE[row.key];
+    return folder === undefined || row.desktopOnly === true ? row : { ...row, folder };
+  });
+}
+
+/** The facts' rows without their Open buttons. */
+function factRows(facts: AboutFacts, ctx: AboutRowContext): AboutRow[] {
   const { t } = ctx;
   const rows: (AboutRow | null)[] = [
     { key: "version", label: t("system-about-version"), value: facts.build.version },
@@ -168,11 +193,12 @@ export interface AboutLinks {
   /** The licence text of this version. */
   licence: string;
   /**
-   * The third-party licences: the release's software bill of materials
-   * (the CycloneDX files generated when the release is built); `null` for
-   * a development build, which has no release and no bill of materials.
+   * The third-party licences when the build lists none itself
+   * (`GetThirdPartyLicences` answers `null`): the release page with its
+   * software bill of materials — for development builds too (R11), whose
+   * nearest list is the release of their version.
    */
-  thirdParty: string | null;
+  thirdParty: string;
 }
 
 /**
@@ -188,6 +214,25 @@ export function aboutLinks(facts: AboutFacts): AboutLinks {
     source,
     releaseNotes: release,
     licence: `${source}/blob/${tree}/LICENSE`,
-    thirdParty: facts.build.channel === "development" ? null : release,
+    thirdParty: release,
   };
+}
+
+/**
+ * The packages whose name, version or licence contains every word of
+ * `query` (case-insensitive), in the build's order; all for an empty query.
+ */
+export function matchingPackages(
+  packages: readonly ThirdPartyPackage[],
+  query: string,
+): ThirdPartyPackage[] {
+  const words = query
+    .toLowerCase()
+    .split(/\s+/)
+    .filter((w) => w !== "");
+  if (words.length === 0) return [...packages];
+  return packages.filter((p) => {
+    const text = [p.name, p.version, p.licence ?? ""].join(" ").toLowerCase();
+    return words.every((word) => text.includes(word));
+  });
 }

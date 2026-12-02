@@ -1,10 +1,13 @@
 /**
  * A toast with one line of text, the actions of its kind and Close: the
  * problem toast of a refused PIM write and the toast of an invitation
- * answer waiting in the outbox (R8). Reminder toasts have their own layout.
+ * answer waiting in the outbox (R8). Reminder toasts have their own layout
+ * and stay whatever view is shown; these belong to the view they appeared
+ * in and end when the user switches views (R11, `useNoticeOwnership`).
  */
-import type { ReactNode } from "react";
+import { useCallback, type ReactNode } from "react";
 import { useT } from "../../i18n/I18nProvider";
+import { useNoticeOwnership } from "../../state/notice";
 import { usePim } from "./store";
 
 export function TextToast({
@@ -29,6 +32,10 @@ export function TextToast({
 }) {
   const t = useT();
   const dismissToast = usePim((s) => s.dismissToast);
+  const end = useCallback(() => {
+    dismissToast(id);
+  }, [dismissToast, id]);
+  useNoticeOwnership(id, end);
   return (
     <li data-part="pim.toast" data-kind={kind} data-state={state}>
       <p data-part="pim.toast.title" role={role}>

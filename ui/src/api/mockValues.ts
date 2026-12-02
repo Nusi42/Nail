@@ -12,6 +12,7 @@
 import type { MessageSummary, Request, Response, ValueSuggestion } from "./generated";
 import { LIST_MESSAGE_ID } from "./mockData";
 import type { MockCore } from "./mockMail";
+import { userTags } from "./keywords";
 
 type SuggestValuesRequest = Extract<Request, { type: "SuggestValues" }>;
 
@@ -78,7 +79,8 @@ export function answerValues(core: MockCore, request: SuggestValuesRequest): Res
   const { kind, prefix, limit } = request;
   const labels = new Map<string, string>();
   let values: string[] = [];
-  if (kind === "tag") values = core.data.messages.flatMap((m) => m.tags);
+  // R11 (ADR 0269): system keywords are never offered as tags.
+  if (kind === "tag") values = core.data.messages.flatMap((m) => userTags(m.tags));
   else if (kind === "header-name") {
     values = core.data.messages.flatMap((m) => mockHeaderNamesOf(core, m));
   } else {

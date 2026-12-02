@@ -22,6 +22,9 @@ agents-center-pending-label = { confirmation-state-pending }
 agents-center-history-label = Decided
 agents-history-empty = No decisions yet.
 agents-history-more = Show older
+# R11: Undo of an approved write in the confirmation center.
+# $summary = the confirmation's sentence
+agents-undo-label = Undo “{ $summary }”
 
 ## One confirmation
 

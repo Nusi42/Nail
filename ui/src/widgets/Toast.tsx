@@ -11,6 +11,9 @@
  * - **One at a time.** Every toast shares one place on screen, so a newer
  *   toast (of any feature) replaces the one shown: the older one is
  *   dismissed (`onDismiss`), never drawn underneath.
+ * - **It belongs to its view** (R11, `useNoticeOwnership` in
+ *   `state/notice.ts`): switching to another view dismisses it, so it never
+ *   follows the user and never comes back.
  *
  * `UndoToast` is the toast of an undoable change (the mail-action toast,
  * the undo notice): its Undo is `common-undo`, dismisses the toast and then
@@ -23,6 +26,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createStore } from "zustand/vanilla";
 import { useT } from "../i18n/I18nProvider";
+import { useNoticeOwnership } from "../state/notice";
 import { Icon } from "./Icon";
 
 /** What a toast reports. */
@@ -78,6 +82,8 @@ export function Toast({ kind, seq, text, undo, onDismiss, source, action }: Toas
   useLayoutEffect(() => {
     showPopover(ref.current);
   }, [token]);
+
+  useNoticeOwnership(token, onDismiss);
 
   // A new toast takes the place; a toast whose place is taken is dismissed.
   // (Passive effects unsubscribe the old toast before the new one claims.)

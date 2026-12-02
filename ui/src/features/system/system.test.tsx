@@ -18,6 +18,7 @@ import { remoteStore } from "../remote";
 import { NAIL_LICENCE, NAIL_SOURCE_URL } from "../../api/generated";
 import {
   ABOUT_DIALOG,
+  LICENCES_DIALOG,
   ABOUT_WIDGET,
   DEFAULT_APPS_ACTION,
   FIRST_RUN_DIALOG,
@@ -34,6 +35,8 @@ import {
   simulateMapiSendMail,
 } from "./mock";
 import { AboutNail, AboutNailDialog } from "./AboutNail";
+import { LicencesDialog } from "./ThirdPartyLicences";
+import { violations } from "../../test/axe";
 import { FirstRun, FirstRunGate } from "./FirstRun";
 import { ProgramDraftNotice } from "./ProgramDraft";
 import { activeComposer } from "../composer/sessions";
@@ -263,8 +266,9 @@ describe("About Nail", () => {
       expect(fact(key)).toHaveAttribute("data-state", "desktop-only");
       expect(value(key)).toBe("Desktop app only");
     }
-    // R11 (ADR 0269): no "Send to" row without the desktop's facts.
+    // R11 (ADR 0269): no "Send to" row without the desktop's facts, no Open buttons.
     expect(document.querySelector('[data-fact="mapi"]')).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Open / })).toBeNull();
     // No updater in web mode, but the links and Copy details are there.
     expect(screen.queryByRole("button", { name: "Check now" })).toBeNull();
     expect(screen.getByRole("link", { name: "What’s new" })).toBeVisible();
@@ -282,7 +286,10 @@ describe("About Nail", () => {
     expect(href(`Licence (${NAIL_LICENCE})`)).toBe(
       `${NAIL_SOURCE_URL}/blob/${MOCK_BUILD_COMMIT}/LICENSE`,
     );
-    // The mock is a development build: no release, so no bill of materials.
+    // R11: the build lists its packages, so the licences open in Nail.
+    expect(
+      await within(links).findByRole("button", { name: "Third-party licences" }),
+    ).toBeVisible();
     expect(within(links).queryByRole("link", { name: "Third-party licences" })).toBeNull();
     const open = vi.spyOn(window, "open").mockReturnValue(null);
     await user.click(within(links).getByRole("link", { name: "Source code" }));
@@ -290,6 +297,69 @@ describe("About Nail", () => {
       expect(sent(env, "OpenLink")).toContainEqual({ type: "OpenLink", url: NAIL_SOURCE_URL });
     });
     open.mockRestore();
+  });
+
+  it("opens the install and data folders in the desktop app (R11)", async () => {
+    const env = createEnv();
+    const user = userEvent.setup({ delay: null });
+    renderWithProviders(<AboutNail />, env);
+    await user.click(await screen.findByRole("button", { name: "Open Install folder" }));
+    await user.click(screen.getByRole("button", { name: "Open Data folder" }));
+    await waitFor(() => {
+      expect(env.transport.data.features.system.calls).toEqual([
+        "open-folder:install",
+        "open-folder:data",
+      ]);
+    });
+    expect(document.querySelector('[data-part="about-nail.problem"]')).toBeNull();
+    // A folder that is gone: the core's reason, below the facts.
+    env.transport.data.features.system.installation.install_dir = null;
+    await user.click(screen.getByRole("button", { name: "Open Install folder" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "This folder is not known or no longer exists.",
+    );
+  });
+
+  it("lists the third-party licences in a window and finds them (R11)", async () => {
+    const env = createEnv();
+    const user = userEvent.setup({ delay: null });
+    renderWithProviders(<AboutNail />, env);
+    await user.click(await screen.findByRole("button", { name: "Third-party licences" }));
+    expect(env.store.getState().windows).toContain(LICENCES_DIALOG);
+    const close = vi.fn();
+    const { container } = renderWithProviders(
+      <LicencesDialog name={LICENCES_DIALOG} close={close} />,
+      env,
+    );
+    const table = await screen.findByRole("table", { name: "Third-party licences" });
+    expect(await violations(container)).toEqual([]);
+    const names = () =>
+      within(table)
+        .getAllByRole("rowheader")
+        .map((cell) => cell.querySelector("a")?.textContent);
+    expect(names()).toEqual(["serde", "tokio", "react"]);
+    expect(within(table).getAllByText("Rust crate")).toHaveLength(2);
+    expect(within(table).getByText("npm package")).toBeVisible();
+    await user.type(screen.getByRole("searchbox", { name: "Search packages" }), "apache");
+    expect(names()).toEqual(["serde"]);
+    await user.clear(screen.getByRole("searchbox", { name: "Search packages" }));
+    await user.type(screen.getByRole("searchbox", { name: "Search packages" }), "gpl");
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(screen.getByText("No package matches.")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Close" }));
+    expect(close).toHaveBeenCalled();
+  });
+
+  it("links the release page when the build lists no packages (R11)", async () => {
+    const env = createEnv();
+    env.transport.data.features.system.thirdPartyLicences = null;
+    renderWithProviders(<AboutNail />, env);
+    const links = await screen.findByRole("list", { name: "Links" });
+    const link = await within(links).findByRole("link", { name: "Third-party licences" });
+    // A development build too: its version's release page.
+    expect(link).toHaveAttribute("href", `${NAIL_SOURCE_URL}/releases/tag/v1.0.0`);
+    renderWithProviders(<LicencesDialog name={LICENCES_DIALOG} close={vi.fn()} />, env);
+    expect(await screen.findByText(/This build does not list its packages/)).toBeVisible();
   });
 
   it("copies the details as plain text and says so", async () => {

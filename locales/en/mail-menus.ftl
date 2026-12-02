@@ -97,6 +97,13 @@ mail-menus-attachments-saved = { $failed ->
        *[other] { $saved } attachments saved
     }, { $failed } could not be saved.
 }
+# R11 (ADR 0269): "Save all attachments" into one folder.
+mail-menus-attachments-save-all-title = Choose a folder for the attachments
+# $folder = the chosen folder's path
+mail-menus-attachments-saved-folder = { $saved ->
+    [one] Attachment saved in { $folder }.
+   *[other] { $saved } attachments saved in { $folder }.
+}
 mail-menus-link-copied = Link address copied.
 mail-menus-address-copied = Address copied.
 window-mail-empty-folder = Empty folder?

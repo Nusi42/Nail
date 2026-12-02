@@ -11,8 +11,10 @@
  * - `attachment.open` / `attachment.save`: the card's own Open and Save
  *   (the flagged-attachment question and the card's status included).
  * - `attachment.save-all`: every attachment of the message (the menu's,
- *   else the selected one), one Save dialog after the other (downloads in
- *   the browser); the toast says how many were saved.
+ *   else the selected one) into one folder (R11, ADR 0269): one folder
+ *   pick, then `SaveAttachments` (the core numbers names already taken,
+ *   never overwrites); the toast says how many were saved and where.
+ *   Without the desktop shell the browser downloads them one by one.
  * - `link.open`: like a click (`OpenLink`, a flagged link asks first);
  *   `link.copy`: its address to the clipboard.
  * - `address.compose`: a new message to it (a `mailto:` link with its
@@ -21,6 +23,8 @@
  */
 import type { MailtoLink, MessageBody, MessageId } from "../../api/generated";
 import type { ActionContext, ActionHandler } from "../../actions/registry";
+import { NailError } from "../../api/client";
+import { UNSUPPORTED_CODES } from "../../api/contract";
 import { queryKeys } from "../../state/queries";
 import { listedAttachments } from "../../widgets/AttachmentList";
 import { saveAttachment } from "../../widgets/attachmentSave";
@@ -79,8 +83,49 @@ function attachmentsMessage(ctx: ActionContext): MessageBody | null {
   return body !== undefined && listedAttachments(body, true).length > 0 ? body : null;
 }
 
-/** Saves every attachment of `message`, one after the other; a cancelled dialog stops. */
+/**
+ * Saves every attachment of `message` into one folder the user picks; a
+ * cancelled pick saves nothing. Without the desktop shell (`PickPath`
+ * unsupported) the browser downloads them ({@link downloadAllAttachments}).
+ */
 export async function saveAllAttachments(ctx: ActionContext, message: MessageBody): Promise<void> {
+  const picked = await ctx.client.call({
+    type: "PickPath",
+    pick: {
+      kind: "open-folder",
+      title_id: "mail-menus-attachments-save-all-title",
+      filters: [],
+      default_path: null,
+    },
+  });
+  if (picked.type === "Error") {
+    if (UNSUPPORTED_CODES.has(picked.code)) await downloadAllAttachments(ctx, message);
+    else showError(ctx, new NailError(picked.code, picked.message, picked.localized ?? null));
+    return;
+  }
+  if (picked.type !== "PathPicked" || picked.path === null) return;
+  const folder = picked.path;
+  try {
+    const { files } = await ctx.client.request(
+      {
+        type: "SaveAttachments",
+        message_id: message.id,
+        indexes: listedAttachments(message, true).map((a) => a.index),
+        folder,
+      },
+      "AttachmentsSaved",
+    );
+    showMailNote(ctx, {
+      id: "mail-menus-attachments-saved-folder",
+      args: { saved: files.length, folder },
+    });
+  } catch (error) {
+    showError(ctx, error);
+  }
+}
+
+/** Saves every attachment of `message`, one after the other (downloads in the browser). */
+async function downloadAllAttachments(ctx: ActionContext, message: MessageBody): Promise<void> {
   let saved = 0;
   let failed = 0;
   for (const attachment of listedAttachments(message, true)) {

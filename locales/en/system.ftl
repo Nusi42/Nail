@@ -21,6 +21,7 @@ system-action-default-apps = Choose default apps
 system-action-reload = Reload window
 window-about-nail = { system-action-about }
 window-first-run = { system-first-run-title }
+window-third-party-licences = { system-about-third-party }
 
 ## Updates (widget update-settings, "About Nail")
 
@@ -157,6 +158,8 @@ system-about-open-folder = Open { $folder }
 system-about-licences-intro = Nail is built with these open-source packages.
 system-about-licences-missing = This build does not list its packages. The release page has the full list.
 system-about-licences-none = No licence named
+system-about-licences-search = Search packages
+system-about-licences-no-match = No package matches.
 system-about-licences-package = Package
 system-about-licences-version = { system-about-version }
 system-about-licences-licence = { system-about-licence }

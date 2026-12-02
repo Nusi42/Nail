@@ -4321,4 +4321,35 @@ theme "default" mode="system" {
     part "menu-editor.status[tone=\"error\"]" { color "$color.danger"; }
     part "menu-editor.commands" { display "flex"; flex-wrap "wrap"; gap "$space.sm"; }
     // ---- end of R10 menu editor ----
+    // ---- R11 (ADR 0269): About's Open buttons and the third-party licences ----
+    part "about-nail.fact.open" {
+        margin-left "$space.sm"
+        padding 0
+        border "none"
+        font "inherit"
+        font-family "$font.ui"
+        font-weight "$font-weight.regular"
+        color "$color.accent"
+        text-decoration "underline"
+        background-color "transparent"
+        cursor "$cursor.action"
+    }
+    part "about-nail.fact.open:focus-visible" { outline "2px solid $color.focus-ring"; outline-offset 2; border-radius "$radius.sm"; }
+    part "about-nail.problem" { margin 0; font-size "$font-size.sm"; color "$color.danger"; }
+    part "about-nail.link[kind=\"button\"]" { padding 0; border "none"; font "inherit"; background-color "transparent"; }
+    part "licences" { display "flex"; flex-direction "column"; gap "$space.sm"; padding "$space.md"; overflow-y "auto"; }
+    part "licences.intro" { margin 0; font-size "$font-size.sm"; }
+    part "licences.missing" { margin 0; font-size "$font-size.sm"; }
+    part "licences.empty" { margin 0; font-size "$font-size.sm"; color "$color.fg-muted"; }
+    part "licences.table" { width "100%"; border-collapse "collapse"; font-size "$font-size.sm"; }
+    part "licences.column" { padding "$space.xxs" "$space.sm"; text-align "left"; font-weight "$font-weight.medium"; color "$color.fg-muted"; }
+    part "licences.row" { border-bottom "$border.thin"; }
+    part "licences.name" { padding "$space.xxs" "$space.sm"; text-align "left"; font-weight "$font-weight.medium"; overflow-wrap "anywhere"; }
+    part "licences.ecosystem" { display "block"; font-size "$font-size.xs"; font-weight "$font-weight.regular"; color "$color.fg-muted"; }
+    part "licences.version" { padding "$space.xxs" "$space.sm"; font-family "$font.mono"; white-space "nowrap"; }
+    part "licences.licence" { padding "$space.xxs" 0; overflow-wrap "anywhere"; }
+    part "licences.licence[state=\"none\"]" { font-style "italic"; color "$color.fg-muted"; }
+    part "licences.link" { color "$color.accent"; text-decoration "underline"; cursor "$cursor.action"; }
+    part "licences.link:focus-visible" { outline "2px solid $color.focus-ring"; outline-offset 2; border-radius "$radius.sm"; }
+    // ---- end of R11 About ----
 }
