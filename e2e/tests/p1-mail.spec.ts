@@ -1,5 +1,6 @@
 import { expect, test, type FrameLocator, type Page } from "@playwright/test";
 import { desktopTests, desktopPerFile } from "../support/desktop";
+import { expectFrameMeasured } from "../support/mailFrame";
 import { control, nailPerTest, type NailServer } from "../support/nail";
 import { openInDarkTheme, pairedRemoteMail } from "../support/remote";
 import { expectResponsive } from "../support/responsive";
@@ -400,7 +401,7 @@ test.describe("the mail view at every standard size", () => {
     await page.setViewportSize({ width: 1280, height: 700 });
     await openMessage(page, "Big October Sale");
     const frame = page.locator('iframe[data-part="message-view.body"]');
-    await expect(frame).toHaveAttribute("data-state", /(^|\s)measured(\s|$)/);
+    await expectFrameMeasured(frame);
     await expect
       .poll(async () => {
         const content = await frame

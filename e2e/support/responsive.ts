@@ -36,6 +36,7 @@
  * `<build dir>/screens/p1/<name>-<w>x<h>.png`.
  */
 import { expect, type Locator, type Page } from "@playwright/test";
+import { SWEEP_STEP_DEADLINE, withOwnBudget } from "./budget";
 import { screenshotFile } from "./nail";
 import { nextFrames } from "./views";
 
@@ -618,18 +619,24 @@ export async function checkResponsive(
   options: SweepOptions = {},
 ): Promise<SizeReport[]> {
   const reports: SizeReport[] = [];
+  // Each size is a step with its own budget (`withOwnBudget`): a sweep's
+  // length grows with its sizes and views.
   for (const size of options.sizes ?? STANDARD_SIZES) {
-    await page.setViewportSize(size);
-    if (options.prepare) await options.prepare(page, size);
-    // Let layout effects (measured toolbars, virtual lists) settle.
-    await nextFrames(page);
-    const issues = await layoutIssues(page, options);
-    let shot: string | null = null;
-    if (options.screenshot ?? true) {
-      shot = screenshotPath(name, size);
-      await page.screenshot({ path: shot });
-    }
-    reports.push({ size, issues, screenshot: shot });
+    const what = `${name} at ${String(size.width)}×${String(size.height)}`;
+    const report = await withOwnBudget({ what, deadlineMs: SWEEP_STEP_DEADLINE }, async () => {
+      await page.setViewportSize(size);
+      if (options.prepare) await options.prepare(page, size);
+      // Let layout effects (measured toolbars, virtual lists) settle.
+      await nextFrames(page);
+      const issues = await layoutIssues(page, options);
+      let shot: string | null = null;
+      if (options.screenshot ?? true) {
+        shot = screenshotPath(name, size);
+        await page.screenshot({ path: shot });
+      }
+      return { size, issues, screenshot: shot };
+    });
+    reports.push(report);
   }
   return reports;
 }

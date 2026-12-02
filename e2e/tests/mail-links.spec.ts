@@ -1,5 +1,6 @@
 import { expect, test, type BrowserContext, type Locator, type Page } from "@playwright/test";
 import { desktopPerFile, desktopTests, shellControl } from "../support/desktop";
+import { expectFrameMeasured } from "../support/mailFrame";
 import { control, nailOnDemand } from "../support/nail";
 import { pairedRemoteMail } from "../support/remote";
 import {
@@ -65,6 +66,7 @@ async function deliverAndOpen(
   await row.click();
   const frame = page.locator('iframe[data-part="message-view.body"]').first();
   await expect(frame.contentFrame().getByText(mail.firstText)).toBeVisible();
+  await expectFrameMeasured(frame);
   return frame;
 }
 
@@ -299,9 +301,6 @@ test.describe("the warnings banner", () => {
 
 test.describe("the remote UI's sandbox origin", () => {
   useServer();
-  // WebKit's first page over the remote UI's TLS takes long while the whole
-  // suite runs in parallel.
-  test.slow(({ browserName }) => browserName === "webkit", "WebKit's first TLS page load");
 
   test("the hash-pinned script reports hovers and clicks; links open in the session's browser", async ({
     page,
@@ -315,6 +314,7 @@ test.describe("the remote UI's sandbox origin", () => {
     await row.click();
     const frame = phone.locator('iframe[data-part="message-view.body"]').first();
     await expect(frame).toHaveAttribute("sandbox", "allow-scripts");
+    await expectFrameMeasured(frame);
     const mail = frame.contentFrame();
 
     await mail.getByText("I am fully satisfied.").hover();

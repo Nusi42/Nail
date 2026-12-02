@@ -1,6 +1,7 @@
 import { rmSync } from "node:fs";
 import path from "node:path";
 import { defineConfig, devices } from "@playwright/test";
+import { EXPECT_TIMEOUT, TEST_TIMEOUT, WEBKIT_SLOWDOWN } from "./support/budget";
 import { buildOutputDir, freePort, nailBinary, repoRoot, tempDir } from "./support/nail";
 
 /**
@@ -41,6 +42,8 @@ export default defineConfig({
   // Builds the "Follow up" example plug-in for plugins.spec.ts (M2d).
   globalSetup: "./support/global-setup.ts",
   fullyParallel: true,
+  timeout: TEST_TIMEOUT,
+  expect: { timeout: EXPECT_TIMEOUT },
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
   outputDir: path.join(outputRoot, "test-results"),
@@ -61,8 +64,11 @@ export default defineConfig({
     {
       // ADR 0212: WebKit, the engine of the desktop app on macOS (WKWebView)
       // and Linux (WebKitGTK), for what depends on the engine: the mail
-      // frames (links, height, text menu, remote content).
+      // frames (links, height, text menu, remote content). It runs the
+      // same steps about three times slower (support/budget.ts).
       name: "webkit",
+      timeout: TEST_TIMEOUT * WEBKIT_SLOWDOWN,
+      expect: { timeout: EXPECT_TIMEOUT * WEBKIT_SLOWDOWN },
       testMatch: [
         "mail-links.spec.ts",
         "p3-card-height.spec.ts",

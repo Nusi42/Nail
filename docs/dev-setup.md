@@ -595,6 +595,47 @@ with a `customize-keys-context-*` label.
   after a merge, rerun `cargo clippy --workspace --all-targets -- -D warnings`
   on the merged checkout.
 
+### Flaky tests and time budgets (ADR 0255, R11)
+
+A test that fails now and then is fixed at its cause: no retry, no skip, no
+blind timeout bump. Reproduce it under load, read its trace or output, fix
+the race (in product code with a regression test), then prove the fix with
+ten runs in a row under the same load.
+
+```sh
+# a Rust test binary: 32 copies at once, 30 rounds, beside 24 busy threads and a disk writer
+cp target/debug/deps/<binary>-<hash>.exe .nail-build/bins/t.exe   # a copy, so builds do not replace it
+node scripts/stress.mjs --rounds 30 --copies 32 --load-cpus 24 --load-disk --timeout-s 120 --keep-going -- .nail-build/bins/t.exe <test name> --exact --nocapture
+# Playwright specs: ten repeats beside 8 busy threads (traces of failures in .nail-build/e2e/test-results)
+node scripts/stress.mjs --rounds 1 --copies 1 --load-cpus 8 --load-disk --timeout-s 3600 -- npx playwright test -c e2e/playwright.config.ts --repeat-each 10 <specs>
+```
+
+`stress.mjs` runs its copies in the current directory, writes each copy's
+output to `<build dir>/stress/r<round>-c<copy>.log` (`NAIL_BUILD_DIR` gives a
+second run its own folder) and kills a copy past `--timeout-s` with its
+children: it counts as hung, the way a deadlock shows. The busy threads are
+a stand-in for `cargo test --workspace` in a second target directory, which
+needs far more disk.
+
+Budgets of the Playwright suite (`e2e/support/budget.ts`):
+
+- A test's timeout (`TEST_TIMEOUT`, 30 s) is the budget of its own steps.
+  WebKit runs the same steps about three times slower than Chromium, so the
+  `webkit` project's test and `expect` timeouts are three times as long
+  (`WEBKIT_SLOWDOWN`); do not add per-test WebKit slow-downs.
+- Work with a deadline of its own does not count against it
+  (`withOwnBudget`): starting `nail serve` (`startNail`) or a desktop app
+  (`desktopPerTest`), each axe scan (`axeViolations`) and each size of a
+  responsive sweep (`checkResponsive`, `SWEEP_STEP_DEADLINE`). A sweep with
+  a hundred scans no longer runs out of a fixed total on a busy machine, and
+  a stuck step still fails at its own deadline.
+- Before hovering a link in a mail frame, wait until the frame is measured
+  (`expectFrameMeasured` in `e2e/support/mailFrame.ts`): a hover sent while
+  the frame still loads can be lost, and the pointer does not move again.
+- The desktop app's windows: an OS window for a pop-out takes seconds on a
+  busy machine; wait for it with the spec's pop-out timeout, not the 5 s
+  default.
+
 ### Installer, portable zip and SBOMs (ADR 0040)
 
 ```sh
@@ -860,6 +901,7 @@ How it works:
 | `e2e/tests/m5a.spec.ts` | `--seed demo-multi` (M5a): the five themes picked in Settings → Appearance and written to `theme.kdl` (Follow Windows off), the accent override and "Use theme defaults", Compact density across themes (tag line hidden, smaller rows, `data-nail-density`), Follow Windows driven by `system-appearance` (Graphite, High contrast, another pair), a user theme added to `themes/` while running and a broken one listed, an attachment card's Save downloading the file, a click on its name (Enter too) and the Open button downloading it in the browser (ADR 0211) |
 | `e2e/tests/m5d.spec.ts` | `--seed demo` (M5d): Customize layout from the rail's View menu (swap Folders and Message, confirm `layout.kdl`, Undo to no file, hide / show), a Mini month added and the Reader below / Focus presets applied, Reset to default, the Window layout card; the reader toolbar customized (Forward into More with `M`, Undo, Reply all dragged into More, Reset to default); accent and corner radius written to `theme.kdl` and undone; New theme "Ocean Café" → `themes/ocean-cafe.kdl`, a token edited in the theme editor (applied to the page), Undo, Duplicate as new theme; `layout.kdl` changed on disk → Undo refuses, "Undo anyway" backs the hand edit up |
 | `e2e/tests/responsive-helper.spec.ts` | self-test of the P1 responsive helper `e2e/support/responsive.ts` (ADR 0139) on static pages: page overflow / page scroll, clipped text (not an ellipsis or a line clamp), overlaps within a window (not across windows, not scrolled away), off-screen controls, label alignment, controls left at the browser's default width (`undersized-control`, ADR 0160: free room beside them, short of their column's edge; `data-width` controls skipped), scopes and ignores, the 8-size sweep with its screenshots, `resizeWindow` down to a min-size |
+| `e2e/tests/budget-helper.spec.ts` | self-test of the suite's time budgets (`e2e/support/budget.ts`, R11): work with its own budget adds only the time it took to the test's timeout and fails at its own deadline |
 
 **Responsive checks (P1, ADR 0139).** `e2e/support/responsive.ts` holds the standard sizes (`STANDARD_SIZES`: 1600 / 1280 / 1024 / 800 × 1000 / 700) and `expectResponsive(page, name, { prepare, scope, ignore, skip, aligned })`, which resizes the viewport to each size, runs `prepare`, fails on page overflow, page scroll, clipped text, text running out of a box that does not clip it (`overflowing`, ADR 0147), off-screen controls, overlaps (a text leaf counts with its sideways spill), misaligned label columns and text-like controls left at the browser's intrinsic width although their row has room (`undersized-control`, ADR 0160 — a control small on purpose carries `data-width="short" | "medium" | "content"`, which the skin sizes and the check skips) among visible `[data-part]` elements, and saves `<build dir>/screens/p1/<name>-<w>x<h>.png` for the screenshot review. `layoutIssues(page)` checks the current state; `resizeWindow(page, frame, size)` drags a window-manager window's south-east handle (`{ width: 1, height: 1 }` = its min-size).
 

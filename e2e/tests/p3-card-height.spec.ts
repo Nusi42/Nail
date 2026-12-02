@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { desktopTests, desktopPerFile } from "../support/desktop";
+import { expectFrameMeasured } from "../support/mailFrame";
 import { control, nailOnDemand, screenshotFile } from "../support/nail";
 import { rpcOk, openInDarkTheme, pairedRemoteMail } from "../support/remote";
 import { showView, messageRow } from "../support/views";
@@ -151,7 +152,7 @@ async function fitOf(frame: Locator): Promise<Fit> {
 
 /** Waits until `frame` is measured and shows its whole document: no inner vertical scroll. */
 async function expectFitted(frame: Locator): Promise<Fit> {
-  await expect(frame).toHaveAttribute("data-state", /(^|\s)measured(\s|$)/);
+  await expectFrameMeasured(frame);
   await expect
     .poll(
       async () => {

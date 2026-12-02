@@ -895,6 +895,8 @@ scripts/               build-installer.mjs (NSIS + MSI, --arch / --offline-webvi
                        (private-data guard, ADR 0192), test/ (node:test);
                        interop/ = separate Cargo workspace (copy the root Cargo.lock in first) (ADR 0040);
                        dev.mjs + tauri.mjs + lib/dev-port.mjs (free dev-server port, Tauri devUrl override);
+                       stress.mjs + lib/stress.mjs (a test command in parallel copies, round after round, under
+                       CPU / disk load; hung copies killed and counted; R11);
                        Q1 (ADR 0123): check.mjs + lib/check-steps.mjs (`npm run check`), pre-commit.mjs +
                        lib/staged.mjs (.githooks/pre-commit), install-hooks.mjs (`prepare`: core.hooksPath),
                        check-editorconfig.mjs + lib/editorconfig-check.mjs;

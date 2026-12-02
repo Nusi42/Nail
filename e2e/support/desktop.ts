@@ -9,6 +9,7 @@ import path from "node:path";
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test";
 import { buildOutputDir, freePort, repoRoot, tempDir } from "./nail";
 import { defined } from "./defined";
+import { withOwnBudget } from "./budget";
 
 /** The desktop build's output directory (`<build dir>/desktop-target/debug`). */
 function desktopOutput(file: string): string {
@@ -271,7 +272,12 @@ export function desktopPerTest(): (options?: string[] | DesktopOptions) => Promi
     for (const session of sessions.splice(0)) await closeSession(session);
   });
   return async (options = []) => {
-    const session = await launchDesktop(options);
+    // The start has its own deadlines (CDP port, page); it does not count
+    // against the test's budget.
+    const session = await withOwnBudget(
+      { what: "starting the desktop app", deadlineMs: DESKTOP_START_TIMEOUT },
+      () => launchDesktop(options),
+    );
     sessions.push(session);
     return session;
   };

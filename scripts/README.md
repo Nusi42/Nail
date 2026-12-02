@@ -25,6 +25,7 @@ every work folder.
 | `third-party-licences.mjs` | About's third-party licence list (the SBOMs' packages with their licences); `build-installer.mjs` embeds it through `NAIL_THIRD_PARTY_LICENCES` (ADR 0269) |
 | `check-socket-binds.mjs` | fails on sockets bound to unspecified / non-loopback addresses outside the allowlist in `lib/socket-binds.mjs` (ADR 0057; first step of `npm test`) |
 | `dev.mjs` | `npm run dev`: Vite on a free port (`NAIL_DEV_PORT`, else 5791, else any free one); `dev.mjs tauri [args]` also runs `tauri dev` with the matching `devUrl` (docs/dev-setup.md "Development ports") |
+| `stress.mjs` | reproduces flaky tests and proves fixes: `--copies` copies of a test command at once, `--rounds` times, beside `--load-cpus` busy threads (and `--load-disk`); a copy past `--timeout-s` is killed and counted as hung; logs in `<build dir>/stress/` (docs/dev-setup.md "Flaky tests") |
 | `tauri.mjs` | `npm run tauri …`: the Tauri CLI, with `dev` routed through `dev.mjs` |
 | `lib/*.mjs` | the scripts' pure helpers; tests in `test/` |
 | `interop/` | engine tests against real Dovecot / Stalwart servers (own crate; see its README) |

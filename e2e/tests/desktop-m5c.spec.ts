@@ -53,6 +53,13 @@ interface ShellPopOut {
   visible: boolean;
 }
 
+/**
+ * How long the shell may take to open or close a pop-out's OS window (a new
+ * WebView2 window; the in-page window leaves once it is open). Seconds on a
+ * busy machine: the 5 s default ran out under the full suite (R11).
+ */
+const POP_OUT_TIMEOUT = 30_000;
+
 const popOuts = (page: Page) => shellControl(page, "pop-outs") as Promise<ShellPopOut[]>;
 
 /** The pop-out page of `window` (its URL ends with `#/window/<id>`). */
@@ -88,7 +95,7 @@ async function clickClosing(button: Locator, popOut: Page): Promise<void> {
 /** {@link clickClosing}, then waits until no pop-out is left. */
 async function clickClosingLast(button: Locator, popOut: Page, main: Page): Promise<void> {
   await clickClosing(button, popOut);
-  await expect.poll(async () => (await popOuts(main)).length, { timeout: 30_000 }).toBe(0);
+  await expect.poll(async () => (await popOuts(main)).length, { timeout: POP_OUT_TIMEOUT }).toBe(0);
 }
 
 async function newComposer(page: Page, subject: string): Promise<string> {
@@ -110,12 +117,14 @@ test("a composer pops out, is sent from its own window, and the window closes", 
   const inPage = windowById(page, id);
   await inPage.getByRole("button", { name: "Open in new window" }).click();
   // It left the page and has an OS window titled by its subject.
-  await expect(inPage).toHaveCount(0);
+  await expect(inPage).toHaveCount(0, { timeout: POP_OUT_TIMEOUT });
   await expect
-    .poll(async () => (await popOuts(page)).map((p) => [p.label, p.visible]), { timeout: 30_000 })
+    .poll(async () => (await popOuts(page)).map((p) => [p.label, p.visible]), {
+      timeout: POP_OUT_TIMEOUT,
+    })
     .toEqual([[`popout-${id}`, true]]);
   await expect
-    .poll(async () => (await popOuts(page))[0]?.title, { timeout: 30_000 })
+    .poll(async () => (await popOuts(page))[0]?.title, { timeout: POP_OUT_TIMEOUT })
     .toBe("From its own window");
   // Shown, yet cloaked and never activated (ADR 0146).
   const shown = await expectWindowsInBackground(page);
@@ -132,7 +141,7 @@ test("a composer pops out, is sent from its own window, and the window closes", 
 
   // Sent: the OS window closes; the message is in the main window's
   // outbox (this profile's SMTP server is unreachable, so it stays queued).
-  await expect.poll(async () => (await popOuts(page)).length, { timeout: 30_000 }).toBe(0);
+  await expect.poll(async () => (await popOuts(page)).length, { timeout: POP_OUT_TIMEOUT }).toBe(0);
   await runFromPalette(page, "outbox", "Outbox");
   await expect(
     page.locator('[data-part="outbox.item"]').filter({ hasText: "From its own window" }),
@@ -146,14 +155,14 @@ test("a popped-out composer returns to the main window with what was typed", asy
   const id = await newComposer(page, "Round trip");
   const inPage = windowById(page, id);
   await inPage.getByRole("button", { name: "Open in new window" }).click();
-  await expect(inPage).toHaveCount(0);
+  await expect(inPage).toHaveCount(0, { timeout: POP_OUT_TIMEOUT });
   const popped = await popOutPage(id);
   const host = popped.locator(`[data-part="pop-out"][data-window="${id}"]`);
   await expect(host.getByRole("textbox", { name: "Subject" })).toHaveValue("Round trip");
   await host.getByRole("textbox", { name: "Message" }).fill("Written outside.");
   // The OS window closes and the composer is back in the page, with the text.
   await clickClosingLast(host.getByRole("button", { name: "Return to main window" }), popped, page);
-  await expect(inPage).toBeVisible({ timeout: 30_000 });
+  await expect(inPage).toBeVisible({ timeout: POP_OUT_TIMEOUT });
   await expect(inPage.getByRole("textbox", { name: "Subject" })).toHaveValue("Round trip");
   await expect(inPage.getByRole("textbox", { name: "Message" })).toHaveValue("Written outside.");
 });
@@ -165,7 +174,7 @@ test("Ctrl+Shift+O pops a composer out and Ctrl+Shift+M brings it back (R8)", as
   const inPage = windowById(page, id);
   await inPage.getByRole("textbox", { name: "Subject" }).focus();
   await page.keyboard.press("Control+Shift+O");
-  await expect(inPage).toHaveCount(0);
+  await expect(inPage).toHaveCount(0, { timeout: POP_OUT_TIMEOUT });
   const popped = await popOutPage(id);
   const host = popped.locator(`[data-part="pop-out"][data-window="${id}"]`);
   await expect(host.getByRole("textbox", { name: "Subject" })).toHaveValue("By keys");
@@ -176,8 +185,8 @@ test("Ctrl+Shift+O pops a composer out and Ctrl+Shift+M brings it back (R8)", as
     // The pop-out's OS window may close before the key press returns.
     if (!popped.isClosed()) throw error;
   }
-  await expect.poll(async () => (await popOuts(page)).length, { timeout: 30_000 }).toBe(0);
-  await expect(inPage).toBeVisible({ timeout: 30_000 });
+  await expect.poll(async () => (await popOuts(page)).length, { timeout: POP_OUT_TIMEOUT }).toBe(0);
+  await expect(inPage).toBeVisible({ timeout: POP_OUT_TIMEOUT });
   await expect(inPage.getByRole("textbox", { name: "Message" })).toHaveValue("Sent back by key.");
 });
 
@@ -189,7 +198,7 @@ test("a popped-out composer asks its questions in its own window (Discard, OS cl
   const first = await newComposer(page, "Throw away");
   const firstInPage = windowById(page, first);
   await firstInPage.getByRole("button", { name: "Open in new window" }).click();
-  await expect(firstInPage).toHaveCount(0);
+  await expect(firstInPage).toHaveCount(0, { timeout: POP_OUT_TIMEOUT });
   const thrown = await popOutPage(first);
   const thrownHost = thrown.locator(`[data-part="pop-out"][data-window="${first}"]`);
   await expect(thrownHost.getByRole("textbox", { name: "Subject" })).toHaveValue("Throw away");
@@ -207,7 +216,7 @@ test("a popped-out composer asks its questions in its own window (Discard, OS cl
   const second = await newComposer(page, "Keep this");
   const secondInPage = windowById(page, second);
   await secondInPage.getByRole("button", { name: "Open in new window" }).click();
-  await expect(secondInPage).toHaveCount(0);
+  await expect(secondInPage).toHaveCount(0, { timeout: POP_OUT_TIMEOUT });
   const kept = await popOutPage(second);
   const keptHost = kept.locator(`[data-part="pop-out"][data-window="${second}"]`);
   await expect(keptHost.getByRole("textbox", { name: "Subject" })).toHaveValue("Keep this");
@@ -272,7 +281,10 @@ test("windows follow the OS window's size; WebView2 shows no menu or reload of i
     await shellControl(page, `resize-main:${String(width)}x${String(height)}`);
     // DPI scaling may round the inner size by a pixel.
     await expect
-      .poll(async () => Math.abs((await pageSize(page)).width - width))
+      .poll(async () => {
+        const now = await pageSize(page);
+        return Math.max(Math.abs(now.width - width), Math.abs(now.height - height));
+      })
       .toBeLessThanOrEqual(2);
     const size = await pageSize(page);
     await expect
@@ -286,9 +298,14 @@ test("windows follow the OS window's size; WebView2 shows no menu or reload of i
         );
       })
       .toBe(true);
-    const box = await rect();
-    expect(Math.round(box.width)).toBe(Math.min(820, size.width));
-    expect(Math.round(box.height)).toBe(Math.min(720, size.height));
+    // It follows the page once the resize reached it (a larger page: back to
+    // its own size; R11: checked at once, it was still the smaller one).
+    await expect
+      .poll(async () => {
+        const box = await rect();
+        return [Math.round(box.width), Math.round(box.height)];
+      })
+      .toEqual([Math.min(820, size.width), Math.min(720, size.height)]);
   }
 
   // ADR 0183: F5 / Ctrl+R in a field check for mail; the page is not reloaded.

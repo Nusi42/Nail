@@ -13,6 +13,7 @@ import { test } from "@playwright/test";
 import { buildBase } from "../../scripts/lib/build.mjs";
 import { workspaceBinary } from "../../scripts/lib/cargo.mjs";
 import { repoRoot } from "../../scripts/lib/program.mjs";
+import { withOwnBudget } from "./budget";
 import { spawnServe, type ServeProcess } from "./serve.mjs";
 
 export { repoRoot, spawnServe, type ServeProcess };
@@ -98,9 +99,14 @@ export interface StartOptions {
   log?: string;
 }
 
+/** How long a `nail serve` may take to print its URL. */
+const SERVE_START_TIMEOUT = 30_000;
+
 /**
  * Starts a private `nail serve --seed …` on a free port with its own data
- * and config directories (for tests that change the configuration).
+ * and config directories (for tests that change the configuration). The
+ * start has its own deadline and does not count against the test's budget
+ * (`withOwnBudget`).
  */
 export async function startNail(options: StartOptions = {}): Promise<NailServer> {
   const dataDir = options.dirs?.dataDir ?? tempDir("data");
@@ -123,14 +129,18 @@ export async function startNail(options: StartOptions = {}): Promise<NailServer>
   ];
   if (options.locale) args.push("--locale", options.locale);
   for (const target of options.launch ?? []) args.push("--launch", target);
-  const serve = await spawnServe(nailBinary(), args, {
-    cwd: repoRoot,
-    timeoutMs: 30_000,
-    env: {
-      ...(options.demoNow ? { NAIL_DEMO_NOW: options.demoNow.toISOString() } : {}),
-      ...(options.log ? { NAIL_LOG: options.log } : {}),
-    },
-  });
+  const serve = await withOwnBudget(
+    { what: "starting nail serve", deadlineMs: SERVE_START_TIMEOUT },
+    () =>
+      spawnServe(nailBinary(), args, {
+        cwd: repoRoot,
+        timeoutMs: SERVE_START_TIMEOUT,
+        env: {
+          ...(options.demoNow ? { NAIL_DEMO_NOW: options.demoNow.toISOString() } : {}),
+          ...(options.log ? { NAIL_LOG: options.log } : {}),
+        },
+      }),
+  );
   return {
     url: serve.url,
     dataDir,
