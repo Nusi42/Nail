@@ -26,7 +26,8 @@
  * plug-ins whose manifest names the menu (`./pluginSlot.ts`, from
  * `ListPlugins`); `hide` leaves out matching plug-in entries too. A menu
  * opened with Shift+right-click ends with "Customize this menu…"
- * (`menu.customize` with the menu's name).
+ * (`menu.customize` with the menu's name). R12 (ADR 0272): a link's or an
+ * address's menu adds the plug-ins' link actions for it to that slot.
  */
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useContext, useEffect, useMemo } from "react";
@@ -50,7 +51,7 @@ import {
 } from "./resolve";
 import { menuSourceFor, MenuSourcesContext, type MenuSourceLoader } from "./sources";
 import { menuStoreFor, openContextMenu, openTargetMenu, openTextMenu, useMenu } from "./store";
-import { frameLinkTarget, TEXT_PART } from "./targets";
+import { frameLinkTarget, menuLinkUrl, TEXT_PART } from "./targets";
 import { FRAME_MENU_EVENT, type FrameMenu } from "../../theme/frameHeight";
 
 /** Whether a `contextmenu` event came from the keyboard (no pointer position). */
@@ -146,7 +147,14 @@ export function ContextMenuHost() {
   // the plug-ins' slot is filled first (R10).
   const enabled = open
     ? withStateLabels(
-        shownMenuEntries(open.menu, layout, plugins, keyContextOf(open.target.part), isEnabled),
+        shownMenuEntries(
+          open.menu,
+          layout,
+          plugins,
+          keyContextOf(open.target.part),
+          isEnabled,
+          menuLinkUrl(open.target),
+        ),
         layout,
         labelOf,
       )

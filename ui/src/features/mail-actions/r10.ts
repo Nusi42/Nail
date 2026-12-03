@@ -25,6 +25,7 @@ import {
   LINK_COPY_ACTION,
   LINK_OPEN_ACTION,
 } from "./inMessage";
+import { LINK_PLUGIN_ACTION } from "../plugins";
 import { JUNK_RUN_ACTION, JUNK_RUN_FOLDER_ACTION } from "./junkRun";
 import { OPEN_WINDOW_ACTION } from "./messageWindow";
 
@@ -62,6 +63,8 @@ export const MENU_ONLY_ACTIONS: readonly string[] = [
   ADDRESS_COMPOSE_ACTION,
   ADDRESS_COPY_ACTION,
   ADDRESS_ADD_CONTACT_ACTION,
+  // R12 (ADR 0272): the plug-ins' link actions in the link / address menus.
+  LINK_PLUGIN_ACTION,
 ];
 
 /** The palette's description of an R10 mail action (`mail-menus-action-<name>`). */
@@ -83,4 +86,6 @@ export const r10ActionInfo: Readonly<Record<string, ActionInfo>> = {
   [SAME_SUBJECT_ACTION]: mail(SAME_SUBJECT_ACTION),
   [ATTACHMENT_SAVE_ALL_ACTION]: mail(ATTACHMENT_SAVE_ALL_ACTION),
   ...Object.fromEntries(MENU_ONLY_ACTIONS.map((id) => [id, { ...mail(id), hidden: true }])),
+  // Not in the layout's actions: the menu entry shows the plug-in's own title and icon.
+  [LINK_PLUGIN_ACTION]: { ...mail(LINK_PLUGIN_ACTION), hidden: true, icon: "puzzle" },
 };

@@ -9,14 +9,11 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { createEnv, renderWithProviders, widget, type Env } from "../../test/harness";
 import { FIRST, INBOX } from "../../test/mockIds";
 import { must } from "../../test/must";
-import { FRAME_MENU_EVENT, type FrameMenu } from "../../theme/frameHeight";
 import { MessageView } from "../../widgets/MessageView";
 import { ContextMenuHost } from "../menus/ContextMenuHost";
 import { contextTarget } from "../menus";
-import { withMenu } from "./testing";
+import { FRAME_TITLE, frameMenu, withMenu } from "./testing";
 
-/** The frame's title (data, not a text of the app). */
-const FRAME_TITLE = "frame";
 const LINK_MENU = ["link.open", "link.copy"];
 const ADDRESS_MENU = ["address.compose", "address.copy", "address.add-contact"];
 const ATTACHMENT_MENU = ["attachment.open", "attachment.save", "attachment.save-all"];
@@ -34,13 +31,6 @@ const items = (menu: HTMLElement) =>
   within(menu)
     .getAllByRole("menuitem")
     .map((item) => item.getAttribute("data-action"));
-
-function frameMenu(frame: HTMLIFrameElement, menu: Partial<FrameMenu>): void {
-  const detail: FrameMenu = { x: 4, y: 6, button: 2, text: "", link: null, address: null, ...menu };
-  act(() => {
-    frame.dispatchEvent(new CustomEvent(FRAME_MENU_EVENT, { bubbles: true, detail }));
-  });
-}
 
 function rightClick(target: Element): void {
   act(() => {

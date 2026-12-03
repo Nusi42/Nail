@@ -17,6 +17,7 @@ import { FULL_DATE_TIME, formatDateTime } from "../i18n/format";
 import { AttachmentList } from "./AttachmentList";
 import { LinkedText } from "./LinkedText";
 import { LocalMailFrame, RemoteMailFrame } from "./MailFrame";
+import { ReflowedText } from "./ReflowedText";
 import type { MailLinkReport } from "./mailLinks";
 import { useMailLinks } from "./ReaderLinks";
 import { splitQuotes } from "./ThreadViewModel";
@@ -110,11 +111,7 @@ function Body({
     return <LocalMailFrame srcDoc={srcDoc} title={title} designed={designed} onLink={onLink} />;
   }
   if (!quotesFold) {
-    return (
-      <pre data-part="message-view.text">
-        <LinkedText text={message.text} onLink={onLink} />
-      </pre>
-    );
+    return <ReflowedText part="message-view.text" text={message.text} onLink={onLink} />;
   }
   // In a card of the conversation feed (P2): quoted lines fold away — the
   // feed shows the earlier messages themselves.
@@ -129,9 +126,12 @@ function Body({
             </pre>
           </details>
         ) : (
-          <pre key={index} data-part="message-view.text-block">
-            <LinkedText text={block.text} onLink={onLink} />
-          </pre>
+          <ReflowedText
+            key={index}
+            part="message-view.text-block"
+            text={block.text}
+            onLink={onLink}
+          />
         ),
       )}
     </div>

@@ -6,8 +6,9 @@
  *
  * Mount points: `AttachmentActionMenu` next to each attachment in the
  * reader's attachment list; `LinkActionMenu` where a link is offered to
- * the user (link warning, link context menu). `linkActionsFor` /
- * `runPluginAction` serve other menus (e.g. the layout's context menus).
+ * the user outside a menu. `linkActionsFor` / `runPluginAction` serve other
+ * menus: the layout's link and address menus list the link actions in
+ * their plug-in slot (R12, ADR 0272), run as {@link LINK_PLUGIN_ACTION}.
  */
 import type { NailClient } from "../../api/client";
 import type { AttachmentInfo, MessageId, PluginActionTarget } from "../../api/generated";
@@ -20,6 +21,13 @@ import { ExtensionMenu } from "./ExtensionMenu";
 import { attachmentActionsFor, linkActionsFor, type Offer } from "./extensions";
 import { usePlugins } from "./queries";
 import { useBusyAction } from "../../state/busyAction";
+
+/**
+ * The action a link or address menu's plug-in slot runs for a plug-in link
+ * action (R12, ADR 0272); its one argument is the action's id
+ * (`<plugin>.<name>`), the link is the menu's (`menuLinkUrl`).
+ */
+export const LINK_PLUGIN_ACTION = "link.plugin-action";
 
 /** Runs a plug-in action (`<plugin>.<name>`) at `target` with this UI's context. */
 export async function runPluginAction(

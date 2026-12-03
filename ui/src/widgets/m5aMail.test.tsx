@@ -147,7 +147,12 @@ describe("message list rows (M5a)", () => {
       tags: [],
       duplicates: [],
     };
-    expect(messageTags(base)).toMatchObject({ attachments: false, attachmentCount: null });
+    expect(messageTags(base)).toMatchObject({
+      attachments: false,
+      attachmentCount: null,
+      invitation: null,
+      warning: null,
+    });
     const extra: MessageSummary = {
       ...base,
       attachment_count: 3,
@@ -157,9 +162,39 @@ describe("message list rows (M5a)", () => {
     expect(messageTags(extra)).toMatchObject({
       attachments: true,
       attachmentCount: 3,
-      invitation: true,
-      warning: true,
+      invitation: "request",
+      warning: "attachment",
     });
+  });
+
+  it("words the summary's facts on the tag line without loading the message (R12)", async () => {
+    const env = listEnv();
+    const first = must(env.transport.data.messages.find((m) => m.id === FIRST));
+    Object.assign(first, { attachment_count: 2, invitation: "cancel", warning: "link" });
+    const { container } = renderNode(widget("message-list"), env);
+    await waitFor(() => {
+      expect(within(tagLineOf(container)).queryByText("2 attachments")).not.toBeNull();
+    });
+    const line = tagLineOf(container);
+    expect(tagKinds(line)).toEqual(["attachments", "invitation", "warning", "flagged", "label"]);
+    expect(within(line).getByText("Cancelled")).toBeInTheDocument();
+    const warning = within(line).getByText("Suspicious link").closest('[data-part="tag"]');
+    expect(warning).toHaveAttribute("data-tone", "warning");
+    // The rows come from the summaries alone.
+    expect(env.transport.requests.some((r) => r.type === "GetMessage")).toBe(false);
+    await settleQueries(env);
+  });
+
+  it("marks a dangerous attachment as the most serious warning", async () => {
+    const env = listEnv();
+    const first = must(env.transport.data.messages.find((m) => m.id === FIRST));
+    Object.assign(first, { invitation: "request", warning: "attachment" });
+    const { container } = renderNode(widget("message-list"), env);
+    const line = await tagLine(container);
+    expect(within(line).getByText("Invitation")).toBeInTheDocument();
+    const warning = within(line).getByText("Dangerous attachment").closest('[data-part="tag"]');
+    expect(warning).toHaveAttribute("data-tone", "danger");
+    await settleQueries(env);
   });
 
   it("hides the tag line in Compact (theme density)", async () => {

@@ -33,8 +33,10 @@ import { errorMessageIdOf } from "../api/client";
 import type {
   Address,
   ConversationMessage,
+  ItipMethod,
   KeyBinding,
   MessageSummary,
+  SummaryWarning,
   ThreadParticipant,
   ThreadSummary,
 } from "../api/generated";
@@ -242,8 +244,10 @@ export interface RowTags {
   accountIds: readonly string[];
   attachments: boolean;
   attachmentCount: number | null;
-  invitation: boolean;
-  warning: boolean;
+  /** The iTIP method of an invitation inside (R12 `SummaryFacts`). */
+  invitation: ItipMethod | null;
+  /** The most serious reader warning (R12 `SummaryFacts`). */
+  warning: SummaryWarning | null;
   flagged: boolean;
   labels: readonly string[];
 }
@@ -271,8 +275,8 @@ export function messageTags(m: MessageSummary): RowTags {
     accountIds: [m.account_id],
     attachments: m.has_attachments || (m.attachment_count ?? 0) > 0,
     attachmentCount: m.attachment_count ?? null,
-    invitation: m.invitation !== undefined,
-    warning: m.warning !== undefined,
+    invitation: m.invitation ?? null,
+    warning: m.warning ?? null,
     flagged: m.flags.flagged,
     labels: m.tags,
   };
@@ -315,8 +319,8 @@ export function threadRow(thread: ThreadSummary): Row {
       accountIds: thread.account_ids,
       attachments: thread.has_attachments || (thread.attachment_count ?? 0) > 0,
       attachmentCount: thread.attachment_count ?? null,
-      invitation: thread.invitation !== undefined,
-      warning: thread.warning !== undefined,
+      invitation: thread.invitation ?? null,
+      warning: thread.warning ?? null,
       flagged: thread.flagged,
       labels: latest?.tags ?? [],
     },
@@ -451,25 +455,25 @@ function TagLine({
       />,
     );
   }
-  if (tags.invitation) {
+  if (tags.invitation !== null) {
     items.push(
       <Tag
         key="invitation"
         kind="invitation"
         tone="accent"
         icon="calendar"
-        text={t("common-invitation")}
+        text={t("message-list-tag-invitation", { method: tags.invitation })}
       />,
     );
   }
-  if (tags.warning) {
+  if (tags.warning !== null) {
     items.push(
       <Tag
         key="warning"
         kind="warning"
-        tone="warning"
+        tone={tags.warning === "attachment" ? "danger" : "warning"}
         icon="triangle-alert"
-        text={t("common-warning")}
+        text={t(`summary-warning-${tags.warning}`)}
       />,
     );
   }

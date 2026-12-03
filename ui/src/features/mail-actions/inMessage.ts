@@ -20,6 +20,9 @@
  * - `address.compose`: a new message to it (a `mailto:` link with its
  *   subject and body); `address.copy`; `address.add-contact`: the contact
  *   editor with the name and address filled in.
+ * - `link.plugin-action` (R12, ADR 0272): a plug-in's link action the
+ *   menu's plug-in slot lists for the link or address (`RunPluginAction`
+ *   with a `link` target).
  */
 import type { MailtoLink, MessageBody, MessageId } from "../../api/generated";
 import type { ActionContext, ActionHandler } from "../../actions/registry";
@@ -30,7 +33,8 @@ import { listedAttachments } from "../../widgets/AttachmentList";
 import { saveAttachment } from "../../widgets/attachmentSave";
 import { followMailLink, openMailLink } from "../../widgets/ReaderLinks";
 import { startMailtoCompose } from "../composer";
-import { contextTarget, type ContextTarget } from "../menus";
+import { contextTarget, menuLinkUrl, type ContextTarget } from "../menus";
+import { LINK_PLUGIN_ACTION, runPluginAction } from "../plugins";
 import { pimStoreFor } from "../pim";
 import { emptyContactFields } from "../pim/defaults";
 import { CONTACT_DIALOG } from "../pim/names";
@@ -207,6 +211,29 @@ export const inMessageActions: Readonly<Record<string, ActionHandler>> = {
       if (link !== null) await copy(ctx, link.href, "mail-menus-link-copied");
     },
     enabled: (ctx) => linkOf(ctx) !== null,
+  },
+  // R12 (ADR 0272): a plug-in's link action from the menu's plug-in slot.
+  [LINK_PLUGIN_ACTION]: {
+    run: async (ctx, args) => {
+      const menu = target(ctx);
+      const url = menu === null ? null : menuLinkUrl(menu);
+      const [action] = args;
+      if (menu === null || url === null || typeof action !== "string") return;
+      try {
+        await runPluginAction(ctx.client, ctx.store, action, {
+          kind: "link",
+          url,
+          text: menu.link?.text ?? null,
+          message_id: menu.messageId,
+        });
+      } catch (error) {
+        showError(ctx, error);
+      }
+    },
+    enabled: (ctx, args) => {
+      const menu = target(ctx);
+      return menu !== null && menuLinkUrl(menu) !== null && typeof args[0] === "string";
+    },
   },
   [ADDRESS_COMPOSE_ACTION]: {
     run: async (ctx) => {

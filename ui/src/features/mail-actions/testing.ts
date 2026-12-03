@@ -6,6 +6,7 @@
  */
 import { act } from "@testing-library/react";
 import type { MenuItem, Request, ResolvedLayout } from "../../api/generated";
+import { FRAME_MENU_EVENT, type FrameMenu } from "../../theme/frameHeight";
 import type { ActionContext } from "../../actions/registry";
 import { queryKeys } from "../../state/queries";
 import type { Env } from "../../test/harness";
@@ -49,6 +50,17 @@ export function menuOn(env: Env, target: Partial<ContextTarget> & Pick<ContextTa
         returnFocus: null,
         keyboard: false,
       });
+  });
+}
+
+/** A mail frame's title in the tests (data, not a text of the app). */
+export const FRAME_TITLE = "frame";
+
+/** A mail frame's script reports a right-click (ADR 0212; R10: on a link, its link). */
+export function frameMenu(frame: HTMLIFrameElement, menu: Partial<FrameMenu>): void {
+  const detail: FrameMenu = { x: 4, y: 6, button: 2, text: "", link: null, address: null, ...menu };
+  act(() => {
+    frame.dispatchEvent(new CustomEvent(FRAME_MENU_EVENT, { bubbles: true, detail }));
   });
 }
 

@@ -208,8 +208,11 @@ the selected conversation, like Gmail: **Save** gives every message of it
 the ticked labels, and **Undo** takes them off again; closing the window
 after changing a tick asks whether to save. **New label** in the window
 opens the label editor. A label only some of its messages (or of the
-picked conversations) have shows as a mixed box: leave it to keep it as it
-is, tick it to give it to all, clear it to take it off all. Label changes made while offline are sent when the
+picked conversations, or of the whole list after **Ctrl+A**) have shows as a
+mixed box: leave it to keep it as it is, tick it to give it to all, clear it
+to take it off all. For a whole list Nail counts the labels of all its mail,
+also what the list has not loaded yet, and asks once before it changes them;
+mail that arrives in the meantime is left alone. Label changes made while offline are sent when the
 account is back online.
 
 ## Gmail categories

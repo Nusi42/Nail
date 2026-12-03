@@ -2,7 +2,10 @@
  * The outbox (widget `outbox`): messages waiting to be sent (undo-send
  * countdowns, send-later, failures) and the saved drafts. R6 (ADR 0239):
  * a draft's Discard asks first, in the draft's row — a destructive
- * `ConfirmDialog` ("Discard draft", the focus on Cancel).
+ * `ConfirmDialog` ("Discard draft", the focus on Cancel). R12 (ADR 0272):
+ * "Send now" of a failed entry sends it again (`RetrySend`: only the copies
+ * that did not go out); a partly sent entry shows the partial-send notice
+ * instead of Edit / Send now (it can no longer become a draft).
  */
 import { useState } from "react";
 import { errorMessageId, errorMessageIdOf } from "../api/client";
@@ -16,10 +19,14 @@ import { sendPercent, useUi, type SendProgressState } from "../state/uiStore";
 import { queryKeys, useDrafts, useOutbox } from "../state/queries";
 import { DATE_TIME, formatDateTime } from "../i18n/format";
 import { ConfirmDialog } from "./dialog";
+import { PartialSendNotice, partlySent, retrySend } from "../features/sending";
 
-/** Entries the user can still take back (edit) or send at once. */
+/**
+ * Entries the user can still take back (edit) or send at once: waiting or
+ * failed, with no copy out yet (R12: a partly sent one has its notice).
+ */
 export function canTakeBack(entry: OutboxEntry): boolean {
-  return entry.state === "scheduled" || entry.state === "failed";
+  return (entry.state === "scheduled" || entry.state === "failed") && !partlySent(entry);
 }
 
 /** Upload progress of a large message being sent (`SendProgress`). */
@@ -73,6 +80,12 @@ export function Outbox({ node }: WidgetProps) {
     });
   const sendNow = (entry: OutboxEntry) =>
     run(async () => {
+      // A failed entry goes out again as it is (R12: only its missing copies).
+      if (entry.state === "failed") {
+        ctx.store.getState().setLastSend(await retrySend(ctx.client, entry.id));
+        await ctx.queryClient.invalidateQueries({ queryKey: queryKeys.outbox });
+        return;
+      }
       const { draft_id } = await ctx.client.request(
         { type: "CancelSend", outbox_id: entry.id },
         "SendCancelled",
@@ -114,6 +127,7 @@ export function Outbox({ node }: WidgetProps) {
             key={entry.id}
             data-part="outbox.item"
             data-state={entry.state}
+            data-partly-sent={partlySent(entry) ? "true" : undefined}
             data-account={entry.account_id}
           >
             <div data-part="outbox.item.subject">{entry.subject || t("common-no-subject")}</div>
@@ -123,17 +137,22 @@ export function Outbox({ node }: WidgetProps) {
               })}
             </div>
             <div data-part="outbox.item.status">
-              <span data-part="outbox.item.state">{t(`outbox-state-${entry.state}`)}</span>
+              <span data-part="outbox.item.state">
+                {partlySent(entry)
+                  ? t("sending-state-partly-sent")
+                  : t(`outbox-state-${entry.state}`)}
+              </span>
               <span data-part="outbox.item.time">
                 {t("outbox-send-at", { time: format(entry.send_at) })}
               </span>
               {entry.state === "sending" && entry.id in progress && (
                 <UploadProgress progress={progress[entry.id]} />
               )}
-              {entry.error && (
+              {entry.error && !partlySent(entry) && (
                 <span data-part="outbox.item.error">{t(errorMessageId(entry.error))}</span>
               )}
             </div>
+            <PartialSendNotice entry={entry} />
             {canTakeBack(entry) && (
               <div data-part="outbox.item.actions">
                 <button

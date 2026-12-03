@@ -181,18 +181,20 @@ lists the messages you saved but have not sent.
 An encrypted message goes out as several copies: one for the **To** and
 **Cc** recipients, and one for each **Bcc** recipient (see
 [security](security.md)). The mail server can accept one copy and refuse
-another, for example when a Bcc address does not exist. Nail remembers
-which copies went out:
+another, for example when a Bcc address does not exist. The message is then
+**Partly sent**, and Nail remembers which copies went out:
 
-- The message stays in the outbox as failed, and Nail names the recipients
-  who did not get it.
-- **Send now** sends only the copies that did not go out. Nobody gets the
-  message twice, and the copy in Sent is filed only once.
-- A partly sent message cannot become a draft again (**Edit** is refused),
-  because some recipients already have it. Send the rest, or give the rest
-  up: the message then counts as sent and its draft is deleted.
+- The message stays in the outbox, and the outbox and the status bar name
+  the recipients who did not get it.
+- **Send the rest** sends only the copies that did not go out. Nobody gets
+  the message twice, and the copy in Sent is filed only once.
+- **Don't send to them** gives the missing copies up: the message then
+  counts as sent and its draft is deleted.
+- A partly sent message can no longer be edited, because some recipients
+  already have it.
 - When the failure was temporary (the server could not be reached), Nail
-  tries again by itself, also only with the missing copies.
+  tries again by itself, also only with the missing copies; the outbox says
+  so while it waits.
 
 A message that is not encrypted goes out as one copy to all its
 recipients, Bcc included, so it is either sent or not. This is the same for

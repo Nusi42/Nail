@@ -183,13 +183,20 @@ To list single messages instead of conversations, set `threads="off"`.
 
 Each row shows the sender's initials in a coloured circle, a dot for unread
 mail and, in the Comfortable density, a tag line: the account (when you have
-several), attachments, the flag and up to three
-labels. The Compact density leaves the tag line out (Settings → Appearance,
+several), attachments (with their number once Nail knows it), an invitation
+(or what kind of calendar message it is, such as **Cancelled**), the most
+serious warning of the message (**Suspicious link**, **Disguised sender** or
+**Dangerous attachment**), the flag and up to three
+labels. The list knows these without opening the message. The Compact density leaves the tag line out (Settings → Appearance,
 see [Appearance](appearance.md#density)).
 
 The reader keeps the header, the attachments and the text in one centred
 column at a comfortable reading width; plain-text mail uses the normal UI
-font and keeps its line breaks.
+font and keeps its line breaks. Where the reader is too narrow for the
+lines a sender's mail program wrapped (for example High contrast's larger
+text in a small window), Nail joins those lines again, so a paragraph wraps
+once instead of alternating long and short lines; quotes, lists and
+indented lines keep their breaks.
 
 HTML mail shows the way its sender designed it: its own style sheet,
 colours, backgrounds and pictures sent inside the message. Such a
@@ -250,7 +257,8 @@ attachment actions.
   such as `report (2).pdf`, so nothing is replaced; in a browser each file
   is downloaded).
 - **A link:** **Open link** and **Copy link address**. Links of plain-text
-  messages have the same menu.
+  messages have the same menu. [Plug-ins](plugins/attachments-and-links.md)
+  can add link actions; they appear under the plug-in's name.
 - **An address** (in the message's header, a `mailto:` link, or the sender
   of a card in a conversation): **New message**, **Copy address**, **Add to
   contacts** and **Find messages from this sender**.

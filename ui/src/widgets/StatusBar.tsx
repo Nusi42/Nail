@@ -5,7 +5,15 @@ import { optionList, type WidgetProps } from "../layout/widgetRegistry";
 import { cancelRichSend } from "../features/composer/flows";
 import { ShowDetailsButton, type ErrorReport } from "../features/connlog";
 import { useComposeContext } from "../state/hooks";
-import { useAccounts, useAccountStatuses, useClient, useFolders } from "../state/queries";
+import {
+  useAccounts,
+  useAccountStatuses,
+  useClient,
+  useFolders,
+  useOutbox,
+} from "../state/queries";
+import type { OutboxEntry } from "../api/generated";
+import { PartialSendStatus, partlySent } from "../features/sending";
 import { sendPercent, useUi } from "../state/uiStore";
 import { waitingCount } from "../state/opsSummary";
 import { DATE_TIME, formatDateTime } from "../i18n/format";
@@ -223,8 +231,26 @@ function useSecondsUntil(iso: string | null): number {
   return seconds;
 }
 
-/** The last sent message: undo-send countdown, sending, sent, failed. */
+/**
+ * The last sent message: undo-send countdown, sending, sent, failed — or,
+ * when it reached only some of its recipients, the partial-send notice
+ * (R12, ADR 0272; the outbox entry's copies).
+ */
 function SendStatusItem() {
+  const entry = useUi((s) => s.lastSend);
+  if (entry?.state === "failed") return <FailedSendItem entry={entry} />;
+  return <LastSendItem />;
+}
+
+/** A failed last message: partly sent (its outbox entry's copies) or not at all. */
+function FailedSendItem({ entry }: { entry: OutboxEntry }) {
+  const outbox = useOutbox();
+  const current = outbox.data?.find((e) => e.id === entry.id) ?? entry;
+  return partlySent(current) ? <PartialSendStatus entry={current} /> : <LastSendItem />;
+}
+
+/** The last sent message's state as text, with Undo and "Show details". */
+function LastSendItem() {
   const t = useT();
   const locale = useLocale();
   const ctx = useComposeContext();

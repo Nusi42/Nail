@@ -58,7 +58,12 @@ export {
   previewImageSrc,
   useHasAttachmentPreview,
 } from "./AttachmentPreview";
-export { AttachmentActionMenu, LinkActionMenu, runPluginAction } from "./ActionMenus";
+export {
+  AttachmentActionMenu,
+  LINK_PLUGIN_ACTION,
+  LinkActionMenu,
+  runPluginAction,
+} from "./ActionMenus";
 export {
   ComposerEditNotices,
   ComposerExtensionBar,

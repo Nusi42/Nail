@@ -2,13 +2,13 @@
  * Label / category windows (`gmail.apply-labels`, `exchange.apply-categories`)
  * act like Gmail's label menu: on what was the target when they opened —
  * the selected conversation (every message of it), the picked rows, or a
- * card's message (P3, ADR 0169).
+ * card's message (P3, ADR 0169) — or a whole list (R12, ADR 0272: the core
+ * counts the tag states, `GetTagStates`).
  */
-import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
-import { currentTargets, expandTargets, type ActionTargets } from "../../actions/mailTargets";
-import type { NailClient } from "../../api/client";
-import type { MailActionResult, MessageSummary } from "../../api/generated";
+import { currentTargets, withAsOf, type ActionTargets } from "../../actions/mailTargets";
+import type { MailActionResult, TagMark, TagState, TagStateCounts } from "../../api/generated";
 import { findSummary, type WriteContext } from "../../state/mailOps";
 import { useBusyAction } from "../../state/busyAction";
 import { useClient } from "../../state/queries";
@@ -36,65 +36,28 @@ export async function applyTags(
   add: string[],
   remove: string[],
   noun: TagNoun = "tag",
+  /** The tag states' `as_of` mark (`GetTagStates`), for a list among the targets. */
+  asOf: string | null = null,
 ): Promise<MailActionResult | null> {
-  const targets = pendingTagTargets(ctx.store);
+  const opened = pendingTagTargets(ctx.store);
   pending.delete(ctx.store);
+  // A whole list: the mail the tag states counted, not what arrived since.
+  const targets = asOf === null ? opened : { ...opened, targets: withAsOf(opened.targets, asOf) };
   return runMailAction(ctx, targets, { type: "tags", add, remove }, { tagNoun: noun });
 }
 
-/** How many of the targets' messages carry each tag (lower-cased). */
-export interface TagCounts {
-  /** Messages looked at. */
-  total: number;
-  counts: ReadonlyMap<string, number>;
-  /** The spellings each tag has on the messages (removing a tag removes each). */
-  spellings: ReadonlyMap<string, readonly string[]>;
-}
-
 /** No messages (yet): every tag unchecked. */
-export const NO_TAGS: TagCounts = { total: 0, counts: new Map(), spellings: new Map() };
+export const NO_TAGS: TagStateCounts = { messages: 0, tags: [], as_of: null };
 
-/** A tag on all, some or none of the targets' messages (a check box's state). */
-export type TagMark = "all" | "some" | "none";
-
-/**
- * The messages behind the targets as a tag change reaches them (every
- * message of a conversation: `GetConversation`; a message: its cached
- * summary).
- */
-export async function targetMessages(
-  client: NailClient,
-  queryClient: QueryClient,
-  { targets }: ActionTargets,
-): Promise<MessageSummary[]> {
-  const messages = await expandTargets(client, targets);
-  return messages.flatMap((m) => {
-    const summary = m.summary ?? findSummary(queryClient, m.id);
-    return summary ? [summary] : [];
-  });
+/** The counted state of `tag` (by its key, as the core groups tags). */
+function stateOf(counts: TagStateCounts, tag: string): TagState | undefined {
+  const key = tag.toLowerCase();
+  return counts.tags.find((s) => s.tag === key);
 }
 
-/** Counts the tags of `messages`. */
-export function countTags(messages: readonly MessageSummary[]): TagCounts {
-  const counts = new Map<string, number>();
-  const spellings = new Map<string, string[]>();
-  for (const m of messages) {
-    for (const tag of new Set(m.tags.map((t) => t.toLowerCase()))) {
-      counts.set(tag, (counts.get(tag) ?? 0) + 1);
-    }
-    for (const tag of m.tags) {
-      const known = spellings.get(tag.toLowerCase()) ?? [];
-      if (!known.includes(tag)) spellings.set(tag.toLowerCase(), [...known, tag]);
-    }
-  }
-  return { total: messages.length, counts, spellings };
-}
-
-/** Whether all, some or none of the messages carry `tag`. */
-export function tagMark(counts: TagCounts, tag: string): TagMark {
-  const n = counts.counts.get(tag.toLowerCase()) ?? 0;
-  if (n === 0) return "none";
-  return n >= counts.total ? "all" : "some";
+/** Whether all, some or none of the counted messages carry `tag`. */
+export function tagMark(counts: TagStateCounts, tag: string): TagMark {
+  return stateOf(counts, tag)?.mark ?? "none";
 }
 
 /**
@@ -104,7 +67,7 @@ export function tagMark(counts: TagCounts, tag: string): TagMark {
  */
 export function tagChange(
   tags: readonly string[],
-  counts: TagCounts,
+  counts: TagStateCounts,
   decided: ReadonlyMap<string, boolean>,
 ): { add: string[]; remove: string[] } {
   const add: string[] = [];
@@ -115,7 +78,7 @@ export function tagChange(
     const mark = tagMark(counts, tag);
     if (wanted && mark !== "all") add.push(tag);
     if (!wanted && mark !== "none") {
-      for (const spelling of counts.spellings.get(tag.toLowerCase()) ?? [tag]) {
+      for (const spelling of stateOf(counts, tag)?.spellings ?? [tag]) {
         if (!remove.includes(spelling)) remove.push(spelling);
       }
     }
@@ -126,16 +89,18 @@ export function tagChange(
 /**
  * The label / category window's state: the targets it opened with (kept,
  * so a selection change behind the non-modal window changes nothing) and
- * the tag counts over their messages.
+ * the core's tag states over them (`GetTagStates`, R12 ADR 0272: a whole
+ * list too, with the `as_of` mark the change is applied with).
  */
-export function useTargetTags(): { targets: ActionTargets; counts: TagCounts | undefined } {
+export function useTargetTags(): { targets: ActionTargets; counts: TagStateCounts | undefined } {
   const store = useUiStoreApi();
   const client = useClient();
-  const queryClient = useQueryClient();
   const [targets] = useState(() => pendingTagTargets(store));
   const query = useQuery({
-    queryKey: ["tag-targets", targets.targets],
-    queryFn: async () => countTags(await targetMessages(client, queryClient, targets)),
+    queryKey: ["tag-states", targets.targets],
+    queryFn: async () =>
+      (await client.request({ type: "GetTagStates", targets: targets.targets }, "TagStates"))
+        .counts,
     gcTime: 0,
   });
   return { targets, counts: query.data };
@@ -179,7 +144,8 @@ export function useTagWindow(noun: TagNoun, close: () => void) {
         return;
       }
       await run(async () => {
-        if ((await applyTags({ client, store, queryClient }, add, remove, noun)) !== null) close();
+        const ctx = { client, store, queryClient };
+        if ((await applyTags(ctx, add, remove, noun, counts?.as_of ?? null)) !== null) close();
       });
     },
   };

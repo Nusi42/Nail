@@ -3,7 +3,7 @@
  * every target message has the tag, mixed (`indeterminate`) when some have
  * it; the user's choice wins once made.
  */
-import type { TagMark } from "./tags";
+import type { TagMark } from "../../api/generated";
 
 export interface TagCheckboxProps {
   /** The tag on the targets' messages. */

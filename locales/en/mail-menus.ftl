@@ -24,6 +24,7 @@ mail-menus-action-attachment-save = Save as…
 mail-menus-action-attachment-save-all = Save all attachments…
 mail-menus-action-link-open = Open link
 mail-menus-action-link-copy = Copy link address
+mail-menus-action-link-plugin-action = Plug-in action on a link
 mail-menus-action-address-compose = New message to this address
 mail-menus-action-address-copy = Copy address
 mail-menus-action-address-add-contact = Add to contacts

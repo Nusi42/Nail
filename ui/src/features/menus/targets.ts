@@ -177,6 +177,17 @@ function linkTarget(target: ContextTarget, link: FrameMenuLink): ContextTarget {
 }
 
 /**
+ * The link a menu target stands for, for the plug-ins' link actions (R12,
+ * ADR 0272): a link's address, a `mailto:` link as written, an address of
+ * the reader's header as a `mailto:` link; `null` for anything else.
+ */
+export function menuLinkUrl(target: ContextTarget): string | null {
+  if (target.link) return target.link.href;
+  if (target.address) return `mailto:${target.address.address}`;
+  return null;
+}
+
+/**
  * The menu target of a link a mail frame reported (R10, ADR 0264): the
  * frame's `<iframe>` element, its message (`data-message` around it) and
  * the link.

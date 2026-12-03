@@ -18,6 +18,12 @@
  *
  * A command the menu already holds as an item of its own (a placement an
  * older install wrote into `layout.kdl`) is not offered twice.
+ *
+ * R12 (ADR 0272): in the menu of a link or an address (`message-view.link`,
+ * `message-view.address`) the slot also lists the plug-ins' link actions
+ * that match the link (`contributes.linkActions`, `linkActionsFor`), under
+ * the same heading per plug-in; they run as `link.plugin-action` with the
+ * action's id ({@link LINK_PLUGIN_ACTION}).
  */
 import {
   PLUGIN_MENU_SLOT,
@@ -30,6 +36,8 @@ import {
   type ResolvedMenu,
   type ResolvedMenuEntry,
 } from "../../api/generated";
+import { LINK_PLUGIN_ACTION } from "../plugins/ActionMenus";
+import { linkActionsFor } from "../plugins/extensions";
 import { pluginCommandId } from "../plugins/ids";
 import { expandSlots, menuItemRefMatches, shortcut, withoutDisabled } from "./resolve";
 import { literalMenuLabel } from "./sources";
@@ -39,8 +47,10 @@ export const PLUGINS_SUBMENU_LABEL = "@context-menu.plugins";
 
 /** One plug-in command a menu offers. */
 export interface PluginMenuCommand {
-  /** The action, `plugin.<id>.<command>`. */
+  /** The action, `plugin.<id>.<command>` (or {@link LINK_PLUGIN_ACTION}). */
   action: string;
+  /** Its arguments (a link action's id). */
+  args: JsonValue[];
   /** The command's title (already localized by the core). */
   title: string;
   icon: string | null;
@@ -58,26 +68,37 @@ export interface PluginMenuGroup {
  * The commands the enabled `plugins` place in `menu`, grouped by plug-in
  * (by name, then manifest order), without the ones `keep` refuses, at most
  * {@link PLUGIN_SLOT_PER_PLUGIN_MAX} per plug-in. Plug-ins without any are
- * left out.
+ * left out. With `linkUrl` (the menu of a link or an address) the link
+ * actions matching it follow each plug-in's placed commands.
  */
 export function pluginMenuGroups(
   menu: string,
   plugins: readonly PluginInfo[] | undefined,
-  keep: (action: string) => boolean = () => true,
+  keep: (action: string, args: readonly JsonValue[]) => boolean = () => true,
+  linkUrl: string | null = null,
 ): PluginMenuGroup[] {
   const groups: PluginMenuGroup[] = [];
   for (const plugin of plugins ?? []) {
     if (!plugin.enabled) continue;
     const contributes = plugin.manifest.contributes;
     const commands: PluginMenuCommand[] = [];
+    const add = (command: PluginMenuCommand) => {
+      if (commands.length >= PLUGIN_SLOT_PER_PLUGIN_MAX) return;
+      if (commands.some((c) => c.action === command.action && sameArgs(c.args, command.args)))
+        return;
+      if (keep(command.action, command.args)) commands.push(command);
+    };
     for (const placement of contributes?.placements ?? []) {
       if (placement.menu !== menu || placement.command === undefined) continue;
       const command = contributes?.commands?.find((c) => c.id === placement.command);
       if (!command) continue;
       const action = pluginCommandId(plugin.id, command.id);
-      if (commands.some((c) => c.action === action) || !keep(action)) continue;
-      commands.push({ action, title: command.title, icon: command.icon ?? null });
-      if (commands.length >= PLUGIN_SLOT_PER_PLUGIN_MAX) break;
+      add({ action, args: [], title: command.title, icon: command.icon ?? null });
+    }
+    if (linkUrl !== null) {
+      for (const offer of linkActionsFor([plugin], linkUrl)) {
+        add({ action: LINK_PLUGIN_ACTION, args: [offer.id], title: offer.title, icon: offer.icon });
+      }
     }
     if (commands.length > 0)
       groups.push({ pluginId: plugin.id, name: plugin.manifest.name, commands });
@@ -85,6 +106,11 @@ export function pluginMenuGroups(
   return groups.sort(
     (a, b) => a.name.localeCompare(b.name) || a.pluginId.localeCompare(b.pluginId),
   );
+}
+
+/** Whether two commands' arguments are the same (ids: strings). */
+function sameArgs(a: readonly JsonValue[], b: readonly JsonValue[]): boolean {
+  return a.length === b.length && a.every((v, i) => v === b[i]);
 }
 
 /**
@@ -138,18 +164,19 @@ export function pluginCommandEntry(
   return {
     type: "action",
     action: command.action,
-    args: [],
+    args: command.args,
     label: own !== null && own !== command.title ? own : literalMenuLabel(command.title),
     icon: def?.icon ?? command.icon,
-    shortcut: shortcut(layout, command.action, [], keyContext),
+    shortcut: shortcut(layout, command.action, command.args, keyContext),
   };
 }
 
 /**
  * What an open menu shows (R10): its slots filled — `slot "plugins"` with
  * the commands of `plugins` for it that apply now, are not hidden and are
- * not items of the menu already — and the actions that do not apply left
- * out (M5b), separators and headings tidied.
+ * not items of the menu already, plus the link actions matching `linkUrl`
+ * (R12) — and the actions that do not apply left out (M5b), separators and
+ * headings tidied.
  */
 export function shownMenuEntries(
   menu: ResolvedMenu,
@@ -157,15 +184,16 @@ export function shownMenuEntries(
   plugins: readonly PluginInfo[] | undefined,
   keyContext: string,
   isEnabled: (action: string, args: readonly JsonValue[]) => boolean,
+  linkUrl: string | null = null,
 ): ResolvedMenuEntry[] {
   const present = menuActions(menu.items);
-  const keep = (action: string) =>
+  const keep = (action: string, args: readonly JsonValue[]) =>
     !present.has(action) &&
-    !menu.hidden.some((h) => menuItemRefMatches(h, action, [])) &&
-    isEnabled(action, []);
+    !menu.hidden.some((h) => menuItemRefMatches(h, action, args)) &&
+    isEnabled(action, args);
   const fill = (slot: string): ResolvedMenuEntry[] =>
     slot === PLUGIN_MENU_SLOT
-      ? pluginSlotEntries(pluginMenuGroups(menu.name, plugins, keep), (command) =>
+      ? pluginSlotEntries(pluginMenuGroups(menu.name, plugins, keep, linkUrl), (command) =>
           pluginCommandEntry(layout, command, keyContext),
         )
       : [];

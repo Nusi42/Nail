@@ -15,6 +15,7 @@ import {
   pluginSlotEntries,
   shownMenuEntries,
 } from "./pluginSlot";
+import { LINK_PLUGIN_ACTION } from "../plugins";
 import { resolveMenu } from "./resolve";
 import { MENU, pluginWith } from "./testUtil";
 
@@ -122,7 +123,7 @@ describe("the plug-in slot", () => {
 
   it("labels a command with its title as written unless the layout labels it", () => {
     const layout = defaultLayout();
-    const command = { action: "plugin.p.a", title: "@not-an-id", icon: "flag" };
+    const command = { action: "plugin.p.a", args: [], title: "@not-an-id", icon: "flag" };
     expect(pluginCommandEntry(layout, command, "list")).toMatchObject({
       label: "\\@not-an-id",
       icon: "flag",
@@ -186,5 +187,54 @@ describe("an open menu with its plug-in slot", () => {
       "separator",
       "list.select-all",
     ]);
+  });
+
+  it("adds the plug-ins' link actions that match the menu's link (R12)", () => {
+    const { layout, menu } = menuOf([
+      item("link.open"),
+      { type: "separator" },
+      { type: "slot", name: "plugins" },
+      { type: "hide", action: LINK_PLUGIN_ACTION, args: ["docs.hidden"] },
+    ]);
+    const plugins = [
+      pluginWith("docs", "Docs", ["a"], {
+        links: { save: ["*.example.org"], jira: ["jira.example.net"], hidden: [] },
+      }),
+      pluginWith("any", "Any link", [], { links: { share: [] } }),
+      pluginWith("off", "Off", [], { enabled: false, links: { share: [] } }),
+    ];
+    const all = () => true;
+    const entries = shownMenuEntries(
+      menu,
+      layout,
+      plugins,
+      "reader",
+      all,
+      "https://docs.example.org/a",
+    );
+    expect(shape(entries)).toEqual([
+      "link.open",
+      "separator",
+      "#Any link",
+      LINK_PLUGIN_ACTION,
+      "#Docs",
+      "plugin.docs.a",
+      LINK_PLUGIN_ACTION,
+    ]);
+    const links = entries.filter((e) => e.type === "action" && e.action === LINK_PLUGIN_ACTION);
+    expect(links).toEqual([
+      expect.objectContaining({ args: ["any.share"], label: "Any link share" }),
+      expect.objectContaining({ args: ["docs.save"], label: "Docs save" }),
+    ]);
+    // A `mailto:` address matches only the actions for every link.
+    expect(
+      shownMenuEntries(menu, layout, plugins, "reader", all, "mailto:ada@example.com").flatMap(
+        (e) => (e.type === "action" && e.action === LINK_PLUGIN_ACTION ? e.args : []),
+      ),
+    ).toEqual(["any.share"]);
+    // Without a link (another menu) no link action is offered.
+    expect(shape(shownMenuEntries(menu, layout, plugins, "reader", all))).not.toContain(
+      LINK_PLUGIN_ACTION,
+    );
   });
 });

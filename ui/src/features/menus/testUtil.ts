@@ -12,7 +12,13 @@ export function pluginWith(
   id: string,
   name: string,
   commands: readonly string[],
-  options: { enabled?: boolean; menu?: string; unplaced?: readonly string[] } = {},
+  options: {
+    enabled?: boolean;
+    menu?: string;
+    unplaced?: readonly string[];
+    /** Link actions (`contributes.linkActions`, R12): name → host patterns. */
+    links?: Readonly<Record<string, readonly string[]>>;
+  } = {},
 ): PluginInfo {
   const menu = options.menu ?? MENU;
   return {
@@ -32,6 +38,11 @@ export function pluginWith(
           ...commands.map((command) => ({ menu, command })),
           { toolbar: "reader", command: commands[0] ?? "x" },
         ],
+        linkActions: Object.entries(options.links ?? {}).map(([link, hosts]) => ({
+          id: link,
+          title: `${name} ${link}`,
+          hosts: [...hosts],
+        })),
       },
     },
     enabled: options.enabled ?? true,

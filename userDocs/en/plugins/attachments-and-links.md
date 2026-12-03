@@ -4,10 +4,11 @@ With the `attachments` permission a plug-in can render **previews** of the
 attachment types it names and add **actions** to the attachment menu
 ("Save to …", "Open in …"). **Link actions** need no permission.
 
-> **Not in the reader yet.** This version of Nail does not offer link
-> actions to users: links sit in the reader's sandboxed frame, which has
-> no link menu yet. You can declare and test link actions now (the test
-> host runs them); users will see them once the reader offers them.
+Users find a plug-in's link actions in the reader: right-click a link of a
+message (or press Shift+F10 or the menu key on it) and the link's menu lists
+the actions that apply to it under the plug-in's name. A `mailto:` link and
+an address in the message's header get the address's menu, which lists the
+actions for `mailto` links the same way.
 
 ```json
 "permissions": ["attachments"],
@@ -85,7 +86,8 @@ attachments: {
 
 ## Link actions
 
-Not offered in the reader yet (see above); the test host runs them.
+Offered in the link and address menus of the reader (see above); the test
+host runs them too.
 
 The handler gets `ctx.link`: the URL, the link's text, and the message it
 is in when the plug-in may read that message (`mail.read`). Only `http`,

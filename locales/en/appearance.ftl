@@ -175,6 +175,18 @@ message-list-tag-attachments = { $count ->
     [one] 1 attachment
    *[other] { $count } attachments
 }
+# $method (string) — the iTIP method of the calendar part inside (R12): request,
+# cancel, reply, counter, decline-counter, add, refresh or publish
+message-list-tag-invitation = { $method ->
+    [cancel] { common-cancelled }
+    [reply] Answer
+    [counter] { invitation-kind-counter }
+    [decline-counter] Proposal declined
+    [add] More occurrences
+    [refresh] Update requested
+    [publish] { common-event }
+   *[other] { common-invitation }
+}
 
 ## Attachment cards in the reader (WP153)
 

@@ -4352,4 +4352,20 @@ theme "default" mode="system" {
     part "licences.link" { color "$color.accent"; text-decoration "underline"; cursor "$cursor.action"; }
     part "licences.link:focus-visible" { outline "2px solid $color.focus-ring"; outline-offset 2; border-radius "$radius.sm"; }
     // ---- end of R11 About ----
+    // ---- R12 P4 (ADR 0272): the partial-send notice ----
+    part "outbox.item[partly-sent=\"true\"]" { border-left "4px solid $color.warning"; }
+    part "sending.notice" {
+        display "flex"
+        flex-direction "column"
+        gap "$space.xs"
+        padding "$space.sm"
+        border-left "3px solid $color.warning"
+        border-radius "$radius.sm"
+        background-color "$color.bg-raised"
+    }
+    part "sending.notice.text" { margin 0; font-size "$font-size.sm"; overflow-wrap "anywhere"; }
+    part "sending.notice.hint" { margin 0; font-size "$font-size.sm"; color "$color.fg-muted"; }
+    part "sending.notice.error" { margin 0; font-size "$font-size.sm"; color "$color.danger"; }
+    part "sending.notice.actions" { display "flex"; flex-wrap "wrap"; gap "$space.sm"; }
+    // ---- end of R12 P4 ----
 }

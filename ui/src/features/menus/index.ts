@@ -85,7 +85,7 @@ export const windows: NonNullable<Feature["windows"]> = {
 
 export { contextMenuName, keyContextOf, resolveMenu } from "./resolve";
 export { contextTarget, menuStoreFor, openContextMenu, openTargetMenu } from "./store";
-export { elementTarget } from "./targets";
+export { elementTarget, menuLinkUrl } from "./targets";
 export type { ContextTarget } from "./targets";
 export { ariaShortcut, chordText, keyLabel } from "./keyLabels";
 export {

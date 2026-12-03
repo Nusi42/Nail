@@ -13,6 +13,9 @@
  */
 import type { Feature } from "../types";
 
+export { PartialSendNotice, PartialSendStatus } from "./PartialSendNotice";
+export { dismissSend, missingNames, missingRecipients, partlySent, retrySend } from "./copies";
+
 /** Layout widget kinds → components. */
 export const widgets: Feature["widgets"] = {};
 
