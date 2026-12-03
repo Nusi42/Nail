@@ -109,6 +109,16 @@ describe("label window over a whole list", () => {
     expect(target.as_of).not.toBeNull();
   });
 
+  it("names the selection, not the focused row's subject (R12 review)", async () => {
+    const env = selectWholeInbox();
+    const focused = must(env.transport.data.messages.find((m) => m.folder_id === INBOX));
+    await openApplyLabels(env);
+    const count = inboxStates(env).messages;
+    expect(count).toBeGreaterThan(1);
+    expect(await screen.findByText(`Labels of ${String(count)} selected messages`)).toBeVisible();
+    expect(screen.queryByText(`Labels of “${focused.subject}”`)).toBeNull();
+  });
+
   it("closes without a change when nothing was decided", async () => {
     const user = userEvent.setup();
     const env = selectWholeInbox();

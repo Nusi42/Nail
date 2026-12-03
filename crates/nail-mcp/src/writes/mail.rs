@@ -229,29 +229,7 @@ impl<D: McpData> Ctx<'_, D> {
 
 /// A MIME type from a file name (the common ones; else octet-stream).
 fn mime_of(filename: &str) -> &'static str {
-    let ext = filename
-        .rsplit_once('.')
-        .map(|(_, e)| e.to_ascii_lowercase())
-        .unwrap_or_default();
-    match ext.as_str() {
-        "txt" => "text/plain",
-        "csv" => "text/csv",
-        "md" => "text/markdown",
-        "html" | "htm" => "text/html",
-        "pdf" => "application/pdf",
-        "json" => "application/json",
-        "ics" => "text/calendar",
-        "vcf" => "text/vcard",
-        "png" => "image/png",
-        "jpg" | "jpeg" => "image/jpeg",
-        "gif" => "image/gif",
-        "webp" => "image/webp",
-        "zip" => "application/zip",
-        "docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        "xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        "pptx" => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-        _ => "application/octet-stream",
-    }
+    nail_api::file_types::type_of_name(filename).unwrap_or("application/octet-stream")
 }
 
 fn subject_or_none(subject: &str) -> Option<String> {

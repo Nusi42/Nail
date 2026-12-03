@@ -15,7 +15,6 @@ import { useReaderCss } from "../theme/ThemeProvider";
 import { isDesignedMail, proxyBase, readerDocument } from "../theme/reader";
 import { FULL_DATE_TIME, formatDateTime } from "../i18n/format";
 import { AttachmentList } from "./AttachmentList";
-import { LinkedText } from "./LinkedText";
 import { LocalMailFrame, RemoteMailFrame } from "./MailFrame";
 import { ReflowedText } from "./ReflowedText";
 import type { MailLinkReport } from "./mailLinks";
@@ -121,9 +120,7 @@ function Body({
         block.quoted ? (
           <details key={index} data-part="message-view.quote-block">
             <summary data-part="message-view.quote-toggle">{t("thread-view-show-quote")}</summary>
-            <pre data-part="message-view.quote">
-              <LinkedText text={block.text} onLink={onLink} />
-            </pre>
+            <ReflowedText part="message-view.quote" text={block.text} onLink={onLink} />
           </details>
         ) : (
           <ReflowedText

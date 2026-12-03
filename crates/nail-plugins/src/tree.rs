@@ -17,14 +17,8 @@ use crate::services::{AccountScope, PluginServices};
 
 /// Image types by file extension (package assets named in `image` nodes).
 fn image_type(path: &str) -> Option<&'static str> {
-    let ext = path.rsplit_once('.')?.1.to_ascii_lowercase();
-    Some(match ext.as_str() {
-        "png" => "image/png",
-        "jpg" | "jpeg" => "image/jpeg",
-        "gif" => "image/gif",
-        "webp" => "image/webp",
-        _ => return None,
-    })
+    nail_api::file_types::type_of_name(path)
+        .filter(|t| matches!(*t, "image/png" | "image/jpeg" | "image/gif" | "image/webp"))
 }
 
 fn inline(files: &PackageFiles, node: &mut PluginUiNode) {

@@ -29,6 +29,10 @@ builds it, and the result of the R12 check "forwards of HTML mail with inline im
 4. **Budget.** `MAX_PRINT_EMBED_BYTES` counts decoded bytes per occurrence: the inline images first, in
    document order, then the remote resources in document order. What does not fit is removed. Every removed
    or never-present reference counts in `left_out`.
+   An `<img>` left without a source (blocked remote images have none in the reader's HTML; removed references
+   leave an empty one) is dropped from the print body (`render::drop_images_without_source`): the shadow root
+   has no theme, so it would print as the browser's broken-image glyph (review fix). The left-out note
+   counts it.
 5. **Scanning.** References are found in the sanitizer's serialized output, where every URL is in a
    double-quoted attribute or a CSS `url(…)` (quotes escaped as `&quot;` inside `style` attributes). No HTML
    parser is added.
@@ -53,7 +57,9 @@ The check found the bug: a forward copied the original's parts as plain attachme
 `cid:` references pointed at nothing (no preview, and the sent forward had the picture only as an attachment).
 A forward now copies the parts with their `Content-ID` like a continued draft (`copy_attachments(raw, true)`):
 the message builder puts the parts the HTML references into `multipart/related` and sends the others (and all
-of them for a plain-text forward) as attachments.
+of them for a plain-text forward) as attachments. A part without a file name gets the extension of its type
+(`attachment-1.gif`, from the one table `nail_api::file_types`), and the composer marks a part "in text" only in
+an HTML draft (review fix).
 
 ## Consequences
 

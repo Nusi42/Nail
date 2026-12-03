@@ -361,6 +361,42 @@
         "ann@example.com",
         "cy@example.net"
       ]
+    },
+    {
+      "args": [
+        []
+      ],
+      "fn": "sendCopyRecipients",
+      "out": []
+    },
+    {
+      "args": [
+        [
+          " Ann@Example.COM ",
+          "bob@example.org",
+          "ann@example.com",
+          ""
+        ]
+      ],
+      "fn": "sendCopyRecipients",
+      "out": [
+        "ann@example.com",
+        "bob@example.org"
+      ]
+    },
+    {
+      "args": [
+        [
+          "  ",
+          "Zed@example.net",
+          "amy@example.net"
+        ]
+      ],
+      "fn": "sendCopyRecipients",
+      "out": [
+        "amy@example.net",
+        "zed@example.net"
+      ]
     }
   ]
 }

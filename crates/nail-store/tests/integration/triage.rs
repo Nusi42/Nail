@@ -344,6 +344,38 @@ fn only_marked_folders_are_the_snoozed_folder() {
     ));
 }
 
+/// R12 review (ADR 0273): a folder another installation snoozes into is
+/// hidden too; this installation's own stays the one it snoozes into, and
+/// taking another folder as its own keeps the earlier one hidden.
+#[test]
+fn other_installations_snoozed_folders_are_hidden_too() {
+    let store = with_messages();
+    for (id, path) in [("own", "Snoozed"), ("theirs", "Nail Snoozed")] {
+        store
+            .upsert_folder(&folder(id, "a1", path, None, FolderRole::Other))
+            .unwrap();
+    }
+    store.mark_snoozed_folder(&"own".into()).unwrap();
+    store.mark_other_snoozed_folder(&"theirs".into()).unwrap();
+    // Marking again keeps the stronger mark.
+    store.mark_other_snoozed_folder(&"own".into()).unwrap();
+    assert_eq!(
+        store.snoozed_folder_of(&a1()).unwrap(),
+        Some(FolderId::from("own"))
+    );
+    assert_eq!(
+        store.snoozed_folders_of(&a1()).unwrap(),
+        [FolderId::from("own"), FolderId::from("theirs")]
+    );
+    assert!(store.is_snoozed_folder(&"theirs".into()).unwrap());
+    store.mark_snoozed_folder(&"theirs".into()).unwrap();
+    assert_eq!(
+        store.snoozed_folders_of(&a1()).unwrap(),
+        [FolderId::from("theirs"), FolderId::from("own")]
+    );
+    assert!(store.is_snoozed_folder(&"own".into()).unwrap());
+}
+
 #[test]
 fn junk_training_counts_each_message_once_and_moves_between_classes() {
     let store = with_messages();

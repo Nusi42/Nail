@@ -22,8 +22,11 @@
 //!
 //! A message goes out as one or more copies (R12, ADR 0272;
 //! `send_copies.rs`): each attempt sends only the copies that did not go
-//! out, records each copy's fate at once, and runs the steps above for
-//! the first copy only, once; the draft is deleted when no copy is missing.
+//! out, records each copy's fate at once, and runs the steps above once,
+//! after the first attempt that ends with any copy out; when an attempt is
+//! cut short they stay owed for the retry or `DismissSend` (store
+//! `outbox.side_effects_done`). The draft is deleted when no copy is
+//! missing.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -388,8 +391,8 @@ impl Service {
 
     /// Submits one claimed entry and records the outcome.
     /// Only the copies that did not go out are sent (R12, ADR 0272); the
-    /// Sent copy, the answered flag and the on-send rules follow the first
-    /// copy, once.
+    /// Sent copy, the answered flag and the on-send rules run once, after
+    /// the first attempt that ends with a copy out ([`Self::run_side_effects`]).
     async fn send_entry(&self, entry: OutboxEntry) {
         let attempt = match self.submit(&entry).await {
             Ok(attempt) => attempt,
@@ -471,14 +474,33 @@ impl Service {
             self.forget_plugin_headers(&entry.draft_id);
         }
         if let Some(sent) = sent {
-            self.after_send(&entry, sent).await;
+            self.run_side_effects(&entry.id, sent).await;
         }
     }
 
-    /// Builds the message and submits the copies of it that did not go out
-    /// yet, recording each one's fate; `Err` when nothing could be sent
-    /// (the message could not be built).
-    async fn submit(&self, entry: &OutboxEntry) -> Result<Attempt, EngineError> {
+    /// Runs the side effects of a sent message ([`Self::after_send`]) when
+    /// they are still owed: once per entry, in the attempt (or the
+    /// `DismissSend`) after which a copy is known to have gone out, also
+    /// when the attempt that sent it was cut short (R12 review, ADR 0273).
+    pub(crate) async fn run_side_effects(&self, outbox: &OutboxId, sent: Sent) {
+        let id = outbox.clone();
+        match self
+            .inner
+            .store
+            .call(move |s| s.claim_send_side_effects(&id))
+            .await
+        {
+            Ok(true) => self.after_send(outbox, sent).await,
+            Ok(false) => {}
+            Err(err) => {
+                tracing::warn!(%outbox, %err, "cannot record a sent message's side effects");
+            }
+        }
+    }
+
+    /// Builds an entry's message: its copies (`crypto::secure_outgoing`)
+    /// and what its side effects need.
+    pub(crate) async fn build_copies(&self, entry: &OutboxEntry) -> Result<Built, EngineError> {
         let draft = {
             let id = entry.draft_id.clone();
             self.inner
@@ -541,7 +563,21 @@ impl Service {
                 .ok()
                 .flatten()
         };
-        let transport = self.transport(&account).map_err(EngineError::from)?;
+        Ok(Built {
+            account,
+            draft,
+            messages,
+            server_copy,
+        })
+    }
+
+    /// Builds the message and submits the copies of it that did not go out
+    /// yet, recording each one's fate; `Err` when nothing could be sent
+    /// (the message could not be built).
+    async fn submit(&self, entry: &OutboxEntry) -> Result<Attempt, EngineError> {
+        let built = self.build_copies(entry).await?;
+        let account = &built.account;
+        let transport = self.transport(account).map_err(EngineError::from)?;
         // M4c: upload progress (Graph upload sessions for large messages)
         // as `SendProgress`, at most a few per second.
         let events = self.inner.events.clone();
@@ -564,15 +600,15 @@ impl Service {
         // out before marked sent; recorded before the first one goes out.
         let mut copies = crate::send_copies::plan_copies(
             &entry.copies,
-            messages
+            built
+                .messages
                 .iter()
                 .map(|(kind, m)| SendCopy::pending(*kind, &m.envelope.to))
                 .collect(),
         );
         self.record_copies(entry, &copies).await?;
-        let mut first_sent = false;
         let mut error = None;
-        for (index, (_, message)) in messages.iter().enumerate() {
+        for (index, (_, message)) in built.messages.iter().enumerate() {
             if copies[index].state == SendCopyState::Sent {
                 continue;
             }
@@ -585,7 +621,6 @@ impl Service {
                     copy.state = SendCopyState::Sent;
                     copy.error = None;
                     copy.message = None;
-                    first_sent |= index == 0;
                 }
                 Err(err) => {
                     copy.state = SendCopyState::Failed;
@@ -607,19 +642,12 @@ impl Service {
                 tracing::warn!(outbox = %entry.id, %err, "cannot record a sent copy");
             }
         }
-        // The first message is the one to the visible recipients (for an
-        // encrypted message also encrypted to the sender): the Sent copy.
-        let sent = first_sent.then(|| Sent {
-            account,
-            raw: messages
-                .into_iter()
-                .next()
-                .map(|(_, m)| m.raw)
-                .unwrap_or_default(),
-            in_reply_to: draft.replied_message().cloned(),
-            server_copy,
-            draft,
-        });
+        // The side effects are owed once any copy went out (R12 review,
+        // ADR 0273); the sender claims them after the attempt.
+        let sent = copies
+            .iter()
+            .any(|c| c.state == SendCopyState::Sent)
+            .then(|| built.into_sent());
         Ok(Attempt {
             copies,
             sent,
@@ -646,7 +674,7 @@ impl Service {
     /// addresses and on-send rules of a sent message. On-send rules do not
     /// run for mail a rule sent (a forward on send would forward its own
     /// forward without end).
-    async fn after_send(&self, entry: &OutboxEntry, sent: Sent) {
+    async fn after_send(&self, outbox: &OutboxId, sent: Sent) {
         self.remove_draft_copy(sent.server_copy.clone()).await;
         self.record_recipients(&sent.draft).await;
         if let Some(parent) = sent.in_reply_to {
@@ -663,10 +691,7 @@ impl Service {
         }
         let mut copies = Vec::new();
         if wants_sent_copy(&sent.account) {
-            match self
-                .file_sent_copy(&sent.account, &entry.id, &sent.raw)
-                .await
-            {
+            match self.file_sent_copy(&sent.account, outbox, &sent.raw).await {
                 Ok(Some(copy)) if sent.draft.automatic.is_none() => {
                     self.run_on_send_rules(&copy).await;
                     copies.push(copy);
@@ -760,15 +785,43 @@ impl Service {
 struct Attempt {
     /// Every copy and what became of it.
     copies: Vec<SendCopy>,
-    /// What the Sent copy needs, when the first copy went out in this
-    /// attempt.
+    /// What the side effects need, when a copy has gone out.
     sent: Option<Sent>,
     /// The first failure, when a copy did not go out.
     error: Option<EngineError>,
 }
 
+/// An entry's message as built for sending.
+pub(crate) struct Built {
+    account: AccountConfig,
+    draft: Draft,
+    /// Its copies; the first is the one to the visible recipients (for an
+    /// encrypted message also encrypted to the sender).
+    messages: Vec<(SendCopyKind, nail_compose::OutgoingMessage)>,
+    /// The draft's autosave copy on the server.
+    server_copy: Option<nail_store::DraftServerCopy>,
+}
+
+impl Built {
+    /// What the side effects need: the first copy is the Sent copy.
+    pub(crate) fn into_sent(self) -> Sent {
+        Sent {
+            raw: self
+                .messages
+                .into_iter()
+                .next()
+                .map(|(_, m)| m.raw)
+                .unwrap_or_default(),
+            in_reply_to: self.draft.replied_message().cloned(),
+            account: self.account,
+            server_copy: self.server_copy,
+            draft: self.draft,
+        }
+    }
+}
+
 /// A submitted message.
-struct Sent {
+pub(crate) struct Sent {
     account: AccountConfig,
     raw: Vec<u8>,
     in_reply_to: Option<nail_api::MessageId>,

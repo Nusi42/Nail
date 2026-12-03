@@ -42,7 +42,28 @@ describe("rejoining hard-wrapped lines", () => {
     expect(reflowPlainText(text)).toBe(`${PARAGRAPH}\n\n${SECOND}`);
   });
 
-  it("keeps short lines, quotes, list items, indented lines and the signature", () => {
+  it("joins a quoted paragraph within its quote level (R12 review)", () => {
+    const text = [
+      "Thanks, see below.",
+      "",
+      ...wrapAt(72, PARAGRAPH).map((l) => `> ${l}`),
+      ">",
+      ...wrapAt(70, SECOND).map((l) => `>> ${l}`),
+      ...wrapAt(72, PARAGRAPH).map((l) => `> ${l}`),
+    ].join("\n");
+    expect(reflowPlainText(text).split("\n")).toEqual([
+      "Thanks, see below.",
+      "",
+      `> ${PARAGRAPH}`,
+      ">",
+      `>> ${SECOND}`,
+      `> ${PARAGRAPH}`,
+    ]);
+    // Quoted lines that were not wrapped at a mail column stay apart.
+    expect(reflowPlainText("> one\n> two")).toBe("> one\n> two");
+  });
+
+  it("keeps short lines, list items, indented lines and the signature", () => {
     const quoted = wrapAt(70, PARAGRAPH).map((l) => `> ${l}`);
     const text = [
       ...wrapAt(72, PARAGRAPH),
@@ -57,7 +78,8 @@ describe("rejoining hard-wrapped lines", () => {
     expect(out[0]).toBe(PARAGRAPH);
     // A short line was not broken by the client: the next line stays apart.
     expect(out[1]).toBe("Ann");
-    expect(out.slice(2, 2 + quoted.length)).toEqual(quoted);
+    // The quote is rejoined at its own level.
+    expect(out[2]).toBe(`> ${PARAGRAPH}`);
     expect(out.slice(-4)).toEqual([
       "- first point of the list",
       "  indented code line",

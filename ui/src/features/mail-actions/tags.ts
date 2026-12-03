@@ -106,6 +106,11 @@ export function useTargetTags(): { targets: ActionTargets; counts: TagStateCount
   return { targets, counts: query.data };
 }
 
+/** Whether targets are more than one conversation or message (picked rows, a whole list). */
+export function actsOnSelection({ targets }: ActionTargets): boolean {
+  return targets.length > 1 || targets.some((t) => t.kind === "list");
+}
+
 /**
  * A label / category window's state: the message it opened for (a selection
  * change behind it changes nothing), the user's decision per tag, and
@@ -121,12 +126,18 @@ export function useTagWindow(noun: TagNoun, close: () => void) {
     () => (messageId ? findSummary(queryClient, messageId) : undefined),
     [messageId, queryClient],
   );
-  const { counts } = useTargetTags();
+  const { targets, counts } = useTargetTags();
   const [decided, setDecided] = useState<ReadonlyMap<string, boolean>>(new Map());
   const { busy, problem, run } = useBusyAction();
   return {
     store,
     summary,
+    /**
+     * How many messages the window acts on when that is more than the one
+     * conversation or message it shows the subject of (picked rows, a whole
+     * list); `null` otherwise. The window's intro names the selection then.
+     */
+    selection: actsOnSelection(targets) ? (counts?.messages ?? targets.targets.length) : null,
     busy,
     problem,
     /** Whether all, some or none of the targets carry `tag`. */

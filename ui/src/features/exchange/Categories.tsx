@@ -427,7 +427,11 @@ export function ApplyCategoriesDialog({ close }: DialogProps) {
       busy={tags.busy}
       onSubmit={() => void tags.apply(list.map((c) => c.name))}
     >
-      <p data-part="exchange.intro">{t("exchange-apply-intro", { subject: summary.subject })}</p>
+      <p data-part="exchange.intro">
+        {tags.selection === null
+          ? t("exchange-apply-intro", { subject: summary.subject })
+          : t("exchange-apply-intro-selection", { messages: tags.selection })}
+      </p>
       <fieldset data-part="exchange.colors">
         <legend data-part="form.section.title">{t("exchange-categories-title")}</legend>
         {list.length === 0 && <p data-part="exchange.hint">{t("exchange-categories-none")}</p>}

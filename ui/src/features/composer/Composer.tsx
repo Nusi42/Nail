@@ -44,6 +44,7 @@ import {
   switchMode,
   uploadFiles,
 } from "./flows";
+import { showsInText } from "./inlineImages";
 import { LazyHtmlEditor, LazyMarkdownEditor, prefetchEditors } from "./lazyEditors";
 import { ComposerPlugins, PluginBlocks } from "./pluginExtensions";
 import { ProgramDraftNotice } from "../system/ProgramDraft";
@@ -195,6 +196,7 @@ function Attachments({ ctx }: { ctx: ComposeContext }) {
   const window = useComposerWindow();
   const attachments = useRich((s) => s.attachments);
   const uploads = useRich((s) => s.uploads);
+  const mode = useRich((s) => s.mode);
   if (attachments.length === 0 && uploads === 0) return null;
   return (
     <div data-part="composer.attachments">
@@ -203,12 +205,12 @@ function Attachments({ ctx }: { ctx: ComposeContext }) {
           <li
             key={`${a.blob}-${String(index)}`}
             data-part="composer.attachment"
-            data-state={a.content_id !== null ? "inline" : undefined}
+            data-state={showsInText(a, mode) ? "inline" : undefined}
           >
             <Icon name="paperclip" part="composer.attachment.icon" />
             <span data-part="composer.attachment.name">{a.filename}</span>
             <span data-part="composer.attachment.size">{formatSize(a.size, locale)}</span>
-            {a.content_id !== null && (
+            {showsInText(a, mode) && (
               <span data-part="composer.attachment.inline">{t("composer-attachment-inline")}</span>
             )}
             <button

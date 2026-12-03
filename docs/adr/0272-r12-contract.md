@@ -40,7 +40,8 @@ and forwarding, P4 UI) build against.
 3. **Retry rule.** Every retry (the automatic one after a temporary failure and `RetrySend`) builds the message
    again and sends only the copies whose recorded copy (`SendCopy::same_copy`: same kind and recipients) is not
    `sent`. A copy that went out is never sent again. The Sent copy, the answered flag of a replied original and
-   the on-send rules run once, when the visible copy is accepted; the draft is deleted when no copy is missing.
+   the on-send rules run once, after the first attempt (or `DismissSend`) with any copy out (ADR 0273 §4,
+   review fix); the draft is deleted when no copy is missing.
 4. **States.** No new `OutboxState`: a partly sent message is `failed` (attempts exhausted or a permanent
    refusal) or `scheduled` (waiting for its automatic retry) with copies that tell. `CancelSend` of an entry
    with a copy out answers `conflict` (`outbox-partly-sent`): it can no longer become a draft.
@@ -68,9 +69,11 @@ installation wake the mail on time.
    sweep returns a message to the Inbox at once only when it has neither the keyword nor a local snooze (a snooze
    lost to an older version), and only where the server stores keywords (Gmail, Exchange; on IMAP when some
    message in the hidden folder carries `$Snoozed` or a wake-time keyword, ADR 0273); elsewhere other installations' snoozes cannot be told from lost ones, so the
-   sweep leaves such mail listed under Snoozed. Snoozes set by versions before R12 carry no keyword: until every
-   installation runs R12 they behave as before.
-3. **No migration.** The local `snoozed_messages` table is unchanged.
+   sweep leaves such mail listed under Snoozed. Snoozes set by versions before R12 carry no keyword until the
+   installation that set them runs R12: it adds the keyword at its first poll after a start (ADR 0273 §6,
+   review fix), so another installation's sweep keeps them hidden.
+3. **No migration.** The local `snoozed_messages` table is unchanged (folder marks gain a kind for other
+   installations' Snoozed folders, schema v32, ADR 0273 §3).
 
 ### 3. Tag line facts (`nail_api::domain::SummaryFacts`)
 
@@ -87,7 +90,9 @@ installation wake the mail on time.
    none). The v30 migration stays SQL-only. Rows stored before v30 that have a stored body get their facts in the
    core's start-up maintenance (`ingest::backfill_facts`, run from `search::run_maintenance`, through
    `Store::messages_missing_facts(after_rowid, limit)` and `Store::set_summary_facts`): each row is filled once,
-   and a sync that wrote facts first wins. Headers-only rows get their facts when the body arrives
+   and a sync that wrote facts first wins. The pass runs to its end once per store (`Store::facts_backfilled`,
+   a store-internal setting): encrypted mail keeps an unknown count, so its rows would otherwise be parsed again
+   at every start (review fix). Headers-only rows get their facts when the body arrives
    (`Store::attach_body` takes the facts). Encrypted mail (multipart/encrypted, S/MIME enveloped, inline PGP)
    stores the header facts only (unknown count, the sender check), because sync never decrypts.
 3. **Engines.** With a stored body (IMAP and POP3 full sync, local mail, Gmail `raw`, Graph / EWS MIME) the

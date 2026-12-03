@@ -7,6 +7,7 @@
 import { DEFAULT_UNDO_SEND_SECS } from "./generated";
 import { htmlToText, saveRichDraft } from "../features/composer/mock";
 import { checkSendCrypto } from "../features/security/mock";
+import { sendCopyRecipients } from "../features/sending/copies";
 import type { Draft, OutboxEntry, Response, SendCopy, SendCrypto } from "./generated";
 import { mockBody } from "./mockData";
 import { draftSaveRefusal, identityOf } from "./mockDrafts";
@@ -63,11 +64,6 @@ function setState(core: MockCore, entry: OutboxEntry, state: OutboxEntry["state"
   });
 }
 
-/** Trimmed, lower-cased, sorted, each once (`send_copy_recipients`). */
-function copyRecipients(emails: readonly string[]): string[] {
-  return [...new Set(emails.map((e) => e.trim().toLowerCase()).filter((e) => e !== ""))].sort();
-}
-
 /**
  * The copies of a message (R12, ADR 0272): one visible copy, plus one per
  * Bcc recipient when a Bcc recipient's copy is set to be refused (the mock
@@ -76,7 +72,7 @@ function copyRecipients(emails: readonly string[]): string[] {
 function copiesOf(core: MockCore, entry: OutboxEntry, draft: Draft): SendCopy[] {
   if (entry.copies && entry.copies.length > 0) return entry.copies;
   const refused = new Set(core.data.behaviour.refusedBcc);
-  const bcc = copyRecipients(draft.bcc.map((a) => a.email));
+  const bcc = sendCopyRecipients(draft.bcc.map((a) => a.email));
   if (!bcc.some((b) => refused.has(b))) return [];
   const pending = (kind: SendCopy["kind"], recipients: string[]): SendCopy => ({
     kind,
@@ -86,7 +82,7 @@ function copiesOf(core: MockCore, entry: OutboxEntry, draft: Draft): SendCopy[] 
     message: null,
   });
   return [
-    pending("visible", copyRecipients([...draft.to, ...draft.cc].map((a) => a.email))),
+    pending("visible", sendCopyRecipients([...draft.to, ...draft.cc].map((a) => a.email))),
     ...bcc.map((b) => pending("bcc", [b])),
   ];
 }

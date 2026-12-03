@@ -468,7 +468,7 @@ impl Service {
                     .info
                     .filename
                     .clone()
-                    .unwrap_or_else(|| format!("attachment-{}", index + 1)),
+                    .unwrap_or_else(|| unnamed_attachment(index, &content.info.mime)),
                 mime: content.info.mime.clone(),
                 size: content.data.len() as u64,
                 blob: blob.as_str().to_owned(),
@@ -875,9 +875,32 @@ fn draft_copy_removal_in(store: &nail_store::Store, copy: &DraftServerCopy) -> O
     })
 }
 
+/// The name of the `index`th part without a file name: numbered, with the
+/// extension of its type where that is a common one (a forwarded inline
+/// image opens as an image at the recipient).
+fn unnamed_attachment(index: u32, mime: &str) -> String {
+    let base = format!("attachment-{}", index + 1);
+    match nail_api::file_types::extension_of_type(mime) {
+        Some(ext) => format!("{base}.{ext}"),
+        None => base,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// R12 review: a part without a file name (a forwarded inline image)
+    /// gets the extension of its type, so it opens at the recipient.
+    #[test]
+    fn unnamed_parts_get_the_extension_of_their_type() {
+        assert_eq!(unnamed_attachment(0, "image/gif"), "attachment-1.gif");
+        assert_eq!(unnamed_attachment(2, "image/jpeg"), "attachment-3.jpg");
+        assert_eq!(
+            unnamed_attachment(1, "application/x-unknown"),
+            "attachment-2"
+        );
+    }
 
     fn original() -> OriginalMessage {
         OriginalMessage {

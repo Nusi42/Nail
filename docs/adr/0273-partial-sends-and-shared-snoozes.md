@@ -24,10 +24,15 @@ sweep rule). This ADR records the choices the core made where the contract left 
 3. **A refused copy does not stop the others.** After a `rejected` copy the sender goes on with the next one;
    a temporary failure or any other error class (network, authentication) ends the attempt. The entry's error
    is the first failure; its English message names the recipients not reached.
-4. **The first copy carries the side effects.** The Sent copy, the answered flag, the draft's server copy,
-   collected addresses, on-send rules and `message.sent` run once, in the attempt that sends the first copy
-   (the visible one; for an encrypted message with only Bcc recipients, the first Bcc copy). The draft is
-   deleted and the plug-ins' before-send headers forgotten only when no copy is missing (or on `DismissSend`).
+4. **The side effects run once, after any copy went out.** The Sent copy (the visible copy's message), the
+   answered flag, the draft's server copy, collected addresses, on-send rules and `message.sent` are owed from
+   the moment any copy went out and run once: after the attempt, or on `DismissSend` when an attempt was cut
+   short (Nail stopped while it sent the Bcc copies). The store claims them once (`outbox.side_effects_done`,
+   schema v33, `Store::claim_send_side_effects`), so a retry that sends only the missing copies, a crash
+   mid-attempt or a dismissal never loses them and never runs them twice. The draft is deleted and the
+   plug-ins' before-send headers forgotten only when no copy is missing (or on `DismissSend`). (Review fix: the
+   first version ran them only in the attempt that sent the first copy, so a crash during the Bcc copies or a
+   refused visible copy lost the Sent copy.)
 5. **A retry starts afresh.** `RetrySend` resets the attempt count (a user's retry gets the full five
    automatic attempts again) and makes refused copies `pending` (their error cleared). An automatic retry also
    shows refused copies as `pending` while it waits.
@@ -48,9 +53,14 @@ sweep rule). This ADR records the choices the core made where the contract left 
    message carries another time follows it (`SnoozeScheduler::retime`). Messages with a queued write are left
    until it is done. An adopted snooze returns to the Inbox (only the snoozing installation knows the wake
    folder); whichever installation is first moves the message.
-3. **Finding the other installation's folder.** An installation that has not marked a hidden folder takes the
-   account's top-level folder with a Snoozed name (`Snoozed`, `Nail Snoozed`, …) that holds mail with a
-   wake-time keyword as its own. A user's own `Snoozed` folder never holds such mail, so it stays visible.
+3. **Every Snoozed folder of Nail is hidden and read.** An account may hold more than one: an installation
+   whose first snooze finds the other's `Snoozed` folder empty (all its snoozes woke) cannot tell it from a
+   user's folder and creates `Nail Snoozed`. So every top-level folder with a Snoozed name (`Snoozed`, `Nail
+   Snoozed`, …) that holds mail with a wake-time keyword is marked: as this installation's own when it has none
+   yet (it snoozes into that one), else as another installation's (store schema v32, `folder_marks` kind
+   `snoozed-other`). Both kinds are hidden from the folder list, followed (§2) and swept; a new snooze reuses a
+   marked or keyword-holding folder before it creates one. A user's own `Snoozed` folder never holds such mail,
+   so it stays visible.
 4. **A snooze another installation woke is forgotten.** A local snooze whose message left the hidden folder
    with no queued write of ours (or that is found by `Message-ID` outside the hidden folder) is forgotten
    instead of followed, so a later wake never moves mail the user already got back.
@@ -58,6 +68,9 @@ sweep rule). This ADR records the choices the core made where the contract left 
    sweep runs only when a message in the hidden folder carries `$Snoozed` or a wake-time keyword (proof the
    server keeps keywords there); otherwise nothing is swept and such mail stays listed under Snoozed. Gmail,
    Exchange, POP3 and local accounts sweep as before (POP3 and local folders are not shared).
+6. **Snoozes from before R12 get their keyword.** At the first poll after a start (with the sweep) every local
+   snooze whose message lacks its wake-time keyword and has no queued write gets it (`AddKeyword`), so the
+   sweep of another installation does not take an upgraded installation's older snoozes for lost ones.
 
 ## Consequences
 

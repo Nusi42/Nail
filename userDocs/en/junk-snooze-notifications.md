@@ -103,8 +103,11 @@ either computer changes the time for both. Whichever computer is first
 brings the message back; when that is not the one that snoozed it, the
 message goes to the Inbox, because only the computer that snoozed it knows
 the folder it came from. Mail snoozed with a Nail version before 0.8.17 has no such mark;
-update Nail on every computer so it is not brought back early. The mark
-never shows up as a tag.
+the computer that snoozed it adds the mark when it starts with 0.8.17 or
+later, so update Nail on every computer. The mark never shows up as a tag.
+
+If the two computers ended up with different hidden folders (for example
+**Snoozed** and **Nail Snoozed**), each one hides and reads both.
 
 - Nail keeps the wake-up times on your computer. Snoozed mail comes back on
   time even without a connection. The move on the server happens when you

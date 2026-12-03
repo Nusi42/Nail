@@ -19,6 +19,12 @@
 //! The scanning works on the sanitizer's output, where every URL sits in a
 //! double-quoted attribute or a CSS `url("…")`. A `nail-proxy:` text that
 //! is no token signed for this message (the mail's own text) is left alone.
+//!
+//! An image left without a source (blocked remote content, which the
+//! sanitizer leaves without `src`, or one removed here) is dropped from the
+//! print body ([`drop_images_without_source`]): paper has no placeholder
+//! for it, only the browser's broken-image glyph; the left-out note counts
+//! it.
 
 use std::collections::HashMap;
 use std::ops::Range;
@@ -201,9 +207,86 @@ pub(crate) fn apply(html: &str, plan: &Plan, delivered: &HashMap<String, Deliver
     }
     out.push_str(&html[at..]);
     Embedded {
-        html: out,
+        html: drop_images_without_source(&out),
         left_out,
     }
+}
+
+/// The end (exclusive) of the tag that starts at `start` (a `<`): its `>`
+/// outside quoted attribute values.
+fn tag_end(html: &str, start: usize) -> Option<usize> {
+    let mut quote = None;
+    for (i, c) in html[start..].char_indices() {
+        match (quote, c) {
+            (None, '"' | '\'') => quote = Some(c),
+            (Some(q), c) if c == q => quote = None,
+            (None, '>') => return Some(start + i + 1),
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The value of attribute `name` (lower-case) of a start tag's text, when
+/// the tag has it (`Some("")` for an attribute without a value).
+fn attribute<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
+    let inner = tag.trim_start_matches('<').trim_end_matches('>');
+    let mut rest = inner.trim_start_matches(|c: char| !c.is_whitespace());
+    loop {
+        rest = rest.trim_start_matches(|c: char| c.is_whitespace() || c == '/');
+        if rest.is_empty() {
+            return None;
+        }
+        let name_len = rest
+            .find(|c: char| c.is_whitespace() || c == '=' || c == '/')
+            .unwrap_or(rest.len());
+        let (attr, after) = rest.split_at(name_len);
+        let after = after.trim_start();
+        let (value, next) = if let Some(value) = after.strip_prefix('=') {
+            let value = value.trim_start();
+            if let Some(q @ ('"' | '\'')) = value.chars().next() {
+                let body = &value[1..];
+                let end = body.find(q).unwrap_or(body.len());
+                (&body[..end], body.get(end + 1..).unwrap_or(""))
+            } else {
+                let end = value.find(char::is_whitespace).unwrap_or(value.len());
+                (&value[..end], &value[end..])
+            }
+        } else {
+            ("", after)
+        };
+        if attr.eq_ignore_ascii_case(name) {
+            return Some(value);
+        }
+        rest = next;
+    }
+}
+
+/// `html` without its `<img>` elements that have no source (no `src`, or
+/// an empty one).
+pub(crate) fn drop_images_without_source(html: &str) -> String {
+    let mut out = String::with_capacity(html.len());
+    let mut at = 0;
+    let mut from = 0;
+    while let Some(offset) = html[from..].find('<') {
+        let start = from + offset;
+        let Some(end) = tag_end(html, start) else {
+            break;
+        };
+        let tag = &html[start..end];
+        let name_end = tag[1..]
+            .find(|c: char| c.is_whitespace() || c == '>' || c == '/')
+            .map_or(tag.len(), |n| n + 1);
+        if tag[1..name_end].eq_ignore_ascii_case("img")
+            && attribute(tag, "src").is_none_or(|src| src.trim().is_empty())
+        {
+            out.push_str(&html[at..start]);
+            at = end;
+        }
+        from = end;
+    }
+    out.push_str(&html[at..]);
+    out
 }
 
 #[cfg(test)]
@@ -268,7 +351,7 @@ mod tests {
         let embedded = apply(&html, &plan, &delivered);
         assert_eq!(
             embedded.html,
-            "<img src=\"data:image/png;base64,AQID\"><img src=\"\"><img src=\"data:image/png;base64,AQID\">"
+            "<img src=\"data:image/png;base64,AQID\"><img src=\"data:image/png;base64,AQID\">"
         );
         assert_eq!(embedded.left_out, 1);
         assert!(!embedded.html.contains(PROXY_URL_SCHEME));
@@ -284,9 +367,30 @@ mod tests {
         let embedded = apply(&html, &plan(&html, |_| true), &HashMap::new());
         assert_eq!(
             embedded.html,
-            "<td style=\"background-image: url(&quot;&quot;)\"><img src=\"\"></td>"
+            "<td style=\"background-image: url(&quot;&quot;)\"></td>"
         );
         assert_eq!(embedded.left_out, 2);
+    }
+
+    /// R12 review: images the print leaves without a source (blocked
+    /// remote images have none in the reader's HTML) are dropped instead
+    /// of printing as broken-image glyphs; everything else stays.
+    #[test]
+    fn images_without_a_source_are_dropped() {
+        let html = concat!(
+            "<p title=\"a > <img>\">Hi</p><img alt=\"logo\" width=\"10\">",
+            "<IMG SRC=\"\" alt=\"x\"/><img src=\"data:image/gif;base64,AA\" alt=\"kept\">",
+            "<img alt='q > r' src=' '><img src=data:x alt=y><p>&lt;img&gt; text</p>",
+        );
+        assert_eq!(
+            drop_images_without_source(html),
+            concat!(
+                "<p title=\"a > <img>\">Hi</p><img src=\"data:image/gif;base64,AA\" alt=\"kept\">",
+                "<img src=data:x alt=y><p>&lt;img&gt; text</p>",
+            )
+        );
+        let embedded = apply(html, &plan(html, |_| true), &HashMap::new());
+        assert!(!embedded.html.contains("logo"), "{}", embedded.html);
     }
 
     #[test]
@@ -319,9 +423,7 @@ mod tests {
         assert_eq!(embedded.left_out, 2);
         assert_eq!(embedded.html.matches("data:image/gif;base64,").count(), 1);
         assert!(embedded.html.contains(&big));
-        assert!(
-            embedded.html.ends_with("<img src=\"\">"),
-            "the last image is removed"
-        );
+        assert!(embedded.html.ends_with("\">"), "the last image is removed");
+        assert_eq!(embedded.html.matches("<img").count(), 2);
     }
 }

@@ -2275,6 +2275,16 @@ always-true parameter. Follow-ups (in `docs/backlog.md`): headers-only rows from
 `format=flowed`, one Message-ID across send retries, `PERMANENTFLAGS` for the IMAP keyword check, two
 installations waking at once, empty wake-time labels and categories.
 
+*Status (review fixes):* done. Side effects of a sent message (Sent copy, answered flag, on-send rules) are owed
+once any copy went out and claimed once (store v33), so a crash during the Bcc copies or a refused visible copy no
+longer loses them (`RetrySend` and `DismissSend` run them). Every Snoozed folder of Nail that holds wake-time mail
+is hidden and followed (store v32 `snoozed-other` marks), so two installations that picked different folders
+still follow each other; snoozes from before R12 get their wake-time keyword at the first poll after a start. The
+facts backfill runs to its end once (encrypted rows are not parsed at every start). The print body drops images
+left without a source; the tag windows name a selection; quoted plain text reflows within its quote level; a
+plain-text forward no longer marks its copied images "in text" and names them with an extension. The copy-recipient
+rule is pinned by vectors.
+
 ## 11. Later milestones (outline; each gets a detailed section before it starts)
 
 - **M2:** detailed in section 7.

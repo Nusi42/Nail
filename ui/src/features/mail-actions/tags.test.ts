@@ -4,7 +4,7 @@
  */
 import { countTagStates } from "../../api/tagStates";
 import { tagToast } from "./run";
-import { NO_TAGS, tagChange, tagMark } from "./tags";
+import { actsOnSelection, NO_TAGS, tagChange, tagMark } from "./tags";
 import { toastMessage } from "./Toast";
 
 /** The core's tag states (the mock's port of its rule) over messages with `tags`. */
@@ -60,5 +60,26 @@ describe("tag change toast", () => {
       id: "mail-actions-done-tags-removed",
       args: { conversations: 1, messages: 4, noun: "label", tags: 1 },
     });
+  });
+});
+
+describe("what a tag window names", () => {
+  const message = (id: string) => ({ kind: "message" as const, message_id: id });
+  it("names one conversation or message by its subject, anything more as a selection", () => {
+    expect(actsOnSelection({ targets: [message("m1")], source: "card" })).toBe(false);
+    expect(actsOnSelection({ targets: [message("m1"), message("m2")], source: "list" })).toBe(true);
+    expect(
+      actsOnSelection({
+        targets: [
+          {
+            kind: "list",
+            list: { source: "messages", folder_id: "f1" },
+            except: [],
+            as_of: null,
+          },
+        ],
+        source: "list",
+      }),
+    ).toBe(true);
   });
 });

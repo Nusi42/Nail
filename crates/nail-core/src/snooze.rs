@@ -27,9 +27,13 @@
 //! the keyword but no local snooze is another installation's, recorded here
 //! with that time (it returns to the Inbox, since only its own installation
 //! knows its wake folder) and woken then by whichever installation comes
-//! first; a changed keyword moves the local time. An installation that has
-//! not marked a hidden folder yet takes the account's folder of a Snoozed
-//! name that holds such mail as its own. The sweep returns only mail with
+//! first; a changed keyword moves the local time. Every top-level folder
+//! of a Snoozed name that holds such mail is hidden and read: the first
+//! becomes this installation's own when it has none yet, the others are
+//! followed as other installations' (store `snoozed-other` marks), so two
+//! installations that picked different folders still follow each other.
+//! Local snoozes set before R12 get their keyword at the first poll after
+//! a start ([`untagged_snoozes`]). The sweep returns only mail with
 //! neither the keyword nor a local snooze, and only where the server keeps
 //! keywords (IMAP: some message in the hidden folder carries one; Gmail
 //! and Exchange always); a snooze whose message another installation woke
@@ -314,11 +318,31 @@ impl Service {
             .sweep
             .swap(false, std::sync::atomic::Ordering::AcqRel)
         {
+            self.tag_untagged_snoozes().await?;
             self.sweep_snoozed_folders().await?
         } else {
             0
         };
         Ok(count + swept)
+    }
+
+    /// Adds the wake-time keyword to local snoozes whose message lacks it
+    /// (snoozes set before R12, ADR 0272): another installation's sweep
+    /// would take them for lost and return them early. Runs with the
+    /// sweep (at the first poll after a start). Returns how many it tagged.
+    async fn tag_untagged_snoozes(&self) -> Result<usize> {
+        let ops = self
+            .blocking(|service| {
+                let store = service.store().clone();
+                service.with_scheduler(|s| untagged_snoozes(&store, s))
+            })
+            .await?;
+        let count = ops.len();
+        if count > 0 {
+            tracing::info!(count, "adding the wake time to older snoozes");
+            self.run_triage_ops(ops).await?;
+        }
+        Ok(count)
     }
 
     /// Returns messages stranded in the hidden Snoozed folders (no snooze
@@ -331,14 +355,15 @@ impl Service {
                 let config = service.inner.accounts.config();
                 let mut out = Vec::new();
                 for account in store.list_accounts()? {
-                    if let Some(folder) = store.snoozed_folder_of(&account.id)? {
-                        let imap = config
-                            .account(&account.id)
-                            .is_some_and(|a| matches!(a.incoming, IncomingServer::Imap { .. }));
-                        let lost = stray_snoozes(&store.hidden_folder_messages(&folder)?, imap);
-                        if !lost.is_empty() {
-                            out.push((account.id, lost));
-                        }
+                    let imap = config
+                        .account(&account.id)
+                        .is_some_and(|a| matches!(a.incoming, IncomingServer::Imap { .. }));
+                    let mut lost = Vec::new();
+                    for folder in store.snoozed_folders_of(&account.id)? {
+                        lost.extend(stray_snoozes(&store.hidden_folder_messages(&folder)?, imap));
+                    }
+                    if !lost.is_empty() {
+                        out.push((account.id, lost));
                     }
                 }
                 Ok(out)
@@ -390,11 +415,12 @@ fn rebind_moved(store: &Store, scheduler: &mut Scheduler) -> Result<bool> {
     let entries: Vec<SnoozeEntry> = scheduler.list().into_iter().cloned().collect();
     let mut gone = Vec::new();
     for entry in entries {
-        let hidden = store.snoozed_folder_of(&entry.account_id)?;
+        let hidden = !store.snoozed_folders_of(&entry.account_id)?.is_empty();
         // Without a hidden folder (not marked yet) the message cannot be
         // judged by its folder.
         let left = |folder: &FolderId, id: &MessageId| {
-            hidden.as_ref().is_some_and(|h| h != folder)
+            hidden
+                && !store.is_snoozed_folder(folder).unwrap_or(true)
                 && store
                     .pending_ops_for_message(id)
                     .is_ok_and(|ops| ops.is_empty())
@@ -442,12 +468,17 @@ fn rebind_moved(store: &Store, scheduler: &mut Scheduler) -> Result<bool> {
 fn follow_other_installations(store: &Store, scheduler: &mut Scheduler, now: i64) -> Result<usize> {
     let mut changed = 0;
     for account in store.list_accounts()? {
-        let Some(folder) = hidden_folder(store, &account.id)? else {
+        let folders = hidden_folders(store, &account.id)?;
+        if folders.is_empty() {
             continue;
-        };
+        }
         let inbox = store.folder_with_role(&account.id, FolderRole::Inbox)?;
         let mut adopted = Vec::new();
-        for message in store.hidden_folder_messages(&folder)? {
+        let mut messages = Vec::new();
+        for folder in &folders {
+            messages.extend(store.hidden_folder_messages(folder)?);
+        }
+        for message in messages {
             if message.waiting {
                 continue;
             }
@@ -482,16 +513,39 @@ fn follow_other_installations(store: &Store, scheduler: &mut Scheduler, now: i64
     Ok(changed)
 }
 
-/// The account's hidden Snoozed folder: the one this installation marked,
-/// else a top-level folder of a Snoozed name that holds mail with a
-/// wake-time keyword (another installation's), marked as this one's too.
-fn hidden_folder(store: &Store, account: &AccountId) -> Result<Option<FolderId>> {
-    if let Some(id) = store.snoozed_folder_of(account)?
-        && store.get_folder(&id).is_ok()
-    {
-        return Ok(Some(id));
+/// Every hidden Snoozed folder of the account (R12 review, ADR 0273): the
+/// ones marked, after marking each top-level folder of a Snoozed name that
+/// holds mail with a wake-time keyword ([`unmarked_nail_snoozed_folders`]).
+/// Such a folder becomes this installation's own when it has none yet,
+/// else it is followed as another installation's: two installations that
+/// chose different folders (one's was empty when the other first snoozed)
+/// still hide and follow each other's snoozes.
+fn hidden_folders(store: &Store, account: &AccountId) -> Result<Vec<FolderId>> {
+    for folder in unmarked_nail_snoozed_folders(store, account)? {
+        let own = store
+            .snoozed_folder_of(account)?
+            .is_some_and(|id| store.get_folder(&id).is_ok());
+        if own {
+            tracing::info!(%account, %folder, "following another installation's Snoozed folder");
+            store.mark_other_snoozed_folder(&folder)?;
+        } else {
+            tracing::info!(%account, %folder, "using another installation's Snoozed folder");
+            store.mark_snoozed_folder(&folder)?;
+        }
     }
+    Ok(store.snoozed_folders_of(account)?)
+}
+
+/// The account's top-level folders of a Snoozed name
+/// ([`crate::junk::snoozed_folder_names`]) that are not marked yet but hold
+/// mail with a wake-time keyword: hidden Snoozed folders of other
+/// installations (a user's own folder of that name never holds one).
+pub(crate) fn unmarked_nail_snoozed_folders(
+    store: &Store,
+    account: &AccountId,
+) -> nail_store::Result<Vec<FolderId>> {
     let folders = store.list_folders(account)?;
+    let mut out = Vec::new();
     for name in crate::junk::snoozed_folder_names() {
         let Some(folder) = folders
             .iter()
@@ -499,17 +553,43 @@ fn hidden_folder(store: &Store, account: &AccountId) -> Result<Option<FolderId>>
         else {
             continue;
         };
+        if store.is_snoozed_folder(&folder.id)? {
+            continue;
+        }
         let theirs = store
             .hidden_folder_messages(&folder.id)?
             .iter()
             .any(|m| snooze_until_of(&m.keywords).is_some());
         if theirs {
-            tracing::info!(%account, folder = %folder.id, "using another installation's Snoozed folder");
-            store.mark_snoozed_folder(&folder.id)?;
-            return Ok(Some(folder.id.clone()));
+            out.push(folder.id.clone());
         }
     }
-    Ok(None)
+    Ok(out)
+}
+
+/// Writes that add the wake-time keyword to local snoozes whose message
+/// lacks it (set before R12) and has no queued write.
+fn untagged_snoozes(store: &Store, scheduler: &Scheduler) -> Result<Vec<TriageOp>> {
+    let mut ops = Vec::new();
+    for entry in scheduler.list() {
+        let Ok(message) = store.get_message(&entry.message_id) else {
+            continue;
+        };
+        let keyword = nail_api::triage::snooze_until_keyword(entry.until);
+        let tagged = message
+            .summary
+            .tags
+            .iter()
+            .any(|t| t.eq_ignore_ascii_case(&keyword));
+        if tagged || !store.pending_ops_for_message(&entry.message_id)?.is_empty() {
+            continue;
+        }
+        ops.push(TriageOp::AddKeyword {
+            message_ids: vec![entry.message_id.clone()],
+            keyword,
+        });
+    }
+    Ok(ops)
 }
 
 /// The messages of a hidden folder the sweep returns to the Inbox: no

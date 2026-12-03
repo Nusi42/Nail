@@ -13,6 +13,24 @@ use std::collections::HashMap;
 pub(crate) const V26: &str = "ALTER TABLE junk_verdicts
     ADD COLUMN unsure INTEGER NOT NULL DEFAULT 0 CHECK (unsure IN (0, 1));";
 
+/// Schema v32 (R12 review, ADR 0273): an account may have more than one
+/// hidden Snoozed folder. `snoozed` stays the one this installation moves
+/// snoozed mail into (at most one per account); `snoozed-other` marks a
+/// folder another installation on the same account snoozes into, which is
+/// hidden and followed too.
+pub(crate) const V32: &str = "
+CREATE TABLE folder_marks_v32 (
+    folder_id  TEXT PRIMARY KEY NOT NULL REFERENCES folders(id) ON DELETE CASCADE,
+    account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    kind       TEXT NOT NULL CHECK (kind IN ('snoozed', 'snoozed-other'))
+) WITHOUT ROWID;
+INSERT INTO folder_marks_v32 (folder_id, account_id, kind)
+    SELECT folder_id, account_id, kind FROM folder_marks;
+DROP TABLE folder_marks;
+ALTER TABLE folder_marks_v32 RENAME TO folder_marks;
+CREATE UNIQUE INDEX folder_marks_one_snoozed ON folder_marks (account_id) WHERE kind = 'snoozed';
+";
+
 use nail_api::sieve::VacationSettings;
 use nail_api::sync::BodyState;
 use nail_api::triage::{
@@ -560,24 +578,44 @@ impl Store {
 
     // --- Folder marks --------------------------------------------------------
 
-    /// Marks `folder` as Nail's hidden Snoozed folder of its account
-    /// (replacing an earlier mark of that account).
+    /// Marks `folder` as Nail's hidden Snoozed folder of its account, the
+    /// one this installation snoozes into (replacing an earlier such mark
+    /// of that account, which stays hidden as another installation's).
     pub fn mark_snoozed_folder(&self, folder: &FolderId) -> Result<()> {
         self.with_tx(|tx| {
             let account = crate::mail::folder_account_in_tx(tx, folder)?;
             tx.execute(
-                "DELETE FROM folder_marks WHERE account_id = ?1 AND kind = 'snoozed'",
+                "UPDATE folder_marks SET kind = 'snoozed-other'
+                 WHERE account_id = ?1 AND kind = 'snoozed'",
                 [account.as_str()],
             )?;
             tx.execute(
-                "INSERT INTO folder_marks (folder_id, account_id, kind) VALUES (?1, ?2, 'snoozed')",
+                "INSERT INTO folder_marks (folder_id, account_id, kind) VALUES (?1, ?2, 'snoozed')
+                 ON CONFLICT (folder_id) DO UPDATE SET kind = 'snoozed'",
                 params![folder.as_str(), account.as_str()],
             )?;
             Ok(())
         })
     }
 
-    /// The hidden Snoozed folder of an account, when Nail created one.
+    /// Marks `folder` as a hidden Snoozed folder another installation on
+    /// the same account snoozes into (R12 review, ADR 0273): hidden and
+    /// followed like this installation's own. A folder already marked
+    /// keeps its mark.
+    pub fn mark_other_snoozed_folder(&self, folder: &FolderId) -> Result<()> {
+        self.with_tx(|tx| {
+            let account = crate::mail::folder_account_in_tx(tx, folder)?;
+            tx.execute(
+                "INSERT OR IGNORE INTO folder_marks (folder_id, account_id, kind)
+                 VALUES (?1, ?2, 'snoozed-other')",
+                params![folder.as_str(), account.as_str()],
+            )?;
+            Ok(())
+        })
+    }
+
+    /// The hidden Snoozed folder this installation snoozes into, when Nail
+    /// created or adopted one.
     pub fn snoozed_folder_of(&self, account: &AccountId) -> Result<Option<FolderId>> {
         self.with_conn(|conn| {
             Ok(conn
@@ -590,11 +628,27 @@ impl Store {
         })
     }
 
-    /// Whether `folder` is Nail's hidden Snoozed folder.
+    /// Every hidden Snoozed folder of an account: this installation's
+    /// first, then the ones other installations snooze into, by id.
+    pub fn snoozed_folders_of(&self, account: &AccountId) -> Result<Vec<FolderId>> {
+        self.with_conn(|conn| {
+            let mut stmt = conn.prepare_cached(
+                "SELECT folder_id FROM folder_marks WHERE account_id = ?1
+                 ORDER BY kind <> 'snoozed', folder_id",
+            )?;
+            let rows = stmt.query_map([account.as_str()], |r| {
+                Ok(FolderId::from(r.get::<_, String>(0)?))
+            })?;
+            Ok(rows.collect::<rusqlite::Result<_>>()?)
+        })
+    }
+
+    /// Whether `folder` is one of Nail's hidden Snoozed folders (this
+    /// installation's or another's).
     pub fn is_snoozed_folder(&self, folder: &FolderId) -> Result<bool> {
         self.with_conn(|conn| {
             Ok(conn.query_row(
-                "SELECT EXISTS (SELECT 1 FROM folder_marks WHERE folder_id = ?1 AND kind = 'snoozed')",
+                "SELECT EXISTS (SELECT 1 FROM folder_marks WHERE folder_id = ?1)",
                 [folder.as_str()],
                 |r| r.get(0),
             )?)

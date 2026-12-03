@@ -397,13 +397,26 @@ pub(crate) fn snoozed_folder_names() -> impl Iterator<Item = String> {
 }
 
 /// The hidden Snoozed folder of an account: the folder Nail marked as its
-/// own (store `folder_marks`), else a new top-level folder with the first
-/// free name (created in the store and marked; the first move into it
-/// creates it on the server). Hidden from `ListFolders`.
+/// own (store `folder_marks`), else one another installation on the account
+/// snoozes into (marked as another's, or holding mail with a wake-time
+/// keyword; R12 review, ADR 0273), else a new top-level folder with the
+/// first free name (created in the store and marked; the first move into
+/// it creates it on the server). Hidden from `ListFolders`.
 pub(crate) fn snoozed_folder(store: &Store, account: &AccountId) -> nail_store::Result<FolderId> {
     if let Some(id) = store.snoozed_folder_of(account)?
         && store.get_folder(&id).is_ok()
     {
+        return Ok(id);
+    }
+    let theirs = store.snoozed_folders_of(account)?.into_iter().next();
+    let theirs = match theirs {
+        Some(id) => Some(id),
+        None => crate::snooze::unmarked_nail_snoozed_folders(store, account)?
+            .into_iter()
+            .next(),
+    };
+    if let Some(id) = theirs {
+        store.mark_snoozed_folder(&id)?;
         return Ok(id);
     }
     for name in snoozed_folder_names() {
@@ -429,8 +442,9 @@ pub(crate) fn snoozed_folder(store: &Store, account: &AccountId) -> nail_store::
     ))
 }
 
-/// Whether a folder is Nail's hidden Snoozed folder (marked by
-/// [`snoozed_folder`]; a user folder called `Snoozed` is not).
+/// Whether a folder is one of Nail's hidden Snoozed folders (marked by
+/// [`snoozed_folder`] or followed as another installation's; a user folder
+/// called `Snoozed` is not).
 pub(crate) fn is_snoozed_folder(store: &Store, folder: &nail_api::Folder) -> bool {
     folder.parent_id.is_none()
         && store

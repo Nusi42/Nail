@@ -389,7 +389,9 @@ export function ApplyLabelsDialog({ close }: DialogProps) {
       onSubmit={() => void tags.apply(user.map(tagOf))}
     >
       <p data-part="gmail.dialog.intro">
-        {t("gmail-apply-intro", { subject: summary.subject || t("gmail-no-subject") })}
+        {tags.selection === null
+          ? t("gmail-apply-intro", { subject: summary.subject || t("gmail-no-subject") })
+          : t("gmail-apply-intro-selection", { messages: tags.selection })}
       </p>
       <div data-part="form.field" data-field="filter">
         <label data-part="form.label" htmlFor={ids.filter}>

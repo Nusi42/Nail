@@ -533,9 +533,14 @@ const FACTS_BACKFILL_BATCH: u32 = 200;
 /// Fills in the tag line's facts (R12, ADR 0272) of messages stored before
 /// schema v30 that have their body, parsed again from their blobs
 /// (start-up maintenance; a headers-only row gets its facts when its body
-/// arrives). A row whose blob is gone is passed over. Returns how many
-/// rows were filled.
+/// arrives). A row whose blob is gone is passed over. Runs to its end once
+/// (later rows get their facts when stored; encrypted mail keeps an
+/// unknown count and must not be parsed again at every start). Returns how
+/// many rows were filled.
 pub(crate) fn backfill_facts(store: &Store, blobs: &BlobStore) -> nail_store::Result<usize> {
+    if store.facts_backfilled()? {
+        return Ok(0);
+    }
     let mut filled = 0;
     let mut after = 0;
     loop {
@@ -558,6 +563,7 @@ pub(crate) fn backfill_facts(store: &Store, blobs: &BlobStore) -> nail_store::Re
             .collect();
         filled += store.set_summary_facts(&facts)?;
     }
+    store.mark_facts_backfilled()?;
     Ok(filled)
 }
 
@@ -835,6 +841,13 @@ Content-Disposition: attachment; filename=\"agenda.pdf\"\r\n\r\n%PDF\r\n\
 --outer\r\nContent-Type: application/octet-stream\r\n\
 Content-Disposition: attachment; filename=\"tool.exe\"\r\n\r\nMZ\r\n--outer--\r\n";
 
+    /// An OpenPGP/MIME message (sync never decrypts it).
+    const ENCRYPTED: &str = "Message-ID: <enc@x>\r\nFrom: ada@example.org\r\nMIME-Version: 1.0\r\n\
+Content-Type: multipart/encrypted; protocol=\"application/pgp-encrypted\"; boundary=b\r\n\r\n\
+--b\r\nContent-Type: application/pgp-encrypted\r\n\r\nVersion: 1\r\n\
+--b\r\nContent-Type: application/octet-stream; name=\"encrypted.asc\"\r\n\r\n\
+-----BEGIN PGP MESSAGE-----\r\nhQEMA\r\n-----END PGP MESSAGE-----\r\n--b--\r\n";
+
     fn raw_mail(uid: u32, raw: &str, headers_only: bool) -> IncomingMessage {
         let raw = if headers_only {
             let end = raw.find("\r\n\r\n").unwrap() + 4;
@@ -921,18 +934,13 @@ Content-Disposition: attachment; filename=\"tool.exe\"\r\n\r\nMZ\r\n--outer--\r\
         .unwrap();
         assert!(facts_of(&store, &id).attachment_count.is_some());
 
-        let encrypted = "Message-ID: <enc@x>\r\nFrom: ada@example.org\r\nMIME-Version: 1.0\r\n\
-Content-Type: multipart/encrypted; protocol=\"application/pgp-encrypted\"; boundary=b\r\n\r\n\
---b\r\nContent-Type: application/pgp-encrypted\r\n\r\nVersion: 1\r\n\
---b\r\nContent-Type: application/octet-stream; name=\"encrypted.asc\"\r\n\r\n\
------BEGIN PGP MESSAGE-----\r\nhQEMA\r\n-----END PGP MESSAGE-----\r\n--b--\r\n";
         let report = ingest(
             &store,
             &blobs,
             None,
             &folder,
             1,
-            &[raw_mail(4, encrypted, false)],
+            &[raw_mail(4, ENCRYPTED, false)],
         )
         .unwrap();
         assert_eq!(facts_of(&store, &report.stored[0]).attachment_count, None);
@@ -966,6 +974,31 @@ Content-Type: multipart/encrypted; protocol=\"application/pgp-encrypted\"; bound
         assert_eq!(backfill_facts(&store, &blobs).unwrap(), 1);
         assert_eq!(facts_of(&store, &report.stored[0]), expected);
         assert_eq!(facts_of(&store, &report.stored[1]), SummaryFacts::default());
+        assert!(store.facts_backfilled().unwrap());
         assert_eq!(backfill_facts(&store, &blobs).unwrap(), 0, "once");
+    }
+
+    /// R12 review: encrypted mail keeps an unknown attachment count, so its
+    /// row still looks unfilled after the backfill; a later start does not
+    /// parse it again.
+    #[test]
+    fn the_backfill_does_not_parse_encrypted_mail_at_every_start() {
+        let (store, blobs, _dir, folder) = setup();
+        let encrypted = &ENCRYPTED.replace("<enc@x>", "<enc-old@x>");
+        let report = ingest(
+            &store,
+            &blobs,
+            None,
+            &folder,
+            1,
+            &[raw_mail(7, encrypted, false)],
+        )
+        .unwrap();
+        let id = &report.stored[0];
+        assert_eq!(backfill_facts(&store, &blobs).unwrap(), 1, "parsed once");
+        assert_eq!(facts_of(&store, id).attachment_count, None);
+        // Still selected by the store's query, but the pass is done.
+        assert_eq!(store.messages_missing_facts(0, 10).unwrap().len(), 1);
+        assert_eq!(backfill_facts(&store, &blobs).unwrap(), 0, "not again");
     }
 }

@@ -1639,5 +1639,24 @@ fn send_copies_vectors() {
             parsed.missing_recipients(),
         );
     }
+    // The one rule recorded and rebuilt copies compare by (the mock core
+    // and the partial-send notice use it too).
+    for recipients in [
+        vec![],
+        vec![
+            " Ann@Example.COM ",
+            "bob@example.org",
+            "ann@example.com",
+            "",
+        ],
+        vec!["  ", "Zed@example.net", "amy@example.net"],
+    ] {
+        let recipients: Vec<String> = recipients.into_iter().map(str::to_owned).collect();
+        v.case(
+            "sendCopyRecipients",
+            json!([recipients]),
+            nail_api::compose::send_copy_recipients(&recipients),
+        );
+    }
     v.check("send-copies");
 }

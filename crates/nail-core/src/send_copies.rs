@@ -117,7 +117,8 @@ impl Service {
     }
 
     /// `DismissSend`: gives up the copies of a partly sent entry that did
-    /// not go out; the entry becomes `sent` and its draft is deleted.
+    /// not go out; the entry becomes `sent` and its draft is deleted. Side
+    /// effects still owed (an attempt cut short) run now.
     pub(crate) async fn dismiss_send(&self, outbox_id: &OutboxId) -> Result<Response> {
         let entry = self.outbox_entry(outbox_id).await?;
         let refused = || {
@@ -129,6 +130,27 @@ impl Service {
         if entry.state != OutboxState::Failed || !entry.partly_sent() {
             return Err(refused());
         }
+        // Side effects an attempt cut short left owed (R12 review, ADR
+        // 0273): built before the draft goes.
+        let owed = {
+            let id = outbox_id.clone();
+            self.inner
+                .store
+                .call(move |s| s.send_side_effects_owed(&id))
+                .await?
+        };
+        let sent = if owed {
+            // Boxed: building a message is a large future.
+            match Box::pin(self.build_copies(&entry)).await {
+                Ok(built) => Some(built.into_sent()),
+                Err(err) => {
+                    tracing::warn!(outbox = %outbox_id, %err, "cannot build a dismissed message's Sent copy");
+                    None
+                }
+            }
+        } else {
+            None
+        };
         let id = outbox_id.clone();
         let updated = self
             .inner
@@ -141,6 +163,9 @@ impl Service {
             })?;
         self.forget_plugin_headers(&entry.draft_id);
         crate::outbox::send_status(self, &updated, None);
+        if let Some(sent) = sent {
+            Box::pin(self.run_side_effects(outbox_id, sent)).await;
+        }
         Ok(Response::Done)
     }
 

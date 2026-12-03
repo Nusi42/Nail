@@ -9,6 +9,14 @@
 //! when Nail stops in the middle of an attempt; the attempt's outcome and
 //! its copies are written together ([`Store::finish_send_with_copies`]).
 //! [`Store::dismiss_send`] gives up the copies that did not go out.
+//!
+//! Schema v33 (R12 review, ADR 0273): `outbox.side_effects_done` records
+//! that the side effects of a sent message (Sent copy, answered flag,
+//! on-send rules, `message.sent`) ran. They are owed from the moment any
+//! copy went out ([`Store::send_side_effects_owed`]) and claimed once
+//! ([`Store::claim_send_side_effects`]), so an attempt cut short by a crash,
+//! a retry that sends only the missing copies, or `DismissSend` still runs
+//! them, and nothing runs them twice.
 
 use nail_api::compose::{SendCopy, SendCopyState};
 use nail_api::{OutboxEntry, OutboxId, OutboxState};
@@ -23,6 +31,27 @@ use crate::util::SQL_NOW as NOW;
 
 /// The v31 migration.
 pub(crate) const V31: &str = "ALTER TABLE outbox ADD COLUMN copies_json TEXT;";
+
+/// The v33 migration. Entries sent before it ran their side effects.
+pub(crate) const V33: &str = "
+ALTER TABLE outbox ADD COLUMN side_effects_done INTEGER NOT NULL DEFAULT 0
+    CHECK (side_effects_done IN (0, 1));
+UPDATE outbox SET side_effects_done = 1 WHERE state = 'sent';
+";
+
+/// Whether any copy of an entry went out.
+fn any_sent(entry: &OutboxEntry) -> bool {
+    entry.copies.iter().any(|c| c.state == SendCopyState::Sent)
+}
+
+/// Whether the side effects of entry `n` ran.
+fn side_effects_done_in_tx(tx: &rusqlite::Transaction<'_>, n: i64) -> Result<bool> {
+    Ok(tx.query_row(
+        "SELECT side_effects_done FROM outbox WHERE id = ?1",
+        [n],
+        |r| r.get(0),
+    )?)
+}
 
 /// The copies stored in column `index` (`NULL` = none yet).
 pub(crate) fn copies_from_sql(
@@ -112,6 +141,29 @@ impl Store {
             check_sending(&entry_in_tx(tx, n)?)?;
             write_copies(tx, n, copies)?;
             finish_send_in_tx(tx, n, outcome)
+        })
+    }
+
+    /// Whether the side effects of a sent message are owed: a copy went
+    /// out and they have not run yet.
+    pub fn send_side_effects_owed(&self, id: &OutboxId) -> Result<bool> {
+        let n = parse_outbox_id(id)?;
+        self.with_tx(|tx| Ok(any_sent(&entry_in_tx(tx, n)?) && !side_effects_done_in_tx(tx, n)?))
+    }
+
+    /// Claims the side effects of a sent message: `true` exactly once, the
+    /// first time this is asked after a copy went out (the caller runs
+    /// them then).
+    pub fn claim_send_side_effects(&self, id: &OutboxId) -> Result<bool> {
+        let n = parse_outbox_id(id)?;
+        self.with_tx(|tx| {
+            if !any_sent(&entry_in_tx(tx, n)?) {
+                return Ok(false);
+            }
+            Ok(tx.execute(
+                "UPDATE outbox SET side_effects_done = 1 WHERE id = ?1 AND side_effects_done = 0",
+                [n],
+            )? > 0)
         })
     }
 
@@ -240,6 +292,33 @@ mod tests {
             "the draft is gone"
         );
         assert_eq!(store.list_outbox().unwrap(), []);
+    }
+
+    /// R12 review: the side effects are owed once a copy went out, whichever
+    /// copy it was, and are claimed exactly once, also across a crash.
+    #[test]
+    fn side_effects_are_owed_after_any_sent_copy_and_claimed_once() {
+        let (store, entry) = claimed();
+        assert!(!store.send_side_effects_owed(&entry.id).unwrap());
+        assert!(
+            !store.claim_send_side_effects(&entry.id).unwrap(),
+            "nothing sent"
+        );
+        // Only a Bcc copy went out, then Nail stopped mid-attempt.
+        let copies = vec![
+            copy(
+                SendCopyKind::Visible,
+                "bob@example.org",
+                SendCopyState::Failed,
+            ),
+            copy(SendCopyKind::Bcc, "carol@example.net", SendCopyState::Sent),
+        ];
+        store.record_send_copies(&entry.id, &copies).unwrap();
+        assert_eq!(store.recover_sending().unwrap(), 1);
+        assert!(store.send_side_effects_owed(&entry.id).unwrap());
+        assert!(store.claim_send_side_effects(&entry.id).unwrap());
+        assert!(!store.send_side_effects_owed(&entry.id).unwrap());
+        assert!(!store.claim_send_side_effects(&entry.id).unwrap(), "once");
     }
 
     #[test]

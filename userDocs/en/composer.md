@@ -186,8 +186,10 @@ another, for example when a Bcc address does not exist. The message is then
 
 - The message stays in the outbox, and the outbox and the status bar name
   the recipients who did not get it.
+- The copy in Sent is filed as soon as any copy went out, once. This holds
+  even when Nail was closed while it was sending.
 - **Send the rest** sends only the copies that did not go out. Nobody gets
-  the message twice, and the copy in Sent is filed only once.
+  the message twice.
 - **Don't send to them** gives the missing copies up: the message then
   counts as sent and its draft is deleted.
 - A partly sent message can no longer be edited, because some recipients

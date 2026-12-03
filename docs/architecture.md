@@ -2030,3 +2030,12 @@ The contract, integration and review notes of each wave, in short; the ADRs name
   forward with inline images is saved once so the composer previews them (`features/composer/flows.ts`
   `previewCopiedImages`). Demo test controls `smtp-reject` / `smtp-accept`. e2e `r12-p4-list`, `r12-p4-reader`,
   `r12-p4-sending`.
+- Review fixes: `outbox.rs` `build_copies` / `Built::into_sent` / `Service::run_side_effects` claim a sent
+  message's side effects once (`nail-store` `send_copies.rs` `send_side_effects_owed`, `claim_send_side_effects`,
+  store v33); `DismissSend` runs owed ones. Snoozed folders: `nail-store` `triage.rs` `mark_other_snoozed_folder`,
+  `snoozed_folders_of` (store v32); `snooze.rs` `hidden_folders`, `unmarked_nail_snoozed_folders` (also used by
+  `junk::snoozed_folder`), `untagged_snoozes`. Facts backfill once: `Store::facts_backfilled` /
+  `mark_facts_backfilled`. `print/render.rs` `drop_images_without_source`. `nail_api::file_types` (the one
+  extension / media-type table, used by `nail-mcp`, `nail-plugins` and `composer.rs` `unnamed_attachment`).
+  UI: `features/sending/copies.ts` `sendCopyRecipients` (vectors), `features/mail-actions/tags.ts`
+  `actsOnSelection`, `features/composer/inlineImages.ts` `showsInText`, quote-aware `plainReflow.ts`.

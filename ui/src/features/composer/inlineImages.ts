@@ -11,7 +11,7 @@
  * access rules (ADR 0048); a failure leaves the alt text in the editor.
  */
 import type { NailClient } from "../../api/client";
-import type { Draft, DraftAttachment } from "../../api/generated";
+import type { ComposerMode, Draft, DraftAttachment } from "../../api/generated";
 import type { UiStore } from "../../state/uiStore";
 import { referencedCids } from "./draft";
 import { richStoreFor } from "./store";
@@ -24,6 +24,16 @@ export async function fetchDraftAttachment(
 ): Promise<{ mime: string; data: string } | null> {
   const response = await client.call({ type: "GetDraftAttachment", draft_id: draftId, blob });
   return response.type === "AttachmentData" ? { mime: response.mime, data: response.data } : null;
+}
+
+/**
+ * Whether an attachment shows in the draft's text: a part with a content
+ * id in an HTML draft. A plain-text or Markdown draft sends it as an
+ * ordinary attachment (a forward of HTML mail keeps the original's content
+ * ids), so the composer does not mark it "in text" there (R12 review).
+ */
+export function showsInText(attachment: Pick<DraftAttachment, "content_id">, mode: ComposerMode) {
+  return attachment.content_id !== null && mode === "html";
 }
 
 /** Inline images of a draft that its HTML references but that have no preview yet. */

@@ -35,7 +35,8 @@ its layout, colours and inline pictures; remote images are printed only when
 **Load remote images** is ticked and the reader would load them. Nail fetches
 them before printing, so the printout needs nothing from the internet. Images
 that are not printed (blocked, unreachable or more than 25 MiB of pictures in
-one message) are counted in a note below the message. Links in the printout
+one message) leave no empty frame on the page; they are counted in a note
+below the message. Links in the printout
 are text, not something to click. Plain-text mail prints as text.
 
 ## Agendas

@@ -4,9 +4,11 @@
  * such a line (High contrast's larger text at 1280 px), each line wrapped a
  * second time and the text read as long and short lines in turn. Only then
  * does the reader rejoin the lines the sender's client broke
- * (`reflowPlainText`), so the browser wraps each paragraph once. Quoted
- * lines, indented lines, list items, blank lines and the signature
- * separator keep their breaks.
+ * (`reflowPlainText`), so the browser wraps each paragraph once. Indented
+ * lines, list items, blank lines and the signature separator keep their
+ * breaks. Quoted lines are rejoined within their quote level, by the same
+ * rule over the text after the `>` marks (R12 review): a quoted paragraph
+ * is the most common plain text of a reply.
  */
 import { charCount } from "../text/chars";
 
@@ -46,16 +48,21 @@ export function hardWrapColumn(lines: readonly string[]): number | null {
 /** The text with `\n` line ends (as the reader shows it). */
 export const plainLines = (text: string) => text.replace(/\r\n?/gu, "\n");
 
+/** The `>` marks (and the space after them) that open a quoted line; "" for an unquoted one. */
+function quotePrefix(line: string): string {
+  return /^(?:\s*>)+ ?/u.exec(line)?.[0] ?? "";
+}
+
+/** How deep a quote prefix quotes. */
+const depthOf = (prefix: string) => prefix.split(">").length - 1;
+
 /**
- * `text` with the breaks of its hard-wrapped paragraphs removed: a line
- * runs on into the next when the next one's first word would not have fit
- * on it at the wrap column (so the sender's client broke it there). Text
- * not wrapped at a mail column comes back unchanged.
+ * `lines` with the breaks of their hard-wrapped paragraphs removed (quoted
+ * lines stay as they are: they never run on).
  */
-export function reflowPlainText(text: string): string {
-  const lines = plainLines(text).split("\n");
+function rejoin(lines: readonly string[]): string[] {
   const column = hardWrapColumn(lines);
-  if (column === null) return plainLines(text);
+  if (column === null) return [...lines];
   const out: string[] = [];
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i] ?? "";
@@ -71,6 +78,38 @@ export function reflowPlainText(text: string): string {
     } else {
       out.push(line);
     }
+  }
+  return out;
+}
+
+/**
+ * `text` with the breaks of its hard-wrapped paragraphs removed: a line
+ * runs on into the next when the next one's first word would not have fit
+ * on it at the wrap column (so the sender's client broke it there). Each
+ * run of quoted lines of one level is rejoined the same way over the text
+ * after its marks, which the rejoined lines keep. Text not wrapped at a
+ * mail column comes back unchanged.
+ */
+export function reflowPlainText(text: string): string {
+  const lines = rejoin(plainLines(text).split("\n"));
+  const out: string[] = [];
+  let at = 0;
+  while (at < lines.length) {
+    const prefix = quotePrefix(lines[at] ?? "");
+    if (prefix === "") {
+      out.push(lines[at] ?? "");
+      at++;
+      continue;
+    }
+    const depth = depthOf(prefix);
+    let end = at;
+    while (end < lines.length && depthOf(quotePrefix(lines[end] ?? "")) === depth) end++;
+    const run = lines.slice(at, end);
+    const inner = run.map((l) => l.slice(quotePrefix(l).length));
+    const rejoined = rejoin(inner);
+    const marked = (l: string) => (l === "" ? prefix.trimEnd() : `${prefix}${l}`);
+    out.push(...(rejoined.length === inner.length ? run : rejoined.map(marked)));
+    at = end;
   }
   return out.join("\n");
 }

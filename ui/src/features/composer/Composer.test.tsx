@@ -15,7 +15,7 @@ import { AUTOSAVE_MS, richStoreFor, type RichState } from "./store";
 import { loadHtmlEditor, loadMarkdownEditor } from "./lazyEditors";
 import { openRichDraft, startRichReply } from "./flows";
 import { activeComposer } from "./sessions";
-import { loadInlinePreviews, missingInlineImages } from "./inlineImages";
+import { loadInlinePreviews, missingInlineImages, showsInText } from "./inlineImages";
 import { must } from "../../test/must";
 
 // The editors are lazy chunks: load them once so they render at once.
@@ -468,6 +468,14 @@ describe("inline images of reopened drafts", () => {
     );
     return draft_id;
   }
+
+  it("marks a part with a content id as in the text only in an HTML draft", () => {
+    const inline = { content_id: "logo1@nail" };
+    expect(showsInText(inline, "html")).toBe(true);
+    expect(showsInText(inline, "plain")).toBe(false);
+    expect(showsInText(inline, "markdown")).toBe(false);
+    expect(showsInText({ content_id: null }, "html")).toBe(false);
+  });
 
   it("lists referenced inline images without a preview", () => {
     const attachment = {

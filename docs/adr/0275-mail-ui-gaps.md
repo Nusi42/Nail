@@ -53,9 +53,17 @@ changed").
    (`hardLineWraps`, a `Range` per line), and only then shows it with the
    sender's breaks rejoined (`reflowPlainText`): a line runs on into the
    next when the next line's first word would not have fit at the wrap
-   column (60–80 characters); blank, quoted, indented, list and signature
-   lines keep their breaks. Another width, theme or mode measures again from
+   column (60–80 characters); blank, indented, list and signature lines
+   keep their breaks. Quoted lines are rejoined the same way within their
+   quote level, over the text after the `>` marks, and keep the marks
+   (review fix: quoted paragraphs, the most common plain text of a reply,
+   still wrapped twice). Another width, theme or mode measures again from
    the text as sent. Mail that fits the reader looks exactly as before.
+6. **Tag windows over a selection.** A label / category window that acts
+   on more than one conversation or message (picked rows, a whole list)
+   names the selection (`gmail-apply-intro-selection`,
+   `exchange-apply-intro-selection`: the counted messages) instead of the
+   focused row's subject (review fix).
 
 ## Consequences
 
@@ -67,5 +75,6 @@ changed").
   the reader, attributed to their plug-in.
 - Narrow readers (High contrast, small windows) wrap plain-text paragraphs
   once; format=flowed is not read (the core hands over the text).
-- The TS reading of copies mirrors two one-line rules of the core; a
-  vectors file would pin them (follow-up for the integrator).
+- The TS reading of copies and the copy-recipient rule
+  (`sendCopyRecipients`, used by the mock and the notice) are pinned by the
+  vectors `send-copies.json`.

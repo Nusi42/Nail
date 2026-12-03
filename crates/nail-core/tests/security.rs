@@ -18,7 +18,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use nail_api::accounts::ComposerMode;
-use nail_api::compose::{SendCopyKind, SendCopyState};
+use nail_api::compose::{SendCopy, SendCopyKind, SendCopyState};
 use nail_api::engine::{BoxFuture, EngineError};
 use nail_api::security::{
     AuthVerdict, AutocryptRecommendation, ChainState, CryptoTechnology, DecryptionState,
@@ -445,6 +445,19 @@ async fn retry(f: &Fixture, id: &OutboxId) {
     );
 }
 
+/// `DismissSend`, which must finish the entry.
+async fn dismiss(f: &Fixture, id: &OutboxId) {
+    let dismissed = request(
+        &f.service,
+        Request::DismissSend {
+            outbox_id: id.clone(),
+        },
+    )
+    .await;
+    assert!(matches!(dismissed, Response::Done), "{dismissed:?}");
+    entry_gone(f, id).await;
+}
+
 /// The kind and state of each copy of an entry.
 fn copy_states(entry: &OutboxEntry) -> Vec<(SendCopyKind, SendCopyState)> {
     entry.copies.iter().map(|c| (c.kind, c.state)).collect()
@@ -523,15 +536,7 @@ async fn a_refused_bcc_copy_is_retried_alone_and_can_be_given_up() {
     assert_eq!(mail.len(), 1, "the visible copy went out once");
     assert_eq!(mail[0].0, [MULTI_HOME_EMAIL]);
 
-    let dismissed = request(
-        &f.service,
-        Request::DismissSend {
-            outbox_id: entry.id.clone(),
-        },
-    )
-    .await;
-    assert!(matches!(dismissed, Response::Done), "{dismissed:?}");
-    entry_gone(&f, &entry.id).await;
+    dismiss(&f, &entry.id).await;
     let Response::Drafts { drafts } = request(&f.service, Request::ListDrafts).await else {
         panic!("no drafts")
     };
@@ -559,8 +564,9 @@ async fn a_refused_bcc_copy_is_retried_alone_and_can_be_given_up() {
 }
 
 /// R12 (ADR 0272): a retry that succeeds sends only the copy that was
-/// refused; the copy that went out is not sent again, and the Sent copy
-/// and the draft follow the first copy.
+/// refused; the copy that went out is not sent again. The Sent copy is
+/// filed once, after the first attempt that sent a copy; the draft goes
+/// when no copy is missing.
 #[tokio::test]
 async fn a_retry_sends_only_the_missing_copy() {
     let f = setup().await;
@@ -594,21 +600,120 @@ async fn a_retry_sends_only_the_missing_copy() {
     let delivered = received(&f);
     assert_eq!(delivered.len(), 1);
     assert_eq!(delivered[0].0, failed.copies[1].recipients);
-    assert_eq!(sent_copies(&f).await, sent_before, "the first copy failed");
+    // A copy went out: the Sent copy is filed although the first failed.
+    eventually("the Sent copy is filed", || async {
+        sent_copies(&f).await == sent_before + 1
+    })
+    .await;
 
     retry(&f, &entry.id).await;
     entry_gone(&f, &entry.id).await;
     let mail = received_count(&f, 2).await;
     assert_eq!(mail.len(), 2, "each copy went out once");
     assert_eq!(mail[1].0, failed.copies[0].recipients);
-    eventually("the Sent copy is filed", || async {
-        sent_copies(&f).await == sent_before + 1
-    })
-    .await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(sent_copies(&f).await, sent_before + 1, "filed once");
     let Response::Drafts { drafts } = request(&f.service, Request::ListDrafts).await else {
         panic!("no drafts")
     };
     assert!(drafts.iter().all(|d| d.subject != "Only Bcc"));
+    f.service.shutdown().await;
+}
+
+/// An encrypted entry (to the home account, Bcc to the work account) as a
+/// crash after its visible copy left it: the visible copy recorded `sent`,
+/// the Bcc copy `bcc_state`, the entry `failed`, and the side effects (Sent
+/// copy, on-send rules) never ran.
+async fn cut_short(f: &Fixture, subject: &str, bcc_state: SendCopyState) -> OutboxEntry {
+    let mut d = draft(MULTI_HOME_EMAIL, subject, "Hello.");
+    d.bcc = vec![Address {
+        name: None,
+        email: MULTI_WORK_EMAIL.into(),
+    }];
+    let Response::DraftSaved { draft_id } =
+        request(&f.service, Request::SaveDraft { draft: d }).await
+    else {
+        panic!("draft not saved")
+    };
+    let later = chrono::Utc::now() + chrono::Duration::days(30);
+    let queued = request(
+        &f.service,
+        Request::SendDraft {
+            draft_id,
+            delay_secs: None,
+            send_at: Some(later.to_rfc3339()),
+            crypto: Some(encrypt_only()),
+            expected_revision: None,
+        },
+    )
+    .await;
+    let Response::SendQueued { entry } = queued else {
+        panic!("not queued: {queued:?}")
+    };
+    let store = f.service.store();
+    let claimed = store.claim_due_sends(later.timestamp() + 1).unwrap();
+    assert!(claimed.iter().any(|e| e.id == entry.id), "{claimed:?}");
+    let to = |email: &str| vec![email.to_owned()];
+    let copies = vec![
+        SendCopy {
+            state: SendCopyState::Sent,
+            ..SendCopy::pending(SendCopyKind::Visible, &to(MULTI_HOME_EMAIL))
+        },
+        SendCopy {
+            state: bcc_state,
+            ..SendCopy::pending(SendCopyKind::Bcc, &to(MULTI_WORK_EMAIL))
+        },
+    ];
+    store
+        .finish_send_with_copies(
+            &entry.id,
+            &nail_store::SendOutcome::Failed {
+                error: ErrorCode::Unavailable,
+                message: "interrupted while sending".into(),
+            },
+            &copies,
+        )
+        .unwrap();
+    entry_in(f, &entry.id, OutboxState::Failed).await
+}
+
+/// R12 review (ADR 0273): Nail stopped while it sent the Bcc copies, after
+/// the visible copy went out. The retry sends only the Bcc copy and runs
+/// the side effects the cut-short attempt owed: the Sent copy is filed
+/// once.
+#[tokio::test]
+async fn a_retry_after_a_cut_short_attempt_files_the_sent_copy() {
+    let f = setup().await;
+    let sent_before = sent_copies(&f).await;
+    let entry = cut_short(&f, "Cut short", SendCopyState::Pending).await;
+    assert_eq!(sent_copies(&f).await, sent_before);
+    retry(&f, &entry.id).await;
+    entry_gone(&f, &entry.id).await;
+    let mail = received_count(&f, 1).await;
+    assert_eq!(mail.len(), 1, "only the Bcc copy went out");
+    assert_eq!(mail[0].0, [MULTI_WORK_EMAIL]);
+    eventually("the Sent copy is filed", || async {
+        sent_copies(&f).await == sent_before + 1
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(sent_copies(&f).await, sent_before + 1, "filed once");
+    f.service.shutdown().await;
+}
+
+/// R12 review (ADR 0273): giving up a cut-short entry still files the Sent
+/// copy of the copy that went out.
+#[tokio::test]
+async fn dismissing_a_cut_short_entry_files_the_sent_copy() {
+    let f = setup().await;
+    let sent_before = sent_copies(&f).await;
+    let entry = cut_short(&f, "Given up", SendCopyState::Failed).await;
+    dismiss(&f, &entry.id).await;
+    eventually("the Sent copy is filed", || async {
+        sent_copies(&f).await == sent_before + 1
+    })
+    .await;
+    assert_eq!(received(&f).len(), 0, "nothing was sent again");
     f.service.shutdown().await;
 }
 

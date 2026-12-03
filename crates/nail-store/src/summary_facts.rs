@@ -18,7 +18,11 @@
 //! such rows again ([`Store::messages_missing_facts`],
 //! [`Store::set_summary_facts`]), and a row with only its headers gets its
 //! facts when its body arrives. Until then the row shows no facts, as it
-//! did before.
+//! did before. The pass runs until it is complete once
+//! ([`Store::facts_backfilled`], [`Store::mark_facts_backfilled`]): rows
+//! stored since then got their facts when they were stored, and a row whose
+//! facts stay unknown (encrypted mail keeps `attachment_count` `NULL`) is
+//! not parsed again at every start.
 
 use nail_api::scheduling::ItipMethod;
 use nail_api::security::SummaryWarning;
@@ -35,6 +39,10 @@ ALTER TABLE messages ADD COLUMN attachment_count INTEGER;
 ALTER TABLE messages ADD COLUMN invitation TEXT;
 ALTER TABLE messages ADD COLUMN warning TEXT;
 ";
+
+/// The setting that records a complete facts backfill (a store-internal
+/// marker, not a user setting).
+const FACTS_BACKFILLED_KEY: &str = "mail.summary-facts-backfilled";
 
 /// The facts as their column values.
 pub(crate) struct FactValues {
@@ -125,6 +133,18 @@ impl Store {
                 .map(|(rowid, id, hash)| Ok((rowid, MessageId(id), BlobHash::parse(&hash)?)))
                 .collect()
         })
+    }
+
+    /// Whether the facts backfill of rows stored before schema v30 ran to
+    /// its end once.
+    pub fn facts_backfilled(&self) -> Result<bool> {
+        Ok(self.setting::<bool>(FACTS_BACKFILLED_KEY)?.unwrap_or(false))
+    }
+
+    /// Records that the facts backfill ran to its end: later starts skip
+    /// it.
+    pub fn mark_facts_backfilled(&self) -> Result<()> {
+        self.set_setting(FACTS_BACKFILLED_KEY, &true)
     }
 
     /// Writes the facts (and `has_attachments`) of messages parsed again

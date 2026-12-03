@@ -257,8 +257,11 @@ async fn a_scheduled_run_while_one_runs_is_skipped_as_overlap() {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_cpu_quota_skips_jobs_until_the_hour_has_passed() {
     // The quota counts the plug-in thread's CPU time (ADR 0204), so the job
-    // does a fixed amount of work (about 60 ms in a debug build) instead of
-    // spinning for a time, which a busy machine would give it only part of.
+    // does a fixed amount of work instead of spinning for a time, which a
+    // busy machine would give it only part of. Enough work that a fast
+    // machine still counts well over the quota: Windows reports thread CPU
+    // time in clock ticks of about 15.6 ms, so a short run could count as
+    // one tick or none.
     const QUOTA: Duration = Duration::from_millis(20);
     let fake = Fake::new();
     fake.set_now("2026-10-02T10:00:00Z");
@@ -273,7 +276,7 @@ async fn the_cpu_quota_skips_jobs_until_the_hour_has_passed() {
       export default { activate(ctx) {
         ctx.jobs.register("burn", () => {
           let x = 0;
-          for (let i = 0; i < 1000000; i++) x += i % 7;
+          for (let i = 0; i < 5000000; i++) x += i % 7;
           nail.log.info("BURNED " + x);
         });
       } };

@@ -423,6 +423,12 @@ pub(crate) const MIGRATIONS: &[Migration] = &[
     // Schema v31 (R12, ADR 0272): what became of each copy of an outgoing
     // message.
     Migration::sql(crate::send_copies::V31),
+    // Schema v32 (R12 review, ADR 0273): hidden Snoozed folders of other
+    // installations on the same account.
+    Migration::sql(crate::triage::V32),
+    // Schema v33 (R12 review, ADR 0273): whether a sent message's side
+    // effects (Sent copy, answered flag, on-send rules) ran.
+    Migration::sql(crate::send_copies::V33),
 ];
 
 /// The schema version this build creates and understands.
@@ -569,7 +575,7 @@ mod tests {
             assert!(messages.iter().any(|c| c == column), "{column}");
         }
         assert!(columns("outbox").iter().any(|c| c == "copies_json"));
-        assert_eq!(SCHEMA_VERSION, 31);
+        assert_eq!(SCHEMA_VERSION, 33);
     }
 
     #[test]

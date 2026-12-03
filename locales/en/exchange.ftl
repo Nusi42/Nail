@@ -69,6 +69,10 @@ exchange-category-delete-hint =
     }
 exchange-category-delete = { common-delete }
 exchange-apply-intro = Categories of “{ $subject }”:
+exchange-apply-intro-selection = { $messages ->
+    [one] Categories of 1 selected message:
+   *[other] Categories of { $messages } selected messages:
+}
 exchange-apply-nothing = Select a message of an Exchange account first.
 
 ## Shared and delegate mailboxes
