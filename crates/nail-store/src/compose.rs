@@ -70,7 +70,7 @@ fn draft_id(n: i64) -> DraftId {
     DraftId(format!("draft-{n}"))
 }
 
-fn parse_draft_id(id: &DraftId) -> Result<i64> {
+pub(crate) fn parse_draft_id(id: &DraftId) -> Result<i64> {
     id.as_str()
         .strip_prefix("draft-")
         .and_then(|n| n.parse().ok())
@@ -81,14 +81,14 @@ fn outbox_id(n: i64) -> OutboxId {
     OutboxId(format!("outbox-{n}"))
 }
 
-fn parse_outbox_id(id: &OutboxId) -> Result<i64> {
+pub(crate) fn parse_outbox_id(id: &OutboxId) -> Result<i64> {
     id.as_str()
         .strip_prefix("outbox-")
         .and_then(|n| n.parse().ok())
         .ok_or_else(|| Error::not_found("outbox entry", id))
 }
 
-fn state_str(state: OutboxState) -> &'static str {
+pub(crate) fn state_str(state: OutboxState) -> &'static str {
     match state {
         OutboxState::Scheduled => "scheduled",
         OutboxState::Sending => "sending",
@@ -109,7 +109,7 @@ fn parse_state(s: &str) -> Option<OutboxState> {
     })
 }
 
-fn code_to_sql(code: ErrorCode) -> String {
+pub(crate) fn code_to_sql(code: ErrorCode) -> String {
     code.as_str().to_owned()
 }
 
@@ -142,14 +142,15 @@ pub enum SendOutcome {
 }
 
 const OUTBOX_COLS: &str = "id, draft_id, account_id, identity_id, subject, recipients_json,
-    strftime('%Y-%m-%dT%H:%M:%SZ', send_at, 'unixepoch'), state, attempts, error, message";
+    strftime('%Y-%m-%dT%H:%M:%SZ', send_at, 'unixepoch'), state, attempts, error, message,
+    copies_json";
 
 fn entry_from_row(row: &Row<'_>) -> rusqlite::Result<OutboxEntry> {
     let recipients: String = row.get(5)?;
     let state: String = row.get(7)?;
     let error: Option<String> = row.get(9)?;
     Ok(OutboxEntry {
-        copies: Vec::new(),
+        copies: crate::send_copies::copies_from_sql(11, row.get(11)?)?,
         id: outbox_id(row.get(0)?),
         draft_id: draft_id(row.get(1)?),
         account_id: AccountId(row.get(2)?),
@@ -173,7 +174,7 @@ fn entry_from_row(row: &Row<'_>) -> rusqlite::Result<OutboxEntry> {
     })
 }
 
-fn entry_in_tx(tx: &Transaction<'_>, id: i64) -> Result<OutboxEntry> {
+pub(crate) fn entry_in_tx(tx: &Transaction<'_>, id: i64) -> Result<OutboxEntry> {
     tx.query_row(
         &format!("SELECT {OUTBOX_COLS} FROM outbox WHERE id = ?1"),
         [id],
@@ -492,6 +493,11 @@ impl Store {
                     state_str(entry.state)
                 )));
             }
+            // R12 (ADR 0272): a copy went out, so it can no longer become
+            // a draft.
+            if entry.partly_sent() {
+                return Err(Error::Conflict(format!("outbox entry {id} is partly sent")));
+            }
             tx.execute(
                 &format!("UPDATE outbox SET state = 'cancelled', updated_at = {NOW} WHERE id = ?1"),
                 [n],
@@ -500,22 +506,25 @@ impl Store {
         })
     }
 
-    /// Puts a failed entry back to `scheduled` at `send_at`. Fails with
-    /// [`Error::Conflict`] unless it failed.
+    /// Puts a failed entry back to `scheduled` at `send_at` with a fresh
+    /// count of attempts; its refused copies are pending again (R12, ADR
+    /// 0272: the sender sends only the copies that did not go out). Fails
+    /// with [`Error::Conflict`] unless it failed.
     pub fn retry_send(&self, id: &OutboxId, send_at: i64) -> Result<OutboxEntry> {
         let n = parse_outbox_id(id)?;
         self.with_tx(|tx| {
-            let changed = tx.execute(
-                &format!(
-                    "UPDATE outbox SET state = 'scheduled', send_at = ?2, updated_at = {NOW}
-                     WHERE id = ?1 AND state = 'failed'"
-                ),
-                params![n, send_at],
-            )?;
-            if changed == 0 {
-                entry_in_tx(tx, n)?;
+            let entry = entry_in_tx(tx, n)?;
+            if entry.state != OutboxState::Failed {
                 return Err(Error::Conflict(format!("outbox entry {id} has not failed")));
             }
+            let copies = crate::send_copies::pending_again(entry.copies);
+            tx.execute(
+                &format!(
+                    "UPDATE outbox SET state = 'scheduled', send_at = ?2, attempts = 0,
+                     copies_json = ?3, updated_at = {NOW} WHERE id = ?1"
+                ),
+                params![n, send_at, crate::send_copies::copies_to_sql(&copies)?],
+            )?;
             entry_in_tx(tx, n)
         })
     }
@@ -570,53 +579,7 @@ impl Store {
     /// entry. Fails with [`Error::Conflict`] unless the entry is `sending`.
     pub fn finish_send(&self, id: &OutboxId, outcome: &SendOutcome) -> Result<OutboxEntry> {
         let n = parse_outbox_id(id)?;
-        self.with_tx(|tx| {
-            let entry = entry_in_tx(tx, n)?;
-            if entry.state != OutboxState::Sending {
-                return Err(Error::Conflict(format!(
-                    "outbox entry {id} is {}",
-                    state_str(entry.state)
-                )));
-            }
-            match outcome {
-                SendOutcome::Sent => {
-                    tx.execute(
-                        &format!(
-                            "UPDATE outbox SET state = 'sent', error = NULL, message = NULL,
-                             updated_at = {NOW} WHERE id = ?1"
-                        ),
-                        [n],
-                    )?;
-                    tx.execute(
-                        "DELETE FROM drafts WHERE id = ?1",
-                        [parse_draft_id(&entry.draft_id)?],
-                    )?;
-                }
-                SendOutcome::Retry {
-                    error,
-                    message,
-                    retry_at,
-                } => {
-                    tx.execute(
-                        &format!(
-                            "UPDATE outbox SET state = 'scheduled', send_at = ?2, error = ?3,
-                             message = ?4, updated_at = {NOW} WHERE id = ?1"
-                        ),
-                        params![n, retry_at, code_to_sql(*error), message],
-                    )?;
-                }
-                SendOutcome::Failed { error, message } => {
-                    tx.execute(
-                        &format!(
-                            "UPDATE outbox SET state = 'failed', error = ?2, message = ?3,
-                             updated_at = {NOW} WHERE id = ?1"
-                        ),
-                        params![n, code_to_sql(*error), message],
-                    )?;
-                }
-            }
-            entry_in_tx(tx, n)
-        })
+        self.with_tx(|tx| finish_send_in_tx(tx, n, outcome))
     }
 
     /// When the next scheduled entry is due (Unix seconds), if any.
@@ -629,7 +592,66 @@ impl Store {
             )?)
         })
     }
+}
 
+/// [`Store::finish_send`] in a transaction (also used with the copies of
+/// a partial send, `send_copies.rs`).
+pub(crate) fn finish_send_in_tx(
+    tx: &Transaction<'_>,
+    n: i64,
+    outcome: &SendOutcome,
+) -> Result<OutboxEntry> {
+    let entry = entry_in_tx(tx, n)?;
+    if entry.state != OutboxState::Sending {
+        return Err(Error::Conflict(format!(
+            "outbox entry {} is {}",
+            outbox_id(n),
+            state_str(entry.state)
+        )));
+    }
+    match outcome {
+        SendOutcome::Sent => mark_sent_in_tx(tx, n, &entry.draft_id)?,
+        SendOutcome::Retry {
+            error,
+            message,
+            retry_at,
+        } => {
+            tx.execute(
+                &format!(
+                    "UPDATE outbox SET state = 'scheduled', send_at = ?2, error = ?3,
+                     message = ?4, updated_at = {NOW} WHERE id = ?1"
+                ),
+                params![n, retry_at, code_to_sql(*error), message],
+            )?;
+        }
+        SendOutcome::Failed { error, message } => {
+            tx.execute(
+                &format!(
+                    "UPDATE outbox SET state = 'failed', error = ?2, message = ?3,
+                     updated_at = {NOW} WHERE id = ?1"
+                ),
+                params![n, code_to_sql(*error), message],
+            )?;
+        }
+    }
+    entry_in_tx(tx, n)
+}
+
+/// An entry is done (`sent`, its error cleared) and its draft deleted:
+/// every copy went out, or the user gave up the rest (`DismissSend`).
+pub(crate) fn mark_sent_in_tx(tx: &Transaction<'_>, n: i64, draft: &DraftId) -> Result<()> {
+    tx.execute(
+        &format!(
+            "UPDATE outbox SET state = 'sent', error = NULL, message = NULL,
+             updated_at = {NOW} WHERE id = ?1"
+        ),
+        [n],
+    )?;
+    tx.execute("DELETE FROM drafts WHERE id = ?1", [parse_draft_id(draft)?])?;
+    Ok(())
+}
+
+impl Store {
     /// Deletes sent and cancelled entries. Returns how many.
     pub fn purge_finished_sends(&self) -> Result<usize> {
         self.with_conn(|conn| {

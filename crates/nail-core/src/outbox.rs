@@ -19,10 +19,16 @@
 //! * a temporary failure: back to `scheduled` with a growing delay (at
 //!   most five attempts);
 //! * a permanent failure: `failed` until the user retries or edits it.
+//!
+//! A message goes out as one or more copies (R12, ADR 0272;
+//! `send_copies.rs`): each attempt sends only the copies that did not go
+//! out, records each copy's fate at once, and runs the steps above for
+//! the first copy only, once; the draft is deleted when no copy is missing.
 
 use std::sync::Arc;
 use std::time::Duration;
 
+use nail_api::compose::{SendCopy, SendCopyKind, SendCopyState};
 use nail_api::connlog::{ErrorDetails, ErrorStep, WireProtocol};
 use nail_api::engine::{EngineError, OutgoingTransport};
 use nail_api::{
@@ -64,7 +70,8 @@ pub(crate) fn wants_sent_copy(account: &AccountConfig) -> bool {
         .unwrap_or_else(|| !saves_sent_automatically(account))
 }
 
-fn send_status(service: &Service, entry: &OutboxEntry, details: Option<ErrorDetails>) {
+/// Broadcasts an entry's state (with its copies) as `SendStatus`.
+pub(crate) fn send_status(service: &Service, entry: &OutboxEntry, details: Option<ErrorDetails>) {
     service.broadcast(Event::SendStatus {
         outbox_id: entry.id.clone(),
         state: entry.state,
@@ -318,9 +325,20 @@ impl Service {
     }
 
     /// `CancelSend`.
+    /// An entry with a copy out answers `conflict` (`outbox-partly-sent`,
+    /// R12): it can no longer become a draft.
     pub(crate) async fn cancel_send(&self, outbox_id: OutboxId) -> Result<DraftId> {
         let id = outbox_id.clone();
-        let draft = self.inner.store.call(move |s| s.cancel_send(&id)).await?;
+        let draft = match self.inner.store.call(move |s| s.cancel_send(&id)).await {
+            Ok(draft) => draft,
+            Err(err @ nail_store::Error::Conflict(_)) => {
+                return Err(self
+                    .partly_sent_refusal(&outbox_id)
+                    .await
+                    .unwrap_or_else(|| err.into()));
+            }
+            Err(err) => return Err(err.into()),
+        };
         self.broadcast(Event::SendStatus {
             outbox_id,
             state: OutboxState::Cancelled,
@@ -369,26 +387,48 @@ impl Service {
     }
 
     /// Submits one claimed entry and records the outcome.
+    /// Only the copies that did not go out are sent (R12, ADR 0272); the
+    /// Sent copy, the answered flag and the on-send rules follow the first
+    /// copy, once.
     async fn send_entry(&self, entry: OutboxEntry) {
-        let result = self.submit(&entry).await;
-        let outcome = match &result {
-            Ok(_) => SendOutcome::Sent,
-            Err(err) if err.retryable && entry.attempts < MAX_SEND_ATTEMPTS => {
+        let attempt = match self.submit(&entry).await {
+            Ok(attempt) => attempt,
+            // Nothing was sent: the message could not be built.
+            Err(error) => Attempt {
+                copies: entry.copies.clone(),
+                sent: None,
+                error: Some(error),
+            },
+        };
+        let Attempt {
+            mut copies,
+            sent,
+            error,
+        } = attempt;
+        let outcome = match &error {
+            None => SendOutcome::Sent,
+            Some(err) if err.retryable && entry.attempts < MAX_SEND_ATTEMPTS => {
                 let base = self.inner.timing.send_retry.as_secs().max(1);
                 let factor = 1u64 << entry.attempts.saturating_sub(1).min(6);
+                // Refused copies wait for the retry.
+                for copy in &mut copies {
+                    if copy.state == SendCopyState::Failed {
+                        copy.state = SendCopyState::Pending;
+                    }
+                }
                 SendOutcome::Retry {
                     error: err.code,
-                    message: err.message.clone(),
+                    message: crate::send_copies::partial_message(&copies, &err.message),
                     retry_at: unix_now() + i64::try_from((base * factor).min(3600)).unwrap_or(3600),
                 }
             }
-            Err(err) => SendOutcome::Failed {
+            Some(err) => SendOutcome::Failed {
                 error: err.code,
-                message: err.message.clone(),
+                message: crate::send_copies::partial_message(&copies, &err.message),
             },
         };
         // ADR 0190: what failed, for "Show details".
-        let details = result.as_ref().err().map(|err| {
+        let details = error.as_ref().map(|err| {
             let protocol = self
                 .inner
                 .accounts
@@ -414,7 +454,7 @@ impl Service {
         let finished = self
             .inner
             .store
-            .call(move |s| s.finish_send(&id, &outcome))
+            .call(move |s| s.finish_send_with_copies(&id, &outcome, &copies))
             .await;
         match finished {
             Ok(updated) => {
@@ -427,14 +467,18 @@ impl Service {
             }
             Err(err) => tracing::error!(%err, "cannot record a send result"),
         }
-        if let Ok(sent) = result {
+        if error.is_none() {
             self.forget_plugin_headers(&entry.draft_id);
+        }
+        if let Some(sent) = sent {
             self.after_send(&entry, sent).await;
         }
     }
 
-    /// Builds and submits a message; returns what the Sent copy needs.
-    async fn submit(&self, entry: &OutboxEntry) -> Result<Sent, EngineError> {
+    /// Builds the message and submits the copies of it that did not go out
+    /// yet, recording each one's fate; `Err` when nothing could be sent
+    /// (the message could not be built).
+    async fn submit(&self, entry: &OutboxEntry) -> Result<Attempt, EngineError> {
         let draft = {
             let id = entry.draft_id.clone();
             self.inner
@@ -478,7 +522,7 @@ impl Service {
                     | AutomaticMail::Itip
             )
         }) {
-            vec![message]
+            vec![(SendCopyKind::Visible, message)]
         } else {
             let crypto = draft.crypto.clone().unwrap_or_else(SendCrypto::none);
             let (secure_identity, secure_draft) = (identity.clone(), draft.clone());
@@ -516,25 +560,86 @@ impl Service {
                 }));
             }
         };
-        for message in &messages {
-            transport
+        // R12 (ADR 0272): the copies of this attempt, the ones that went
+        // out before marked sent; recorded before the first one goes out.
+        let mut copies = crate::send_copies::plan_copies(
+            &entry.copies,
+            messages
+                .iter()
+                .map(|(kind, m)| SendCopy::pending(*kind, &m.envelope.to))
+                .collect(),
+        );
+        self.record_copies(entry, &copies).await?;
+        let mut first_sent = false;
+        let mut error = None;
+        for (index, (_, message)) in messages.iter().enumerate() {
+            if copies[index].state == SendCopyState::Sent {
+                continue;
+            }
+            let result = transport
                 .send_with_progress(&message.envelope, &message.raw, &progress)
-                .await?;
+                .await;
+            let copy = &mut copies[index];
+            match result {
+                Ok(_) => {
+                    copy.state = SendCopyState::Sent;
+                    copy.error = None;
+                    copy.message = None;
+                    first_sent |= index == 0;
+                }
+                Err(err) => {
+                    copy.state = SendCopyState::Failed;
+                    copy.error = Some(err.code);
+                    copy.message = Some(err.message.clone());
+                    // A refused copy does not stop the others; a failure of
+                    // the connection or the account does.
+                    let stop = err.retryable || err.code != ErrorCode::Rejected;
+                    error.get_or_insert(err);
+                    if stop {
+                        break;
+                    }
+                }
+            }
+            // Recorded at once: a copy that went out is never sent again,
+            // even when Nail stops before the attempt ends. The attempt's
+            // end records them again, so a failed write here only logs.
+            if let Err(err) = self.record_copies(entry, &copies).await {
+                tracing::warn!(outbox = %entry.id, %err, "cannot record a sent copy");
+            }
         }
         // The first message is the one to the visible recipients (for an
         // encrypted message also encrypted to the sender): the Sent copy.
-        let raw = messages
-            .into_iter()
-            .next()
-            .map(|m| m.raw)
-            .unwrap_or_default();
-        Ok(Sent {
+        let sent = first_sent.then(|| Sent {
             account,
-            raw,
+            raw: messages
+                .into_iter()
+                .next()
+                .map(|(_, m)| m.raw)
+                .unwrap_or_default(),
             in_reply_to: draft.replied_message().cloned(),
             server_copy,
             draft,
+        });
+        Ok(Attempt {
+            copies,
+            sent,
+            error,
         })
+    }
+
+    /// Records the copies of an entry being sent.
+    async fn record_copies(
+        &self,
+        entry: &OutboxEntry,
+        copies: &[SendCopy],
+    ) -> Result<(), EngineError> {
+        let (id, copies) = (entry.id.clone(), copies.to_vec());
+        self.inner
+            .store
+            .call(move |s| s.record_send_copies(&id, &copies))
+            .await
+            .map(drop)
+            .map_err(|e| EngineError::from(crate::CoreError::from(e)))
     }
 
     /// The Sent copy, the answered flag, the draft's server copy, collected
@@ -649,6 +754,17 @@ impl Service {
         }
         Ok(Some(id))
     }
+}
+
+/// What one attempt did (R12, ADR 0272).
+struct Attempt {
+    /// Every copy and what became of it.
+    copies: Vec<SendCopy>,
+    /// What the Sent copy needs, when the first copy went out in this
+    /// attempt.
+    sent: Option<Sent>,
+    /// The first failure, when a copy did not go out.
+    error: Option<EngineError>,
 }
 
 /// A submitted message.

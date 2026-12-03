@@ -87,7 +87,24 @@ the message goes to the Inbox.
   folder is then called **Nail Snoozed**.
 - Mail that ends up in Nail's hidden folder without a wake-up time (for
   example moved there by another program) comes back to the Inbox the next
-  time Nail starts, so nothing stays hidden for good.
+  time Nail starts, so nothing stays hidden for good. Nail only does this
+  where the server keeps marks like `$Snoozed` (Gmail, Exchange, and IMAP
+  servers that store them); elsewhere such mail stays in the hidden folder
+  and keeps being listed as snoozed.
+
+### Snoozing on several computers
+
+The wake-up time also travels with the message, as a mark
+`$NailSnoozeUntil-…` on the server. When you use Nail on two computers
+with the same account, each one keeps the other's snoozed mail hidden until
+its time, lists it under **Snoozed** with that time, and brings it back
+then, even when the computer that snoozed it is off. Snoozing it again on
+either computer changes the time for both. Whichever computer is first
+brings the message back; when that is not the one that snoozed it, the
+message goes to the Inbox, because only the computer that snoozed it knows
+the folder it came from. Mail snoozed with a Nail version before 0.8.17 has no such mark;
+update Nail on every computer so it is not brought back early. The mark
+never shows up as a tag.
 
 - Nail keeps the wake-up times on your computer. Snoozed mail comes back on
   time even without a connection. The move on the server happens when you

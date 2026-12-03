@@ -6,6 +6,11 @@
 //! listed with the same wake time and folder, the mail stays hidden, the
 //! reloaded scheduler wakes each one on time (across a second restart,
 //! too), and an unsnooze after a restart returns the mail at once.
+//!
+//! R12 (ADR 0272): two installations on one account (two services with
+//! their own data against the same mock IMAP server) never wake each
+//! other's snoozed mail early: each keeps the other's snoozes hidden until
+//! their time, follows a new time, and the mail comes back once.
 
 #![cfg(test)]
 
@@ -44,10 +49,16 @@ impl Fixture {
 
     /// Opens a service on the fixture's (persistent) data directory.
     fn open(&self) -> Service {
-        let options = self.demo.service_options(ServiceOptions::new(
-            self.data_dir.path(),
-            self.config_dir.path(),
-        ));
+        self.open_in(&self.data_dir, &self.config_dir)
+    }
+
+    /// Opens a service on other directories: another installation on the
+    /// same accounts.
+    fn open_in(&self, data: &TempDir, config: &TempDir) -> Service {
+        self.demo.write_config(config.path()).unwrap();
+        let options = self
+            .demo
+            .service_options(ServiceOptions::new(data.path(), config.path()));
         Service::open(options).unwrap()
     }
 
@@ -58,6 +69,14 @@ impl Fixture {
     /// Subjects of the messages in a server mailbox and whether each one
     /// carries `$Snoozed`.
     fn server_mailbox(&self, mailbox: &str) -> Vec<(String, bool)> {
+        self.server_flags(mailbox)
+            .into_iter()
+            .map(|(subject, flags)| (subject, flags.iter().any(|f| f == "$Snoozed")))
+            .collect()
+    }
+
+    /// Subjects and flags of the messages in a server mailbox.
+    fn server_flags(&self, mailbox: &str) -> Vec<(String, Vec<String>)> {
         let Ok(Value::Array(messages)) = self
             .demo
             .control("imap-messages", &json!({ "mailbox": mailbox }))
@@ -67,14 +86,26 @@ impl Fixture {
         messages
             .iter()
             .map(|m| {
-                let snoozed = m["flags"]
+                let flags = m["flags"]
                     .as_array()
-                    .is_some_and(|f| f.iter().any(|f| f == "$Snoozed"));
-                (
-                    m["subject"].as_str().unwrap_or_default().to_owned(),
-                    snoozed,
-                )
+                    .map(|f| {
+                        f.iter()
+                            .filter_map(|f| f.as_str().map(str::to_owned))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                (m["subject"].as_str().unwrap_or_default().to_owned(), flags)
             })
+            .collect()
+    }
+
+    /// The flags of the message with `subject` in a server mailbox, once
+    /// for each copy.
+    fn server_copies(&self, mailbox: &str, subject: &str) -> Vec<Vec<String>> {
+        self.server_flags(mailbox)
+            .into_iter()
+            .filter(|(s, _)| s == subject)
+            .map(|(_, flags)| flags)
             .collect()
     }
 }
@@ -138,9 +169,14 @@ async fn snooze(service: &Service, id: &MessageId, until: i64, wake: Option<Fold
 }
 
 async fn synced_inbox(service: &Service) -> Folder {
+    inbox_with(service, 15).await
+}
+
+/// The Inbox once it holds at least `count` messages.
+async fn inbox_with(service: &Service, count: usize) -> Folder {
     eventually("the work account synced", || async {
         match folder(service, FolderRole::Inbox).await {
-            Some(inbox) => messages(service, &inbox.id).await.len() >= 15,
+            Some(inbox) => messages(service, &inbox.id).await.len() >= count,
             None => false,
         }
     })
@@ -307,4 +343,179 @@ async fn unsnoozing_after_a_restart_returns_the_mail_at_once() {
         .count();
     assert_eq!(copies, 1, "exactly one copy in the Inbox");
     service.shutdown().await;
+}
+
+/// Syncs the work account now (other folders than the Inbox sync at the
+/// poll interval otherwise).
+async fn sync_now(service: &Service) {
+    let answer = service
+        .handle(Request::SyncNow {
+            account_id: Some(AccountId::new(MULTI_WORK_ID)),
+        })
+        .await;
+    assert!(!matches!(answer, Response::Error { .. }), "{answer:?}");
+}
+
+/// `(message subject, wake time)` of every snooze of `service`.
+async fn snoozed_subjects(service: &Service) -> Vec<(String, i64)> {
+    let mut out: Vec<(String, i64)> = snoozed(service)
+        .await
+        .into_iter()
+        .map(|s| {
+            let until = chrono::DateTime::parse_from_rfc3339(&s.until)
+                .unwrap()
+                .timestamp();
+            (s.message.subject, until)
+        })
+        .collect();
+    out.sort();
+    out
+}
+
+/// R12 (ADR 0272): installation A snoozes mail; installation B on the same
+/// account keeps it hidden until its time (its sweep returns only a snooze
+/// without a wake time), A follows B's snoozes and their new times, and
+/// each message comes back to the server's Inbox once.
+#[tokio::test]
+async fn two_installations_never_wake_each_others_snoozed_mail() {
+    let f = Fixture::new().await;
+    let (data_b, config_b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let a = f.open();
+    let inbox_a = synced_inbox(&a).await;
+    let mut mail = messages(&a, &inbox_a.id).await;
+    let (first, second) = (mail.remove(0), mail.remove(0));
+    let now = f.now();
+    let (t1, t2, t3) = (now + 3600, now + 7200, now + 5400);
+    snooze(&a, &first.id, t1, None).await;
+    let until = |t: i64| nail_api::triage::snooze_until_keyword(t);
+    eventually("A's snooze is on the server with its wake time", || async {
+        f.server_copies("Snoozed", &first.subject)
+            .iter()
+            .any(|flags| flags.contains(&"$Snoozed".to_owned()) && flags.contains(&until(t1)))
+    })
+    .await;
+    // A snooze lost by an older version: hidden, but no wake time.
+    f.demo
+        .control(
+            "imap-deliver",
+            &json!({
+                "mailbox": "Snoozed",
+                "flags": ["$Snoozed"],
+                "raw": "From: Ann <ann@example.org>\nTo: someone@example.com\nSubject: Lost snooze\nMessage-ID: <lost-snooze@example.org>\nDate: Thu, 03 Sep 2026 10:00:00 +0000\n\nLost.\n",
+            }),
+        )
+        .unwrap();
+
+    // B starts: A's snooze stays hidden, listed with A's time.
+    let b = f.open_in(&data_b, &config_b);
+    let inbox_b = inbox_with(&b, 14).await;
+    eventually("B follows A's snooze", || async {
+        snoozed_subjects(&b).await == [(first.subject.clone(), t1)]
+    })
+    .await;
+    assert_eq!(snoozed(&b).await[0].wake_folder_id, inbox_b.id);
+    assert_hidden_folder_stays_hidden(&b).await;
+    assert!(
+        !messages(&b, &inbox_b.id)
+            .await
+            .iter()
+            .any(|m| m.subject == first.subject)
+    );
+    // A restart of B sweeps the hidden folder: only the lost snooze returns.
+    b.shutdown().await;
+    drop(b);
+    let b = f.open_in(&data_b, &config_b);
+    eventually("the lost snooze is back in the server's Inbox", || async {
+        f.server_copies("INBOX", "Lost snooze").len() == 1
+    })
+    .await;
+    assert_eq!(
+        f.server_copies("Snoozed", &first.subject).len(),
+        1,
+        "A's stays hidden"
+    );
+    assert_eq!(snoozed_subjects(&b).await, [(first.subject.clone(), t1)]);
+
+    // B snoozes too, and changes its time: A follows both.
+    let inbox_b = inbox_with(&b, 14).await;
+    let second_b = messages(&b, &inbox_b.id)
+        .await
+        .into_iter()
+        .find(|m| m.subject == second.subject)
+        .unwrap();
+    snooze(&b, &second_b.id, t2, None).await;
+    eventually("A follows B's snooze", || async {
+        sync_now(&a).await;
+        snoozed_subjects(&a)
+            .await
+            .contains(&(second.subject.clone(), t2))
+    })
+    .await;
+    let resnoozed = snoozed(&b)
+        .await
+        .into_iter()
+        .find(|s| s.message.subject == second.subject)
+        .unwrap();
+    snooze(&b, &resnoozed.message.id, t3, None).await;
+    eventually("A follows the new time", || async {
+        sync_now(&a).await;
+        snoozed_subjects(&a)
+            .await
+            .contains(&(second.subject.clone(), t3))
+    })
+    .await;
+    eventually("only the new time is on the server", || async {
+        f.server_copies("Snoozed", &second.subject)
+            .iter()
+            .any(|flags| flags.contains(&until(t3)) && !flags.contains(&until(t2)))
+    })
+    .await;
+    // Give both wake tasks a few polls: nothing wakes early.
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert_eq!(f.server_copies("Snoozed", &first.subject).len(), 1);
+    assert_eq!(f.server_copies("Snoozed", &second.subject).len(), 1);
+
+    // The first wake time passes: the first comes back once, without its
+    // keywords, and neither installation lists it any more.
+    f.demo.clock.advance(3601);
+    eventually("the first is back in the server's Inbox", || async {
+        !f.server_copies("INBOX", &first.subject).is_empty()
+            && f.server_copies("Snoozed", &first.subject).is_empty()
+    })
+    .await;
+    let back = f.server_copies("INBOX", &first.subject);
+    assert_eq!(back.len(), 1, "back once");
+    assert!(
+        !back[0]
+            .iter()
+            .any(|k| k == "$Snoozed" || k.starts_with("$NailSnoozeUntil-")),
+        "{back:?}"
+    );
+    for service in [&a, &b] {
+        eventually("the first is no longer snoozed", || async {
+            sync_now(service).await;
+            snoozed_subjects(service).await == [(second.subject.clone(), t3)]
+        })
+        .await;
+    }
+
+    // The second's new time passes: it comes back once too.
+    f.demo.clock.advance(1800);
+    eventually("the second is back in the server's Inbox", || async {
+        f.server_copies("INBOX", &second.subject).len() == 1
+            && f.server_copies("Snoozed", &second.subject).is_empty()
+    })
+    .await;
+    for service in [&a, &b] {
+        eventually("nothing is snoozed", || async {
+            sync_now(service).await;
+            snoozed(service).await.is_empty()
+        })
+        .await;
+    }
+    tokio::time::sleep(Duration::from_millis(1000)).await;
+    assert_eq!(f.server_copies("INBOX", &first.subject).len(), 1);
+    assert_eq!(f.server_copies("INBOX", &second.subject).len(), 1);
+    a.shutdown().await;
+    b.shutdown().await;
 }

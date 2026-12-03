@@ -265,6 +265,40 @@ fn orphans_in_the_snoozed_folder_are_found() {
         store.orphaned_in_folder(&snz).unwrap(),
         [MessageId::from("s3")]
     );
+    // R12 (ADR 0272): what the snooze rule reads of each hidden message.
+    store
+        .update_flags_and_tags(
+            &"s3".into(),
+            nail_api::Flags::default(),
+            &["$Snoozed".into(), "$NailSnoozeUntil-1767225600".into()],
+        )
+        .unwrap();
+    let hidden = store.hidden_folder_messages(&snz).unwrap();
+    let seen: Vec<(&str, Option<i64>, bool, Vec<&str>)> = hidden
+        .iter()
+        .map(|m| {
+            (
+                m.id.as_str(),
+                m.snoozed_until,
+                m.waiting,
+                m.keywords.iter().map(String::as_str).collect(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        seen,
+        [
+            ("s1", Some(T0 + 60), false, vec![]),
+            ("s2", None, true, vec!["$Snoozed"]),
+            (
+                "s3",
+                None,
+                false,
+                vec!["$NailSnoozeUntil-1767225600", "$Snoozed"]
+            ),
+        ]
+    );
+    assert!(hidden.iter().all(|m| m.account_id == a1()));
 }
 
 #[test]

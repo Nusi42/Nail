@@ -18,11 +18,28 @@
 //! lost to an older version, or a resync that renumbered a message without
 //! `Message-ID`) are returned to the Inbox: at the first poll after start
 //! and whenever a snooze had to be forgotten.
+//!
+//! Several installations on one account (R12, ADR 0272): the wake time
+//! also travels with the message as the keyword `$NailSnoozeUntil-<secs>`
+//! (`nail_api::triage::snooze_until_keyword`), set with `$Snoozed` and
+//! replaced or removed with the local snooze. Every poll reads the hidden
+//! folders ([`follow_other_installations`]): a message there that carries
+//! the keyword but no local snooze is another installation's, recorded here
+//! with that time (it returns to the Inbox, since only its own installation
+//! knows its wake folder) and woken then by whichever installation comes
+//! first; a changed keyword moves the local time. An installation that has
+//! not marked a hidden folder yet takes the account's folder of a Snoozed
+//! name that holds such mail as its own. The sweep returns only mail with
+//! neither the keyword nor a local snooze, and only where the server keeps
+//! keywords (IMAP: some message in the hidden folder carries one; Gmail
+//! and Exchange always); a snooze whose message another installation woke
+//! (it left the hidden folder) is forgotten rather than followed.
 
 use std::sync::{Arc, Mutex};
 
-use nail_api::{ApiError, Event, FolderId, MessageId, OpId};
-use nail_store::Store;
+use nail_api::triage::{SNOOZE_KEYWORD, parse_snooze_until_keyword, snooze_until_of};
+use nail_api::{AccountId, ApiError, Event, FolderId, FolderRole, IncomingServer, MessageId, OpId};
+use nail_store::{HiddenMessage, Store};
 use nail_triage::snooze::{SnoozeRequest, WakePlan};
 use nail_triage::{Clock, SnoozeEntry, SnoozeScheduler, SnoozeStore};
 use nail_triage::{FolderTarget, TriageOp};
@@ -164,15 +181,23 @@ impl Service {
                         wake_folder_id: wake_folder.clone(),
                     });
                 }
-                service.with_scheduler(|s| {
+                let plan = service.with_scheduler(|s| {
                     s.snooze(&requests).map_err(|err| {
                         let id = err.message_id();
                         ApiError::invalid_localized(err.to_string(), id).into()
                     })
-                })
+                })?;
+                // Wake times other than the new one leave the message.
+                let mut ops = stale_until_keywords(
+                    store,
+                    requests.iter().map(|r| (&r.message_id, Some(r.until))),
+                    &plan.ops,
+                );
+                ops.extend(plan.ops);
+                Ok(ops)
             })
             .await?;
-        Ok(plan.ops)
+        Ok(plan)
     }
 
     /// Cancels the snoozes of `ids` without bringing anything back (an
@@ -216,7 +241,22 @@ impl Service {
             .iter()
             .map(|w| w.entry.message_id.clone())
             .collect();
-        let committed = match self.triage_operations(plan.ops.clone()).await {
+        // R12: every wake-time keyword leaves the message, also one another
+        // installation set.
+        let ops = {
+            let (woken, planned) = (ids.clone(), plan.ops.clone());
+            self.blocking(move |service| {
+                let mut ops = stale_until_keywords(
+                    service.store(),
+                    woken.iter().map(|id| (id, None)),
+                    &planned,
+                );
+                ops.extend(planned);
+                Ok(ops)
+            })
+            .await?
+        };
+        let committed = match self.triage_operations(ops).await {
             Ok(operations) => self
                 .inner
                 .store
@@ -255,6 +295,7 @@ impl Service {
                 let store = service.store().clone();
                 service.with_scheduler(|s| {
                     let forgot = rebind_moved(&store, s)?;
+                    follow_other_installations(&store, s, service.triage_now())?;
                     Ok((s.poll(&|f: &FolderId| store.get_folder(f).is_ok())?, forgot))
                 })
             })
@@ -281,16 +322,20 @@ impl Service {
     }
 
     /// Returns messages stranded in the hidden Snoozed folders (no snooze
-    /// record, no queued write) to their account's Inbox.
+    /// record, no wake-time keyword, no queued write) to their account's
+    /// Inbox, where the server keeps keywords ([`stray_snoozes`]).
     async fn sweep_snoozed_folders(&self) -> Result<usize> {
-        let orphans: Vec<(nail_api::AccountId, Vec<MessageId>)> = self
-            .inner
-            .store
-            .call(|s| {
+        let orphans: Vec<(AccountId, Vec<MessageId>)> = self
+            .blocking(|service| {
+                let store = service.store();
+                let config = service.inner.accounts.config();
                 let mut out = Vec::new();
-                for account in s.list_accounts()? {
-                    if let Some(folder) = s.snoozed_folder_of(&account.id)? {
-                        let lost = s.orphaned_in_folder(&folder)?;
+                for account in store.list_accounts()? {
+                    if let Some(folder) = store.snoozed_folder_of(&account.id)? {
+                        let imap = config
+                            .account(&account.id)
+                            .is_some_and(|a| matches!(a.incoming, IncomingServer::Imap { .. }));
+                        let lost = stray_snoozes(&store.hidden_folder_messages(&folder)?, imap);
                         if !lost.is_empty() {
                             out.push((account.id, lost));
                         }
@@ -310,13 +355,13 @@ impl Service {
             let ops = vec![
                 TriageOp::RemoveKeyword {
                     message_ids: ids.clone(),
-                    keyword: nail_api::triage::SNOOZE_KEYWORD.to_owned(),
+                    keyword: SNOOZE_KEYWORD.to_owned(),
                 },
                 TriageOp::Move {
                     message_ids: ids,
                     to: FolderTarget::Role {
                         account_id: account,
-                        role: nail_api::FolderRole::Inbox,
+                        role: FolderRole::Inbox,
                     },
                 },
             ];
@@ -335,15 +380,29 @@ impl Service {
     }
 }
 
-/// Snoozes whose message got a new id (a resync renumbered its folder)
-/// follow it by `Message-ID`; snoozes whose message is gone are forgotten
-/// (returns whether any was: the hidden folders are swept then, since the
-/// message may sit there under a new id).
+/// Snoozes whose message got a new id in the hidden folder (a resync
+/// renumbered it) follow it by `Message-ID`; snoozes whose message is gone
+/// or left the hidden folder without a queued write of ours (another
+/// installation woke it, R12) are forgotten. Returns whether any was: the
+/// hidden folders are swept then, since the message may sit there under a
+/// new id.
 fn rebind_moved(store: &Store, scheduler: &mut Scheduler) -> Result<bool> {
     let entries: Vec<SnoozeEntry> = scheduler.list().into_iter().cloned().collect();
     let mut gone = Vec::new();
     for entry in entries {
-        if store.get_message(&entry.message_id).is_ok() {
+        let hidden = store.snoozed_folder_of(&entry.account_id)?;
+        // Without a hidden folder (not marked yet) the message cannot be
+        // judged by its folder.
+        let left = |folder: &FolderId, id: &MessageId| {
+            hidden.as_ref().is_some_and(|h| h != folder)
+                && store
+                    .pending_ops_for_message(id)
+                    .is_ok_and(|ops| ops.is_empty())
+        };
+        if let Ok(message) = store.get_message(&entry.message_id) {
+            if left(&message.summary.folder_id, &entry.message_id) {
+                gone.push(entry.message_id);
+            }
             continue;
         }
         let found = entry.rfc_message_id.as_deref().and_then(|rfc| {
@@ -352,11 +411,14 @@ fn rebind_moved(store: &Store, scheduler: &mut Scheduler) -> Result<bool> {
                 .ok()?
                 .into_iter()
                 .find(|m| m.account_id == entry.account_id)
-                .map(|m| (rfc.to_owned(), m.id))
+                .map(|m| (rfc.to_owned(), m))
         });
         match found {
-            Some((rfc, new_id)) => {
-                scheduler.rebind_by_message_id(&entry.account_id, &rfc, &new_id)?;
+            Some((_, message)) if left(&message.folder_id, &message.id) => {
+                gone.push(entry.message_id);
+            }
+            Some((rfc, message)) => {
+                scheduler.rebind_by_message_id(&entry.account_id, &rfc, &message.id)?;
             }
             None => gone.push(entry.message_id),
         }
@@ -369,6 +431,143 @@ fn rebind_moved(store: &Store, scheduler: &mut Scheduler) -> Result<bool> {
         scheduler.forget(&gone)?;
     }
     Ok(!gone.is_empty())
+}
+
+/// Follows the snoozes other installations set (R12, ADR 0272; see the
+/// module docs): records the ones the hidden folders hold with a wake-time
+/// keyword but no local snooze, and moves a local snooze to its message's
+/// keyword when another installation changed it. Messages with a queued
+/// write are left until it is done. Returns how many snoozes it recorded
+/// or moved.
+fn follow_other_installations(store: &Store, scheduler: &mut Scheduler, now: i64) -> Result<usize> {
+    let mut changed = 0;
+    for account in store.list_accounts()? {
+        let Some(folder) = hidden_folder(store, &account.id)? else {
+            continue;
+        };
+        let inbox = store.folder_with_role(&account.id, FolderRole::Inbox)?;
+        let mut adopted = Vec::new();
+        for message in store.hidden_folder_messages(&folder)? {
+            if message.waiting {
+                continue;
+            }
+            let Some(until) = snooze_until_of(&message.keywords) else {
+                continue;
+            };
+            match (message.snoozed_until, &inbox) {
+                (Some(local), _) if local != until => {
+                    changed += usize::from(scheduler.retime(&message.id, until)?);
+                }
+                (Some(_), _) | (None, None) => {}
+                (None, Some(inbox)) => adopted.push(SnoozeEntry {
+                    message_id: message.id,
+                    account_id: account.id.clone(),
+                    until,
+                    wake_folder_id: inbox.clone(),
+                    snoozed_at: now.min(until - 1),
+                    rfc_message_id: message.rfc_message_id,
+                }),
+            }
+        }
+        if !adopted.is_empty() {
+            let recorded = scheduler.adopt(adopted)?;
+            tracing::info!(
+                account = %account.id,
+                count = recorded.len(),
+                "following snoozes another installation set"
+            );
+            changed += recorded.len();
+        }
+    }
+    Ok(changed)
+}
+
+/// The account's hidden Snoozed folder: the one this installation marked,
+/// else a top-level folder of a Snoozed name that holds mail with a
+/// wake-time keyword (another installation's), marked as this one's too.
+fn hidden_folder(store: &Store, account: &AccountId) -> Result<Option<FolderId>> {
+    if let Some(id) = store.snoozed_folder_of(account)?
+        && store.get_folder(&id).is_ok()
+    {
+        return Ok(Some(id));
+    }
+    let folders = store.list_folders(account)?;
+    for name in crate::junk::snoozed_folder_names() {
+        let Some(folder) = folders
+            .iter()
+            .find(|f| f.parent_id.is_none() && f.path == name)
+        else {
+            continue;
+        };
+        let theirs = store
+            .hidden_folder_messages(&folder.id)?
+            .iter()
+            .any(|m| snooze_until_of(&m.keywords).is_some());
+        if theirs {
+            tracing::info!(%account, folder = %folder.id, "using another installation's Snoozed folder");
+            store.mark_snoozed_folder(&folder.id)?;
+            return Ok(Some(folder.id.clone()));
+        }
+    }
+    Ok(None)
+}
+
+/// The messages of a hidden folder the sweep returns to the Inbox: no
+/// local snooze, no wake-time keyword, no queued write. On an IMAP server
+/// only when the folder shows that the server keeps keywords (a message
+/// carries `$Snoozed` or a wake time); elsewhere another installation's
+/// snooze could not be told from a lost one, so nothing is returned.
+fn stray_snoozes(messages: &[HiddenMessage], imap: bool) -> Vec<MessageId> {
+    let keeps_keywords = !imap
+        || messages.iter().any(|m| {
+            m.keywords.iter().any(|k| {
+                k.eq_ignore_ascii_case(SNOOZE_KEYWORD) || parse_snooze_until_keyword(k).is_some()
+            })
+        });
+    if !keeps_keywords {
+        return Vec::new();
+    }
+    messages
+        .iter()
+        .filter(|m| {
+            m.snoozed_until.is_none() && !m.waiting && snooze_until_of(&m.keywords).is_none()
+        })
+        .map(|m| m.id.clone())
+        .collect()
+}
+
+/// Writes that remove the wake-time keywords of `messages` other than the
+/// one for `keep` (a time another installation or an older snooze left),
+/// except the ones `planned` removes already.
+fn stale_until_keywords<'a>(
+    store: &Store,
+    messages: impl IntoIterator<Item = (&'a MessageId, Option<i64>)>,
+    planned: &[TriageOp],
+) -> Vec<TriageOp> {
+    let removed = |id: &MessageId, keyword: &str| {
+        planned.iter().any(|op| {
+            matches!(op, TriageOp::RemoveKeyword { message_ids, keyword: k }
+                if k.eq_ignore_ascii_case(keyword) && message_ids.contains(id))
+        })
+    };
+    let mut ops = Vec::new();
+    for (id, keep) in messages {
+        let Ok(message) = store.get_message(id) else {
+            continue;
+        };
+        for tag in &message.summary.tags {
+            let Some(until) = parse_snooze_until_keyword(tag) else {
+                continue;
+            };
+            if Some(until) != keep && !removed(id, tag) {
+                ops.push(TriageOp::RemoveKeyword {
+                    message_ids: vec![id.clone()],
+                    keyword: tag.clone(),
+                });
+            }
+        }
+    }
+    ops
 }
 
 /// The wake task: sleeps until the next wake time (at most

@@ -3,7 +3,275 @@
 //! `outbox.copies_json`; `NULL` until the first attempt built the message.
 //! A copy that went out is never sent again.
 //!
-//! Slot of the R12 core sending package, which writes and reads it.
+//! The sender records the copies before it sends the first one and again
+//! after each copy the server accepted or refused
+//! ([`Store::record_send_copies`]), so a copy that went out stays known even
+//! when Nail stops in the middle of an attempt; the attempt's outcome and
+//! its copies are written together ([`Store::finish_send_with_copies`]).
+//! [`Store::dismiss_send`] gives up the copies that did not go out.
+
+use nail_api::compose::{SendCopy, SendCopyState};
+use nail_api::{OutboxEntry, OutboxId, OutboxState};
+use rusqlite::params;
+
+use crate::compose::{
+    SendOutcome, entry_in_tx, finish_send_in_tx, mark_sent_in_tx, parse_outbox_id, state_str,
+};
+use crate::error::{Error, Result};
+use crate::store::Store;
+use crate::util::SQL_NOW as NOW;
 
 /// The v31 migration.
 pub(crate) const V31: &str = "ALTER TABLE outbox ADD COLUMN copies_json TEXT;";
+
+/// The copies stored in column `index` (`NULL` = none yet).
+pub(crate) fn copies_from_sql(
+    index: usize,
+    text: Option<String>,
+) -> rusqlite::Result<Vec<SendCopy>> {
+    text.map_or_else(
+        || Ok(Vec::new()),
+        |text| {
+            serde_json::from_str(&text).map_err(|e| {
+                rusqlite::Error::FromSqlConversionFailure(
+                    index,
+                    rusqlite::types::Type::Text,
+                    Box::new(e),
+                )
+            })
+        },
+    )
+}
+
+/// The copies as stored (`NULL` while there are none).
+pub(crate) fn copies_to_sql(copies: &[SendCopy]) -> Result<Option<String>> {
+    if copies.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(serde_json::to_string(copies)?))
+}
+
+/// The copies of an entry the user sends again: refused copies are
+/// pending again (their last error cleared), sent copies stay sent.
+pub(crate) fn pending_again(copies: Vec<SendCopy>) -> Vec<SendCopy> {
+    copies
+        .into_iter()
+        .map(|copy| {
+            if copy.state == SendCopyState::Failed {
+                SendCopy::pending(copy.kind, &copy.recipients)
+            } else {
+                copy
+            }
+        })
+        .collect()
+}
+
+fn write_copies(tx: &rusqlite::Transaction<'_>, n: i64, copies: &[SendCopy]) -> Result<()> {
+    tx.execute(
+        &format!("UPDATE outbox SET copies_json = ?2, updated_at = {NOW} WHERE id = ?1"),
+        params![n, copies_to_sql(copies)?],
+    )?;
+    Ok(())
+}
+
+/// [`Error::Conflict`] unless the entry is `sending`.
+fn check_sending(entry: &OutboxEntry) -> Result<()> {
+    if entry.state == OutboxState::Sending {
+        return Ok(());
+    }
+    Err(Error::Conflict(format!(
+        "outbox entry {} is {}",
+        entry.id,
+        state_str(entry.state)
+    )))
+}
+
+impl Store {
+    /// Records the copies of an entry being sent (before the first copy
+    /// goes out and after each one). Fails with [`Error::Conflict`] unless
+    /// the entry is `sending`.
+    pub fn record_send_copies(&self, id: &OutboxId, copies: &[SendCopy]) -> Result<OutboxEntry> {
+        let n = parse_outbox_id(id)?;
+        self.with_tx(|tx| {
+            check_sending(&entry_in_tx(tx, n)?)?;
+            write_copies(tx, n, copies)?;
+            entry_in_tx(tx, n)
+        })
+    }
+
+    /// [`Store::finish_send`] with the attempt's copies, in one
+    /// transaction.
+    pub fn finish_send_with_copies(
+        &self,
+        id: &OutboxId,
+        outcome: &SendOutcome,
+        copies: &[SendCopy],
+    ) -> Result<OutboxEntry> {
+        let n = parse_outbox_id(id)?;
+        self.with_tx(|tx| {
+            check_sending(&entry_in_tx(tx, n)?)?;
+            write_copies(tx, n, copies)?;
+            finish_send_in_tx(tx, n, outcome)
+        })
+    }
+
+    /// `DismissSend`: gives up the copies of a partly sent entry that did
+    /// not go out. The entry becomes `sent` (its copies stay as they were,
+    /// so the missing recipients remain known) and its draft is deleted.
+    /// Fails with [`Error::Conflict`] unless the entry failed with a copy
+    /// sent.
+    pub fn dismiss_send(&self, id: &OutboxId) -> Result<OutboxEntry> {
+        let n = parse_outbox_id(id)?;
+        self.with_tx(|tx| {
+            let entry = entry_in_tx(tx, n)?;
+            if entry.state != OutboxState::Failed || !entry.partly_sent() {
+                return Err(Error::Conflict(format!(
+                    "outbox entry {id} is not a failed, partly sent message"
+                )));
+            }
+            mark_sent_in_tx(tx, n, &entry.draft_id)?;
+            entry_in_tx(tx, n)
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use nail_api::compose::{SendCopy, SendCopyKind, SendCopyState};
+    use nail_api::{AccountKind, ErrorCode, OutboxState, testing};
+
+    use crate::test_store::store_with;
+    use crate::{Error, SendOutcome, Store};
+
+    fn copy(kind: SendCopyKind, to: &str, state: SendCopyState) -> SendCopy {
+        SendCopy {
+            state,
+            ..SendCopy::pending(kind, &[to.to_owned()])
+        }
+    }
+
+    /// A store with one entry claimed for sending.
+    fn claimed() -> (Store, nail_api::OutboxEntry) {
+        let store = store_with(&testing::account("a1", AccountKind::Imap), &[]);
+        let mut draft = nail_api::Draft::new("me@example.com");
+        draft.to = vec![nail_api::Address {
+            name: None,
+            email: "bob@example.org".into(),
+        }];
+        draft.subject = "Hi".into();
+        let id = store.save_draft(&draft).unwrap();
+        let entry = store.schedule_send(&id, &"a1".into(), 0).unwrap();
+        assert!(
+            entry.copies.is_empty(),
+            "no copies before the first attempt"
+        );
+        let mut claimed = store.claim_due_sends(0).unwrap();
+        assert_eq!(claimed.len(), 1);
+        (store, claimed.remove(0))
+    }
+
+    fn refused() -> SendOutcome {
+        SendOutcome::Failed {
+            error: ErrorCode::Rejected,
+            message: "550 no such user".into(),
+        }
+    }
+
+    /// R12 (ADR 0272): the copies survive with the entry; a retry makes
+    /// refused copies pending and keeps sent ones; the entry can no longer
+    /// become a draft; dismissing gives up the rest.
+    #[test]
+    fn copies_are_recorded_retried_and_dismissed() {
+        let (store, entry) = claimed();
+        let copies = vec![
+            copy(
+                SendCopyKind::Visible,
+                "bob@example.org",
+                SendCopyState::Sent,
+            ),
+            copy(
+                SendCopyKind::Bcc,
+                "carol@example.net",
+                SendCopyState::Failed,
+            ),
+        ];
+        let recorded = store.record_send_copies(&entry.id, &copies[..1]).unwrap();
+        assert_eq!(recorded.copies, copies[..1]);
+        let failed = store
+            .finish_send_with_copies(&entry.id, &refused(), &copies)
+            .unwrap();
+        assert_eq!(failed.state, OutboxState::Failed);
+        assert_eq!(failed.copies, copies);
+        assert!(failed.partly_sent());
+        assert_eq!(failed.missing_recipients(), ["carol@example.net"]);
+        // Not sending any more: copies are no longer recorded.
+        assert!(matches!(
+            store.record_send_copies(&entry.id, &copies),
+            Err(Error::Conflict(_))
+        ));
+        assert!(matches!(
+            store.cancel_send(&entry.id),
+            Err(Error::Conflict(m)) if m.contains("partly sent")
+        ));
+        let retried = store.retry_send(&entry.id, 0).unwrap();
+        assert_eq!(
+            (retried.state, retried.attempts),
+            (OutboxState::Scheduled, 0)
+        );
+        assert_eq!(retried.copies[0].state, SendCopyState::Sent);
+        assert_eq!(retried.copies[1].state, SendCopyState::Pending);
+        assert_eq!(retried.copies[1].error, None);
+        assert!(matches!(
+            store.dismiss_send(&entry.id),
+            Err(Error::Conflict(_))
+        ));
+        store.claim_due_sends(0).unwrap();
+        store
+            .finish_send_with_copies(&entry.id, &refused(), &copies)
+            .unwrap();
+        let dismissed = store.dismiss_send(&entry.id).unwrap();
+        assert_eq!(dismissed.state, OutboxState::Sent);
+        assert_eq!(
+            dismissed.copies, copies,
+            "the missing recipients stay known"
+        );
+        assert!(
+            store.get_draft(&entry.draft_id).is_err(),
+            "the draft is gone"
+        );
+        assert_eq!(store.list_outbox().unwrap(), []);
+    }
+
+    #[test]
+    fn only_partly_sent_failures_are_dismissed() {
+        let (store, entry) = claimed();
+        let nothing_sent = vec![copy(
+            SendCopyKind::Visible,
+            "bob@example.org",
+            SendCopyState::Failed,
+        )];
+        store
+            .finish_send_with_copies(&entry.id, &refused(), &nothing_sent)
+            .unwrap();
+        assert!(matches!(
+            store.dismiss_send(&entry.id),
+            Err(Error::Conflict(_))
+        ));
+        // Nothing went out: it may still become a draft.
+        assert_eq!(store.cancel_send(&entry.id).unwrap(), entry.draft_id);
+    }
+
+    #[test]
+    fn copies_round_trip_through_the_column() {
+        assert_eq!(super::copies_to_sql(&[]).unwrap(), None);
+        assert_eq!(super::copies_from_sql(0, None).unwrap(), []);
+        let copies = vec![copy(
+            SendCopyKind::Bcc,
+            "Carol@Example.net ",
+            SendCopyState::Sent,
+        )];
+        let text = super::copies_to_sql(&copies).unwrap();
+        assert_eq!(super::copies_from_sql(0, text).unwrap(), copies);
+        assert!(super::copies_from_sql(3, Some("{".into())).is_err());
+    }
+}

@@ -176,6 +176,29 @@ sent: scheduled ones, ones in their undo-send delay, and ones that failed.
 once, for example after a failure has been fixed. Below them, **Drafts**
 lists the messages you saved but have not sent.
 
+### Partly sent messages
+
+An encrypted message goes out as several copies: one for the **To** and
+**Cc** recipients, and one for each **Bcc** recipient (see
+[security](security.md)). The mail server can accept one copy and refuse
+another, for example when a Bcc address does not exist. Nail remembers
+which copies went out:
+
+- The message stays in the outbox as failed, and Nail names the recipients
+  who did not get it.
+- **Send now** sends only the copies that did not go out. Nobody gets the
+  message twice, and the copy in Sent is filed only once.
+- A partly sent message cannot become a draft again (**Edit** is refused),
+  because some recipients already have it. Send the rest, or give the rest
+  up: the message then counts as sent and its draft is deleted.
+- When the failure was temporary (the server could not be reached), Nail
+  tries again by itself, also only with the missing copies.
+
+A message that is not encrypted goes out as one copy to all its
+recipients, Bcc included, so it is either sent or not. This is the same for
+every account type: Gmail and Exchange accounts send each copy with one
+request, which also includes the Bcc recipients.
+
 ## Keyboard
 
 | Keys | In the composer |

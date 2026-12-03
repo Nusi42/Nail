@@ -373,6 +373,30 @@ pub(crate) fn tags_in_tx(conn: &Connection, id: &MessageId) -> Result<Vec<String
     Ok(tags)
 }
 
+/// The tags of a folder's messages (of those with a UID only when
+/// `with_uid`), sorted, by message id.
+pub(crate) fn folder_tags(
+    conn: &Connection,
+    folder: &FolderId,
+    with_uid: bool,
+) -> Result<HashMap<String, Vec<String>>> {
+    let mut tags: HashMap<String, Vec<String>> = HashMap::new();
+    let mut stmt = conn.prepare_cached(
+        "SELECT t.message_id, t.tag FROM message_tags t
+         JOIN messages m ON m.id = t.message_id
+         WHERE m.folder_id = ?1 AND (?2 = 0 OR m.uid IS NOT NULL)
+         ORDER BY t.message_id, t.tag",
+    )?;
+    let rows = stmt.query_map(params![folder.as_str(), with_uid], |r| {
+        Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+    })?;
+    for row in rows {
+        let (id, tag) = row?;
+        tags.entry(id).or_default().push(tag);
+    }
+    Ok(tags)
+}
+
 /// Replaces a message's tags (empty tags are ignored).
 pub(crate) fn set_tags_in_tx(tx: &Transaction<'_>, id: &MessageId, tags: &[String]) -> Result<()> {
     tx.prepare_cached("DELETE FROM message_tags WHERE message_id = ?1")?
@@ -993,22 +1017,7 @@ impl Store {
     /// instead of loading every summary).
     pub fn folder_uid_flags(&self, folder: &FolderId) -> Result<Vec<UidFlags>> {
         self.with_conn(|conn| {
-            let mut tags: HashMap<String, Vec<String>> = HashMap::new();
-            {
-                let mut stmt = conn.prepare_cached(
-                    "SELECT t.message_id, t.tag FROM message_tags t
-                     JOIN messages m ON m.id = t.message_id
-                     WHERE m.folder_id = ?1 AND m.uid IS NOT NULL
-                     ORDER BY t.message_id, t.tag",
-                )?;
-                let rows = stmt.query_map([folder.as_str()], |r| {
-                    Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
-                })?;
-                for row in rows {
-                    let (id, tag) = row?;
-                    tags.entry(id).or_default().push(tag);
-                }
-            }
+            let mut tags = folder_tags(conn, folder, true)?;
             let mut stmt = conn.prepare_cached(
                 "SELECT uid, id, seen, flagged, answered, draft FROM messages
                  WHERE folder_id = ?1 AND uid IS NOT NULL ORDER BY uid",

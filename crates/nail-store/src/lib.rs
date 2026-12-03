@@ -184,9 +184,10 @@ pub use thread::{
     ThreadTreeEntry, summarize_conversation,
 };
 pub use triage::{
-    JUNK_TOKEN_LIMIT, JUNK_TRAINING_ROWS, JUNK_TRAINING_WITH_TOKENS, JunkStats, MCP_SETTINGS_KEY,
-    NOTIFICATION_SETTINGS_KEY, SieveLocation, SieveRecord, SieveUpload, SnoozeRecord, TokenCounts,
-    TrainOutcome, check_stored_notification_settings, hash_junk_token, hash_sieve_script,
+    HiddenMessage, JUNK_TOKEN_LIMIT, JUNK_TRAINING_ROWS, JUNK_TRAINING_WITH_TOKENS, JunkStats,
+    MCP_SETTINGS_KEY, NOTIFICATION_SETTINGS_KEY, SieveLocation, SieveRecord, SieveUpload,
+    SnoozeRecord, TokenCounts, TrainOutcome, check_stored_notification_settings, hash_junk_token,
+    hash_sieve_script,
 };
 pub use undo::{AuditUndo, undo_deadline, undo_open, undo_until};
 

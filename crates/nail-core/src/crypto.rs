@@ -23,6 +23,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use nail_api::compose::SendCopyKind;
 use nail_api::engine::{BoxFuture, EngineError, Envelope};
 use nail_api::security::{
     AutocryptPreference, CryptoPreference, CryptoTechnology, IdentityCrypto, SecurityStatus,
@@ -874,14 +875,15 @@ fn smime_self_certificate(
 /// Adds the `Autocrypt` header and signs / encrypts a built message
 /// (blocking). The first message is the one for the `To` / `Cc`
 /// recipients (and the Sent copy); each Bcc recipient of an encrypted
-/// message gets its own copy after it.
+/// message gets its own copy after it. Each message comes with the kind
+/// of copy it is (R12, ADR 0272: the sender records each copy's fate).
 pub(crate) fn secure_outgoing(
     service: &Service,
     identity: &Identity,
     draft: &nail_api::Draft,
     message: OutgoingMessage,
     crypto: &SendCrypto,
-) -> Result<Vec<OutgoingMessage>> {
+) -> Result<Vec<(SendCopyKind, OutgoingMessage)>> {
     let settings = identity.crypto.clone().unwrap_or_default();
     let now = unix_now();
     let pgp = service.pgp();
@@ -902,15 +904,18 @@ pub(crate) fn secure_outgoing(
         raw = nail_pgp::compose::with_header(&raw, "Autocrypt", &header.to_value(false));
     }
     if !crypto.is_active() {
-        return Ok(vec![OutgoingMessage { raw, ..message }]);
+        return Ok(vec![(
+            SendCopyKind::Visible,
+            OutgoingMessage { raw, ..message },
+        )]);
     }
     let (visible, hidden) = recipient_sets(draft, &message.envelope);
     let mut all = visible.clone();
     all.extend(hidden.iter().cloned());
     let technology = choose_technology(service, identity, crypto, &all)?;
     let protect_headers = crypto.protect_headers.unwrap_or(settings.protect_headers);
-    // (recipients to encrypt to, envelope recipients) per copy.
-    let mut copies: Vec<(Vec<String>, Vec<String>)> = Vec::new();
+    // (kind, recipients to encrypt to, envelope recipients) per copy.
+    let mut copies: Vec<(SendCopyKind, Vec<String>, Vec<String>)> = Vec::new();
     if crypto.encrypt && !hidden.is_empty() {
         let main_envelope: Vec<String> = message
             .envelope
@@ -920,15 +925,19 @@ pub(crate) fn secure_outgoing(
             .cloned()
             .collect();
         if !main_envelope.is_empty() {
-            copies.push((visible.clone(), main_envelope));
+            copies.push((SendCopyKind::Visible, visible.clone(), main_envelope));
         }
         for bcc in &hidden {
             let mut keys = visible.clone();
             keys.push(bcc.clone());
-            copies.push((keys, vec![bcc.clone()]));
+            copies.push((SendCopyKind::Bcc, keys, vec![bcc.clone()]));
         }
     } else {
-        copies.push((all.clone(), message.envelope.to.clone()));
+        copies.push((
+            SendCopyKind::Visible,
+            all.clone(),
+            message.envelope.to.clone(),
+        ));
     }
     let mut out = Vec::with_capacity(copies.len());
     match technology {
@@ -942,7 +951,7 @@ pub(crate) fn secure_outgoing(
                 None
             };
             let own_public = pgp.public_key(&own)?;
-            for (keys_for, envelope_to) in copies {
+            for (kind, keys_for, envelope_to) in copies {
                 let mut recipients = Vec::new();
                 let mut gossip = Vec::new();
                 if crypto.encrypt {
@@ -972,14 +981,17 @@ pub(crate) fn secure_outgoing(
                         now,
                     },
                 )?;
-                out.push(OutgoingMessage {
-                    envelope: Envelope {
-                        from: message.envelope.from.clone(),
-                        to: envelope_to,
+                out.push((
+                    kind,
+                    OutgoingMessage {
+                        envelope: Envelope {
+                            from: message.envelope.from.clone(),
+                            to: envelope_to,
+                        },
+                        raw: protected,
+                        message_id: message.message_id.clone(),
                     },
-                    raw: protected,
-                    message_id: message.message_id.clone(),
-                });
+                ));
             }
         }
         CryptoTechnology::Smime => {
@@ -999,7 +1011,7 @@ pub(crate) fn secure_outgoing(
             } else {
                 None
             };
-            for (keys_for, envelope_to) in copies {
+            for (kind, keys_for, envelope_to) in copies {
                 let protected = match &own_cert {
                     Some(own_cert) => {
                         let refs: Vec<&str> = keys_for.iter().map(String::as_str).collect();
@@ -1015,14 +1027,17 @@ pub(crate) fn secure_outgoing(
                     }
                     None => entity.clone(),
                 };
-                out.push(OutgoingMessage {
-                    envelope: Envelope {
-                        from: message.envelope.from.clone(),
-                        to: envelope_to,
+                out.push((
+                    kind,
+                    OutgoingMessage {
+                        envelope: Envelope {
+                            from: message.envelope.from.clone(),
+                            to: envelope_to,
+                        },
+                        raw: with_outer_headers(&raw, &protected),
+                        message_id: message.message_id.clone(),
                     },
-                    raw: with_outer_headers(&raw, &protected),
-                    message_id: message.message_id.clone(),
-                });
+                ));
             }
         }
     }

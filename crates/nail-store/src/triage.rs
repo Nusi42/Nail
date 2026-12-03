@@ -66,6 +66,23 @@ pub struct SnoozeRecord {
     pub rfc_message_id: Option<String>,
 }
 
+/// A message in a hidden Snoozed folder ([`Store::hidden_folder_messages`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HiddenMessage {
+    /// The message.
+    pub id: MessageId,
+    /// Its account.
+    pub account_id: AccountId,
+    /// Its `Message-ID` header.
+    pub rfc_message_id: Option<String>,
+    /// Its keywords (tags), sorted.
+    pub keywords: Vec<String>,
+    /// The wake time of its local snooze, if it has one.
+    pub snoozed_until: Option<i64>,
+    /// Whether a queued operation is about it.
+    pub waiting: bool,
+}
+
 const SNOOZE_COLS: &str =
     "message_id, account_id, until, wake_folder_id, snoozed_at, rfc_message_id";
 
@@ -506,6 +523,38 @@ impl Store {
                 Ok(MessageId::from(r.get::<_, String>(0)?))
             })?;
             Ok(rows.collect::<rusqlite::Result<_>>()?)
+        })
+    }
+
+    /// Every message in `folder` (a hidden Snoozed folder, or a folder that
+    /// may be another installation's) with what the snooze rule of R12
+    /// (ADR 0272) reads: its keywords, its local snooze and whether a
+    /// queued operation is about it. By id.
+    pub fn hidden_folder_messages(&self, folder: &FolderId) -> Result<Vec<HiddenMessage>> {
+        self.with_conn(|conn| {
+            let mut stmt = conn.prepare_cached(&format!(
+                "SELECT m.id, m.account_id, m.message_id, s.until, {}
+                 FROM messages m LEFT JOIN snoozed_messages s ON s.message_id = m.id
+                 WHERE m.folder_id = ?1 ORDER BY m.id",
+                crate::queue::has_waiting_op("m.id")
+            ))?;
+            let mut out: Vec<HiddenMessage> = stmt
+                .query_map([folder.as_str()], |r| {
+                    Ok(HiddenMessage {
+                        id: MessageId(r.get(0)?),
+                        account_id: AccountId(r.get(1)?),
+                        rfc_message_id: r.get(2)?,
+                        snoozed_until: r.get(3)?,
+                        waiting: r.get(4)?,
+                        keywords: Vec::new(),
+                    })
+                })?
+                .collect::<rusqlite::Result<_>>()?;
+            let mut tags = crate::mail::folder_tags(conn, folder, false)?;
+            for message in &mut out {
+                message.keywords = tags.remove(message.id.as_str()).unwrap_or_default();
+            }
+            Ok(out)
         })
     }
 

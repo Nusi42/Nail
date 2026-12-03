@@ -10,12 +10,15 @@
 
 #[expect(dead_code, reason = "each test crate uses part of the shared helpers")]
 mod common;
-use common::{Multi, TIMEOUT, body, eventually, files_under, messages_in, request, update_account};
+use common::{
+    Multi, TIMEOUT, body, eventually, files_under, messages_in, request, until_some, update_account,
+};
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use nail_api::accounts::ComposerMode;
+use nail_api::compose::{SendCopyKind, SendCopyState};
 use nail_api::engine::{BoxFuture, EngineError};
 use nail_api::security::{
     AuthVerdict, AutocryptRecommendation, ChainState, CryptoTechnology, DecryptionState,
@@ -23,8 +26,8 @@ use nail_api::security::{
     SecuritySettings, SendCrypto, SignatureState, TrustDecision, TrustLevel, VaultState,
 };
 use nail_api::{
-    AccountId, Address, Draft, ErrorCode, FolderRole, MessageSummary, Request, Response,
-    SearchQuery,
+    AccountId, Address, Draft, ErrorCode, FolderRole, MessageSummary, OutboxEntry, OutboxId,
+    OutboxState, Request, Response, SearchQuery,
 };
 use nail_core::demo::{MULTI_HOME_EMAIL, MULTI_HOME_ID, MULTI_WORK_EMAIL, MULTI_WORK_ID};
 use nail_core::{Service, ServiceOptions};
@@ -376,6 +379,236 @@ async fn bcc_recipients_get_their_own_encrypted_copy() {
         assert!(data.contains("multipart/encrypted"), "{data}");
         assert!(!data.contains("Bcc:"), "{data}");
     }
+    f.service.shutdown().await;
+}
+
+/// Encrypt only (each Bcc recipient gets a copy of their own).
+fn encrypt_only() -> SendCrypto {
+    SendCrypto {
+        encrypt: true,
+        ..SendCrypto::none()
+    }
+}
+
+/// The outbox entry once it is in `state`.
+async fn entry_in(f: &Fixture, id: &OutboxId, state: OutboxState) -> OutboxEntry {
+    until_some("the outbox entry's state", || async {
+        let Response::Outbox { entries } = request(&f.service, Request::ListOutbox).await else {
+            panic!("no outbox")
+        };
+        entries
+            .into_iter()
+            .find(|e| &e.id == id && e.state == state)
+    })
+    .await
+}
+
+/// Waits until the outbox no longer lists `id` (sent or given up).
+async fn entry_gone(f: &Fixture, id: &OutboxId) {
+    eventually("the outbox entry finished", || async {
+        let Response::Outbox { entries } = request(&f.service, Request::ListOutbox).await else {
+            panic!("no outbox")
+        };
+        entries.iter().all(|e| &e.id != id)
+    })
+    .await;
+}
+
+/// The messages in the work account's Sent folder (encrypted copies hide
+/// their subject).
+async fn sent_copies(f: &Fixture) -> usize {
+    messages_in(&f.service, MULTI_WORK_ID, FolderRole::Sent)
+        .await
+        .len()
+}
+
+/// Sends an encrypted draft and waits until its entry failed.
+async fn send_until_failed(f: &Fixture, draft: Draft) -> OutboxEntry {
+    let Response::SendQueued { entry } = send(f, draft, Some(encrypt_only())).await else {
+        panic!("not queued")
+    };
+    entry_in(f, &entry.id, OutboxState::Failed).await
+}
+
+/// `RetrySend`, which must queue the entry again.
+async fn retry(f: &Fixture, id: &OutboxId) {
+    let retried = request(
+        &f.service,
+        Request::RetrySend {
+            outbox_id: id.clone(),
+        },
+    )
+    .await;
+    assert!(
+        matches!(retried, Response::SendQueued { .. }),
+        "{retried:?}"
+    );
+}
+
+/// The kind and state of each copy of an entry.
+fn copy_states(entry: &OutboxEntry) -> Vec<(SendCopyKind, SendCopyState)> {
+    entry.copies.iter().map(|c| (c.kind, c.state)).collect()
+}
+
+fn conflict_id(response: &Response) -> Option<&str> {
+    match response {
+        Response::Error {
+            code: ErrorCode::Conflict,
+            localized,
+            ..
+        } => localized.as_ref().map(|l| l.id.as_str()),
+        _ => None,
+    }
+}
+
+/// R12 (ADR 0272): the server refuses the Bcc copy after the visible copy
+/// went out. The entry fails partly sent and names who did not get it; it
+/// can no longer become a draft; a retry sends only the Bcc copy (the
+/// visible recipients get the message exactly once, the Sent copy is filed
+/// once); giving up finishes it.
+#[tokio::test]
+async fn a_refused_bcc_copy_is_retried_alone_and_can_be_given_up() {
+    let f = setup().await;
+    let sent_before = sent_copies(&f).await;
+    f.demo
+        .smtp
+        .reject_recipient(MULTI_WORK_EMAIL, 550, "5.1.1 No such user");
+    let mut d = draft(MULTI_HOME_EMAIL, "Partly sent", "Hello.");
+    d.bcc = vec![Address {
+        name: None,
+        email: MULTI_WORK_EMAIL.into(),
+    }];
+    let failed = send_until_failed(&f, d).await;
+    let entry = failed.clone();
+    assert!(failed.partly_sent(), "{failed:?}");
+    assert_eq!(failed.missing_recipients(), [MULTI_WORK_EMAIL]);
+    assert_eq!(
+        copy_states(&failed),
+        [
+            (SendCopyKind::Visible, SendCopyState::Sent),
+            (SendCopyKind::Bcc, SendCopyState::Failed)
+        ]
+    );
+    assert_eq!(failed.copies[1].error, Some(ErrorCode::Rejected));
+    assert_eq!(failed.error, Some(ErrorCode::Rejected));
+    assert!(
+        failed
+            .message
+            .as_deref()
+            .is_some_and(|m| m.contains(&format!("not sent to {MULTI_WORK_EMAIL}"))),
+        "{failed:?}"
+    );
+    eventually("the Sent copy is filed", || async {
+        sent_copies(&f).await == sent_before + 1
+    })
+    .await;
+    let refused = request(
+        &f.service,
+        Request::CancelSend {
+            outbox_id: entry.id.clone(),
+        },
+    )
+    .await;
+    assert_eq!(
+        conflict_id(&refused),
+        Some("outbox-partly-sent"),
+        "{refused:?}"
+    );
+
+    retry(&f, &entry.id).await;
+    let again = entry_in(&f, &entry.id, OutboxState::Failed).await;
+    assert_eq!(again.attempts, 1, "a retry counts its attempts afresh");
+    assert_eq!(again.copies, failed.copies);
+    let mail = received(&f);
+    assert_eq!(mail.len(), 1, "the visible copy went out once");
+    assert_eq!(mail[0].0, [MULTI_HOME_EMAIL]);
+
+    let dismissed = request(
+        &f.service,
+        Request::DismissSend {
+            outbox_id: entry.id.clone(),
+        },
+    )
+    .await;
+    assert!(matches!(dismissed, Response::Done), "{dismissed:?}");
+    entry_gone(&f, &entry.id).await;
+    let Response::Drafts { drafts } = request(&f.service, Request::ListDrafts).await else {
+        panic!("no drafts")
+    };
+    assert!(drafts.iter().all(|d| d.subject != "Partly sent"));
+    for (request_for, wanted) in [
+        (
+            Request::RetrySend {
+                outbox_id: entry.id.clone(),
+            },
+            "outbox-not-failed",
+        ),
+        (
+            Request::DismissSend {
+                outbox_id: entry.id.clone(),
+            },
+            "outbox-not-partly-sent",
+        ),
+    ] {
+        let answer = request(&f.service, request_for).await;
+        assert_eq!(conflict_id(&answer), Some(wanted), "{answer:?}");
+    }
+    assert_eq!(sent_copies(&f).await, sent_before + 1);
+    assert_eq!(received(&f).len(), 1);
+    f.service.shutdown().await;
+}
+
+/// R12 (ADR 0272): a retry that succeeds sends only the copy that was
+/// refused; the copy that went out is not sent again, and the Sent copy
+/// and the draft follow the first copy.
+#[tokio::test]
+async fn a_retry_sends_only_the_missing_copy() {
+    let f = setup().await;
+    let sent_before = sent_copies(&f).await;
+    // The first copy's recipient is refused once, then accepted.
+    f.demo
+        .smtp
+        .fail("RCPT", 550, "5.7.1 Refused for now", Some(1));
+    let mut d = draft(MULTI_HOME_EMAIL, "Only Bcc", "Hello.");
+    d.to = vec![];
+    d.bcc = vec![
+        Address {
+            name: None,
+            email: MULTI_HOME_EMAIL.into(),
+        },
+        Address {
+            name: None,
+            email: MULTI_WORK_EMAIL.into(),
+        },
+    ];
+    let failed = send_until_failed(&f, d).await;
+    let entry = failed.clone();
+    assert_eq!(
+        copy_states(&failed),
+        [
+            (SendCopyKind::Bcc, SendCopyState::Failed),
+            (SendCopyKind::Bcc, SendCopyState::Sent)
+        ],
+        "a refused copy does not stop the others"
+    );
+    let delivered = received(&f);
+    assert_eq!(delivered.len(), 1);
+    assert_eq!(delivered[0].0, failed.copies[1].recipients);
+    assert_eq!(sent_copies(&f).await, sent_before, "the first copy failed");
+
+    retry(&f, &entry.id).await;
+    entry_gone(&f, &entry.id).await;
+    let mail = received_count(&f, 2).await;
+    assert_eq!(mail.len(), 2, "each copy went out once");
+    assert_eq!(mail[1].0, failed.copies[0].recipients);
+    eventually("the Sent copy is filed", || async {
+        sent_copies(&f).await == sent_before + 1
+    })
+    .await;
+    let Response::Drafts { drafts } = request(&f.service, Request::ListDrafts).await else {
+        panic!("no drafts")
+    };
+    assert!(drafts.iter().all(|d| d.subject != "Only Bcc"));
     f.service.shutdown().await;
 }
 

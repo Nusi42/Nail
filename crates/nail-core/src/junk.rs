@@ -389,7 +389,7 @@ fn resolve_target(
 /// Names tried for the hidden Snoozed folder, in order: the first that no
 /// folder of the account has yet. A folder of the user that is already
 /// called `Snoozed` stays the user's (visible, never swept).
-fn snoozed_folder_names() -> impl Iterator<Item = String> {
+pub(crate) fn snoozed_folder_names() -> impl Iterator<Item = String> {
     let base = nail_api::triage::SNOOZED_FOLDER_NAME;
     std::iter::once(base.to_owned())
         .chain(std::iter::once(format!("Nail {base}")))

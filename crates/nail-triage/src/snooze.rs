@@ -27,11 +27,19 @@
 //!   moved by another client), [`SnoozeScheduler::rebind_by_message_id`]
 //!   moves its snooze to the new id by `Message-ID`.
 //!
+//! * **Other installations** (R12, ADR 0272): the wake time also travels
+//!   with the message as the keyword [`snooze_until_keyword`], set with
+//!   `$Snoozed`, replaced on a new time and removed on waking. Another
+//!   installation on the same account records such a snooze without
+//!   writes ([`SnoozeScheduler::adopt`]) and follows a new time
+//!   ([`SnoozeScheduler::retime`]); whichever installation wakes the
+//!   message first moves it back.
+//!
 //! Times are Unix seconds (UTC); the clock is injected ([`Clock`]).
 
 use std::collections::HashMap;
 
-use nail_api::triage::SNOOZE_KEYWORD;
+use nail_api::triage::{SNOOZE_KEYWORD, snooze_until_keyword};
 use nail_api::{AccountId, FolderId, FolderRole, MessageId};
 
 use crate::clock::Clock;
@@ -247,21 +255,39 @@ impl<S: SnoozeStore, C: Clock> SnoozeScheduler<S, C> {
                 snoozed_at: now,
                 rfc_message_id: r.rfc_message_id.clone(),
             };
-            if existing.is_none() {
-                let ids = vec![r.message_id.clone()];
-                plan.ops.push(TriageOp::EnsureSnoozedFolder {
-                    account_id: r.account_id.clone(),
-                });
-                plan.ops.push(TriageOp::AddKeyword {
-                    message_ids: ids.clone(),
-                    keyword: SNOOZE_KEYWORD.to_owned(),
-                });
-                plan.ops.push(TriageOp::Move {
-                    message_ids: ids,
-                    to: FolderTarget::Snoozed {
+            let ids = vec![r.message_id.clone()];
+            match existing {
+                None => {
+                    plan.ops.push(TriageOp::EnsureSnoozedFolder {
                         account_id: r.account_id.clone(),
-                    },
-                });
+                    });
+                    plan.ops.push(TriageOp::AddKeyword {
+                        message_ids: ids.clone(),
+                        keyword: SNOOZE_KEYWORD.to_owned(),
+                    });
+                    plan.ops.push(TriageOp::AddKeyword {
+                        message_ids: ids.clone(),
+                        keyword: snooze_until_keyword(r.until),
+                    });
+                    plan.ops.push(TriageOp::Move {
+                        message_ids: ids,
+                        to: FolderTarget::Snoozed {
+                            account_id: r.account_id.clone(),
+                        },
+                    });
+                }
+                // A new time replaces the keyword of the old one.
+                Some(old) if old.until != r.until => {
+                    plan.ops.push(TriageOp::RemoveKeyword {
+                        message_ids: ids.clone(),
+                        keyword: snooze_until_keyword(old.until),
+                    });
+                    plan.ops.push(TriageOp::AddKeyword {
+                        message_ids: ids,
+                        keyword: snooze_until_keyword(r.until),
+                    });
+                }
+                Some(_) => {}
             }
             self.store.save(&entry).map_err(SnoozeError::Store)?;
             self.wheel.insert(entry.message_id.clone(), entry.until);
@@ -308,7 +334,12 @@ impl<S: SnoozeStore, C: Clock> SnoozeScheduler<S, C> {
         let ids: Vec<MessageId> = due.iter().map(|e| e.message_id.clone()).collect();
         let mut plan = WakePlan::default();
         let mut moves: Vec<TriageOp> = Vec::new();
+        let mut keywords: Vec<TriageOp> = Vec::new();
         for entry in due {
+            keywords.push(TriageOp::RemoveKeyword {
+                message_ids: vec![entry.message_id.clone()],
+                keyword: snooze_until_keyword(entry.until),
+            });
             self.entries.remove(&entry.message_id);
             let fell_back = !folders.folder_exists(&entry.wake_folder_id);
             let target = if fell_back {
@@ -333,6 +364,7 @@ impl<S: SnoozeStore, C: Clock> SnoozeScheduler<S, C> {
             message_ids: ids,
             keyword: SNOOZE_KEYWORD.to_owned(),
         }];
+        ops.extend(keywords);
         ops.extend(moves);
         plan.ops = group_ops(ops);
         plan
@@ -382,6 +414,47 @@ impl<S: SnoozeStore, C: Clock> SnoozeScheduler<S, C> {
                 self.entries.remove(id)
             })
             .collect())
+    }
+
+    /// Records snoozes another installation set (R12, ADR 0272: the
+    /// message waits in the hidden folder with a
+    /// [`snooze_until_keyword`]), without writes: the message is already
+    /// hidden and carries its keywords. A time that passed is due at the
+    /// next poll. Messages snoozed here already are left alone. Returns the
+    /// recorded entries.
+    pub fn adopt(&mut self, entries: Vec<SnoozeEntry>) -> Result<Vec<SnoozeEntry>, S::Error> {
+        let mut out = Vec::new();
+        for entry in entries {
+            if self.entries.contains_key(&entry.message_id) {
+                continue;
+            }
+            self.store.save(&entry)?;
+            self.wheel.insert(entry.message_id.clone(), entry.until);
+            self.entries.insert(entry.message_id.clone(), entry.clone());
+            out.push(entry);
+        }
+        Ok(out)
+    }
+
+    /// Follows a new wake time another installation gave a message
+    /// snoozed here (its keyword changed), without writes. Returns whether
+    /// the time changed.
+    pub fn retime(&mut self, message: &MessageId, until: i64) -> Result<bool, S::Error> {
+        let Some(entry) = self.entries.get(message) else {
+            return Ok(false);
+        };
+        if entry.until == until {
+            return Ok(false);
+        }
+        let entry = SnoozeEntry {
+            until,
+            ..entry.clone()
+        };
+        self.store.save(&entry)?;
+        self.wheel.remove(message);
+        self.wheel.insert(message.clone(), until);
+        self.entries.insert(message.clone(), entry);
+        Ok(true)
     }
 
     /// After a resync gave a message a new id: moves the snooze of the
@@ -571,6 +644,14 @@ mod tests {
                     message_ids: ids.clone(),
                     keyword: "$Snoozed".into()
                 },
+                TriageOp::AddKeyword {
+                    message_ids: vec!["m1".into()],
+                    keyword: snooze_until_keyword(T0 + 3600)
+                },
+                TriageOp::AddKeyword {
+                    message_ids: vec!["m2".into()],
+                    keyword: snooze_until_keyword(T0 + 60)
+                },
                 TriageOp::Move {
                     message_ids: ids,
                     to: FolderTarget::Snoozed {
@@ -621,6 +702,10 @@ mod tests {
                     message_ids: vec!["m1".into()],
                     keyword: "$Snoozed".into()
                 },
+                TriageOp::RemoveKeyword {
+                    message_ids: vec!["m1".into()],
+                    keyword: snooze_until_keyword(T0 + 3600)
+                },
                 TriageOp::Move {
                     message_ids: vec!["m1".into()],
                     to: FolderTarget::Folder("inbox".into())
@@ -656,8 +741,9 @@ mod tests {
                 role: FolderRole::Inbox
             }
         );
-        // One keyword op, one move per target.
-        assert_eq!(plan.ops.len(), 3);
+        // One op per keyword (both wake at the same time), one move per
+        // target.
+        assert_eq!(plan.ops.len(), 4);
         assert!(plan.ops.iter().all(|o| !o.targets_trash()));
     }
 
@@ -708,12 +794,69 @@ mod tests {
         // Now it is in the Snoozed folder; snooze it for longer.
         let mut again = req("m1", T0 + 7200);
         again.folder_id = "snoozed".into();
-        let plan = s.snooze(&[again]).unwrap();
-        assert!(plan.ops.is_empty(), "{:?}", plan.ops);
+        let plan = s.snooze(&[again.clone()]).unwrap();
+        // R12 (ADR 0272): only the time's keyword changes.
+        assert_eq!(
+            plan.ops,
+            [
+                TriageOp::RemoveKeyword {
+                    message_ids: vec!["m1".into()],
+                    keyword: snooze_until_keyword(T0 + 60)
+                },
+                TriageOp::AddKeyword {
+                    message_ids: vec!["m1".into()],
+                    keyword: snooze_until_keyword(T0 + 7200)
+                },
+            ]
+        );
+        assert!(s.snooze(&[again]).unwrap().ops.is_empty(), "same time");
         assert_eq!(plan.entries[0].wake_folder_id, FolderId::from("projects"));
         clock.advance(Duration::seconds(61));
         assert!(s.poll(&all_exist).unwrap().is_empty(), "old time is gone");
         assert_eq!(s.next_wake(), Some(T0 + 7200));
+    }
+
+    /// R12 (ADR 0272): another installation's snooze is recorded without
+    /// writes and wakes at the keyword's time; a new time from the other
+    /// installation is followed; own snoozes are never replaced.
+    #[test]
+    fn adopted_snoozes_wake_at_their_time_without_writes() {
+        let (mut s, store, clock) = setup();
+        s.snooze(&[req("own", T0 + 600)]).unwrap();
+        let foreign = |id: &str, until: i64| SnoozeEntry {
+            message_id: id.into(),
+            account_id: "work".into(),
+            until,
+            wake_folder_id: "inbox".into(),
+            snoozed_at: T0,
+            rfc_message_id: None,
+        };
+        let adopted = s
+            .adopt(vec![foreign("theirs", T0 + 60), foreign("own", T0 + 30)])
+            .unwrap();
+        assert_eq!(adopted.len(), 1, "own snoozes stay as they are");
+        assert_eq!(s.get(&"own".into()).unwrap().until, T0 + 600);
+        assert_eq!(store.len(), 2);
+        assert_eq!(s.next_wake(), Some(T0 + 60));
+        // The other installation snoozed it for longer.
+        assert!(s.retime(&"theirs".into(), T0 + 120).unwrap());
+        assert!(!s.retime(&"theirs".into(), T0 + 120).unwrap(), "unchanged");
+        assert!(!s.retime(&"unknown".into(), T0).unwrap());
+        clock.advance(Duration::seconds(60));
+        assert!(
+            s.poll(&all_exist).unwrap().is_empty(),
+            "the old time is gone"
+        );
+        clock.advance(Duration::seconds(60));
+        let plan = s.poll(&all_exist).unwrap();
+        assert_eq!(plan.woken.len(), 1);
+        assert!(plan.ops.contains(&TriageOp::RemoveKeyword {
+            message_ids: vec!["theirs".into()],
+            keyword: snooze_until_keyword(T0 + 120),
+        }));
+        // A time that passed while Nail was off is due at once.
+        s.adopt(vec![foreign("late", T0 - 10)]).unwrap();
+        assert_eq!(s.poll(&all_exist).unwrap().woken.len(), 1);
     }
 
     #[test]
