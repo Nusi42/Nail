@@ -2193,6 +2193,50 @@ mode (e2e). An Undo in the activity log or the confirmation center ends the undo
 The SBOM and the licence list also walk `nail-mapi` (NailMapi.dll). The README calendar still is taken with the
 pointer parked (no rail tooltip); calendar and palette media re-recorded.
 
+### Wave R12 (mail and sending gaps before v1.0)
+
+The mail and sending items of `docs/backlog.md` (the former sections "Mail and conversations" and "Composer and
+sending", now partly under "Before v1.0"). Contract ADR 0272 (next free number).
+
+#### Scope decisions for R12
+
+- **Partial sends:** a message whose visible copy went out but a Bcc copy failed never sends the visible copy again;
+  the send records which copies (visible, each Bcc) went out, a retry sends only the missing ones, and the user sees
+  which recipients did not get it.
+- **Snooze across installations:** two installations on one account never wake each other's snoozed mail; each
+  snooze is tied to the installation that set it (or the snooze state moves to the server in a form both read;
+  decide in the ADR), and mail snoozed elsewhere stays hidden until its own time.
+- **Printing HTML mail:** Print and Save as PDF render HTML mail as the reader shows it (remote content as allowed for
+  that message, inline images, no scripts), on the desktop and in web mode (the browser's print).
+- **Tag line facts:** `MessageSummary` carries the attachment count, an invitation marker and the warning state for the
+  row's tag line (store migration); the list shows them without loading the message.
+- **Tag states for a whole list:** the label / category window shows checked, mixed and unchecked tag states when the
+  whole list is selected (list targets with the `as_of` mark, counted in the core).
+- **Link actions in the reader:** plug-in link actions (`LinkActionMenu`) reach links inside the sandboxed mail frame
+  through the frame's menu report (ADR 0212 channel, the R10 link menu); check what R10 already covers.
+- **Checks:** plain text in High contrast at 1280 px (no double wrap of 72-character lines) and forwards of HTML mail
+  with inline images (previews load); fix what is still broken, drop what is not.
+
+#### Packages of R12
+
+- **Contract:** ADR 0272; the send-copy state and the partial-send answer; the snooze ownership rule; the new
+  `MessageSummary` fields and the migration number; the list tag-state request and answer; the print render request;
+  generated TS; mock answers; release slots "Nail 0.8.17".
+- **P1 — core list and tags (parallel):** the summary fields with the store migration and their sources in every
+  engine, the list tag-state counts, Rust tests.
+- **P2 — core sending and snooze (parallel):** partial sends (queue, SMTP and API engines), snooze per installation,
+  Rust tests incl. real-core round trips against the mock servers.
+- **P3 — printing and forwarding (parallel):** HTML print / PDF in the desktop shell and web mode, forwarded HTML with
+  inline images, Rust / Vitest / e2e tests.
+- **P4 — UI (parallel):** the tag line in rows, tag states for the whole list, the partial-send notice, link actions
+  in the reader, plain text in High contrast; Vitest, e2e `r12-p4-*.spec.ts`, visual baselines for intended changes.
+- **Integration:** rebase, renumber ADRs, overlaps, API and snapshots once, release notes, backlog rows removed,
+  memory `r12-status`, the full suite incl. `npm run e2e` and `npm run visual`.
+
+Gates: a failed Bcc copy never resends the visible copy; snoozed mail of another installation stays snoozed; HTML
+mail prints and saves as PDF as shown; rows show attachment / invitation / warning facts from the summary; the tag
+window shows states for a whole list; plug-in link actions work in the reader; every suite green.
+
 ## 11. Later milestones (outline; each gets a detailed section before it starts)
 
 - **M2:** detailed in section 7.
