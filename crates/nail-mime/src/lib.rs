@@ -36,9 +36,11 @@ use mail_parser::{
     Address as MpAddress, Header, HeaderValue, Message, MessageParser, MessagePart, MimeHeaders,
     PartType,
 };
+use nail_api::scheduling::ItipMethod;
+use nail_api::security::summary_warning;
 use nail_api::{
     AccountId, Address, AttachmentInfo, Flags, FolderId, MessageBody, MessageHeaders, MessageId,
-    MessageSummary,
+    MessageSummary, SummaryFacts,
 };
 
 pub use markdown::markdown_options;
@@ -92,6 +94,11 @@ pub struct ParsedMessage {
     pub attachments: Vec<AttachmentInfo>,
     /// List preview (see [`preview_text`]).
     pub preview: String,
+    /// The `method` parameter of the message's own `Content-Type` when it
+    /// is `text/calendar` (an iTIP message without a multipart wrapper):
+    /// the one invitation fact a header block tells
+    /// ([`Self::header_facts`]).
+    pub calendar_method: Option<String>,
 }
 
 impl ParsedMessage {
@@ -101,17 +108,73 @@ impl ParsedMessage {
         self.attachments.iter().any(|a| !a.shown_in_body)
     }
 
+    /// The tag line's facts of the whole message (R12, ADR 0272): the
+    /// attachments the reader lists (those its body does not show), the
+    /// most serious reader warning ([`links::warnings_of`] over what the
+    /// reader checks) and the invitation the message's own `Content-Type`
+    /// names. The core replaces the invitation with the method of the
+    /// calendar part its invitation card reads (`nail-itip`), which also
+    /// finds calendar parts inside a multipart message.
+    pub fn summary_facts(&self) -> SummaryFacts {
+        let listed = self.attachments.iter().filter(|a| !a.shown_in_body).count();
+        let warnings = links::warnings_of(
+            &self.headers.from,
+            self.sanitized_html.as_deref(),
+            &self.text,
+            &self.attachments,
+        );
+        SummaryFacts {
+            attachment_count: Some(u32::try_from(listed).unwrap_or(u32::MAX)),
+            invitation: self.header_invitation(),
+            warning: summary_warning(&warnings),
+        }
+    }
+
+    /// The facts a header block alone tells (a headers-only row, or mail
+    /// whose content is encrypted): the attachment count is unknown, the
+    /// invitation is what the message's own `Content-Type` names and the
+    /// warning comes from the sender check only (no links or attachments
+    /// to look at).
+    pub fn header_facts(&self) -> SummaryFacts {
+        SummaryFacts {
+            attachment_count: None,
+            invitation: self.header_invitation(),
+            warning: summary_warning(&sender::sender_warnings(&self.headers.from)),
+        }
+    }
+
+    /// The iTIP method of [`Self::calendar_method`].
+    fn header_invitation(&self) -> Option<ItipMethod> {
+        self.calendar_method
+            .as_deref()
+            .and_then(ItipMethod::from_ical)
+    }
+
     /// Builds a message-list row. `fallback_date` (RFC 3339, typically the
     /// server's internal date) is used when the `Date` header is missing or
     /// invalid; without either, [`UNKNOWN_DATE`] is used.
+    /// The row's tag line facts are [`Self::summary_facts`].
     pub fn to_summary(
         &self,
         ids: SummaryIds,
         flags: Flags,
         fallback_date: Option<&str>,
     ) -> MessageSummary {
+        self.to_summary_with(ids, flags, fallback_date, self.summary_facts())
+    }
+
+    /// [`Self::to_summary`] with the tag line's `facts` worked out by the
+    /// caller (the core's, R12: [`Self::header_facts`] for a header block,
+    /// the invitation its iTIP reader finds).
+    pub fn to_summary_with(
+        &self,
+        ids: SummaryIds,
+        flags: Flags,
+        fallback_date: Option<&str>,
+        facts: SummaryFacts,
+    ) -> MessageSummary {
         MessageSummary {
-            facts: nail_api::SummaryFacts::default(),
+            facts,
             id: ids.id,
             folder_id: ids.folder_id,
             account_id: ids.account_id,
@@ -436,7 +499,23 @@ fn build(message: &Message<'_>, rewriter: Option<ProxyRewriter>) -> ParsedMessag
         reader_html,
         attachments,
         preview,
+        calendar_method: calendar_method(message),
     }
+}
+
+/// The `method` parameter of a message whose own `Content-Type` is
+/// `text/calendar` ([`ParsedMessage::calendar_method`]).
+fn calendar_method(message: &Message<'_>) -> Option<String> {
+    let ct = message.content_type()?;
+    let calendar = ct.ctype().eq_ignore_ascii_case("text")
+        && ct
+            .subtype()
+            .is_some_and(|s| s.eq_ignore_ascii_case("calendar"));
+    calendar
+        .then(|| ct.attribute("method"))
+        .flatten()
+        .map(|m| m.trim().to_owned())
+        .filter(|m| !m.is_empty())
 }
 
 fn addresses(address: Option<&MpAddress<'_>>) -> Vec<Address> {
@@ -709,6 +788,7 @@ fn attachment_info(index: u32, part: &MessagePart<'_>, shown: &BTreeSet<String>)
 #[cfg(test)]
 mod tests {
     use super::*;
+    use nail_api::security::SummaryWarning;
 
     #[test]
     fn header_fields_decode_text_and_keep_structured_values() {
@@ -796,6 +876,73 @@ mod tests {
         assert_eq!(parsed.attachments[0].mime, "message/rfc822");
         assert!(attachment.is_some());
         assert!(by_cid.is_none());
+    }
+
+    /// R12 (ADR 0272): the tag line's facts of a full message.
+    #[test]
+    fn summary_facts_count_listed_attachments_and_rank_warnings() {
+        let plain = parse_message(b"From: ada@example.org\r\nSubject: Hi\r\n\r\nHello");
+        assert_eq!(
+            plain.summary_facts(),
+            SummaryFacts {
+                attachment_count: Some(0),
+                invitation: None,
+                warning: None,
+            }
+        );
+        assert_eq!(
+            plain.to_summary(ids(), Flags::default(), None).facts,
+            plain.summary_facts()
+        );
+
+        let attached = parse_message(
+            b"From: ada@example.org\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n\
+--b\r\nContent-Type: text/html\r\n\r\n\
+<p>See <a href=\"https://evil.example/login\">https://bank.example</a></p>\r\n\
+--b\r\nContent-Type: application/pdf\r\n\
+Content-Disposition: attachment; filename=\"plan.pdf\"\r\n\r\n%PDF\r\n\
+--b\r\nContent-Type: application/octet-stream\r\n\
+Content-Disposition: attachment; filename=\"setup.exe\"\r\n\r\nMZ\r\n--b--\r\n",
+        );
+        let facts = attached.summary_facts();
+        assert_eq!(facts.attachment_count, Some(2));
+        // A dangerous attachment outranks the hidden link target.
+        assert_eq!(facts.warning, Some(SummaryWarning::Attachment));
+
+        let linked = parse_message(
+            b"From: ada@example.org\r\nContent-Type: text/html\r\n\r\n\
+<p><a href=\"https://evil.example/login\">https://bank.example</a></p>",
+        );
+        assert_eq!(linked.summary_facts().warning, Some(SummaryWarning::Link));
+        assert_eq!(linked.summary_facts().attachment_count, Some(0));
+    }
+
+    /// R12: a header block tells the invitation of a bare `text/calendar`
+    /// message and the sender check, never an attachment count.
+    #[test]
+    fn header_facts_read_only_what_the_headers_tell() {
+        let raw = b"From: ada@example.org\r\n\
+Content-Type: text/calendar; method=\"request\"; charset=utf-8\r\n\r\n\
+BEGIN:VCALENDAR\r\nMETHOD:REQUEST\r\nEND:VCALENDAR\r\n";
+        let full = parse_message(raw);
+        assert_eq!(full.calendar_method.as_deref(), Some("request"));
+        assert_eq!(full.summary_facts().invitation, Some(ItipMethod::Request));
+        let end = raw.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
+        let headers = parse_message(&raw[..end]);
+        assert_eq!(
+            headers.header_facts(),
+            SummaryFacts {
+                attachment_count: None,
+                invitation: Some(ItipMethod::Request),
+                warning: None,
+            }
+        );
+        let other = parse_message(b"Content-Type: text/plain; method=REQUEST\r\n\r\nx");
+        assert_eq!(other.calendar_method, None);
+        assert_eq!(
+            parse_message(b"Content-Type: text/calendar; method=SHOUT\r\n\r\n").header_facts(),
+            SummaryFacts::default()
+        );
     }
 
     fn ids() -> SummaryIds {

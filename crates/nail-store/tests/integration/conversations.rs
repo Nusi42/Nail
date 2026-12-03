@@ -438,3 +438,77 @@ fn a_sent_row_selects_the_users_newest_message() {
     // Every message of the row is the user's: the newest one is chosen.
     assert_eq!(plan.latest_message_id, MessageId::from("s2"));
 }
+
+/// R12 (ADR 0272): the tag line's facts are stored with each message, read
+/// back with every summary, and a conversation folds its messages' facts
+/// newest first (counts add up, the newest invitation, the most serious
+/// warning).
+#[test]
+fn summary_facts_are_stored_and_folded_per_conversation() {
+    use nail_api::SummaryFacts;
+    use nail_api::scheduling::ItipMethod;
+    use nail_api::security::SummaryWarning;
+
+    let store = seeded_store();
+    store
+        .upsert_folder(&folder("sent", "a1", "Sent", None, FolderRole::Sent))
+        .unwrap();
+    let with = |mut m: SyncedMessage, facts: SummaryFacts| {
+        m.message.summary.facts = facts;
+        m
+    };
+    store
+        .merge_messages(&[
+            with(
+                mail("a", "a1", "inbox", "ann@x", &[], 1),
+                SummaryFacts {
+                    attachment_count: Some(2),
+                    invitation: Some(ItipMethod::Request),
+                    warning: Some(SummaryWarning::Attachment),
+                },
+            ),
+            with(
+                mail("s1", "a1", "sent", "me@a1", &["a"], 2),
+                SummaryFacts {
+                    attachment_count: Some(1),
+                    invitation: Some(ItipMethod::Reply),
+                    warning: None,
+                },
+            ),
+            with(
+                mail("b", "a1", "inbox", "bob@x", &["a", "s1"], 3),
+                SummaryFacts {
+                    attachment_count: None,
+                    invitation: None,
+                    warning: Some(SummaryWarning::Link),
+                },
+            ),
+        ])
+        .unwrap();
+    let a = store.get_message(&MessageId::from("a")).unwrap();
+    assert_eq!(a.summary.facts.attachment_count, Some(2));
+    assert_eq!(a.summary.facts.invitation, Some(ItipMethod::Request));
+    let listed = store.list_messages(&"inbox".into(), 0, 10).unwrap();
+    let b = listed
+        .messages
+        .iter()
+        .find(|m| m.id.as_str() == "b")
+        .unwrap();
+    assert_eq!(b.facts.warning, Some(SummaryWarning::Link));
+    assert_eq!(b.facts.attachment_count, None);
+
+    let page = store
+        .list_conversations(&folders(&store, &["inbox"]), &own(), 0, 10)
+        .unwrap();
+    assert_eq!(page.threads.len(), 1);
+    assert_eq!(
+        page.threads[0].facts,
+        SummaryFacts {
+            attachment_count: Some(3),
+            invitation: Some(ItipMethod::Reply),
+            warning: Some(SummaryWarning::Attachment),
+        }
+    );
+    // The selected message carries its own facts.
+    assert_eq!(page.threads[0].latest_message.facts, b.facts);
+}

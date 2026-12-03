@@ -30,7 +30,7 @@
 //! mismatch.
 
 use nail_api::security::{AttachmentRisk, MessageWarning};
-use nail_api::{AttachmentInfo, MessageBody};
+use nail_api::{Address, AttachmentInfo, MessageBody};
 use unicode_security::MixedScript;
 use url::{Host, Url};
 
@@ -537,9 +537,27 @@ pub fn attachment_warnings(attachments: &[AttachmentInfo]) -> Vec<MessageWarning
 /// All warnings of a reader body: a disguised sender first (ADR 0195),
 /// then links (in link order), then attachments.
 pub fn message_warnings(body: &MessageBody) -> Vec<MessageWarning> {
-    let mut out = crate::sender::sender_warnings(&body.headers.from);
-    out.extend(link_warnings(body.sanitized_html.as_deref(), &body.text));
-    out.extend(attachment_warnings(&body.attachments));
+    warnings_of(
+        &body.headers.from,
+        body.sanitized_html.as_deref(),
+        &body.text,
+        &body.attachments,
+    )
+}
+
+/// [`message_warnings`] from the parts of a message it reads: the `From`
+/// addresses, the sanitized HTML, the text and the attachments. The reader
+/// and the list rows' tag line ([`crate::ParsedMessage::summary_facts`],
+/// R12) share it.
+pub fn warnings_of(
+    from: &[Address],
+    sanitized_html: Option<&str>,
+    text: &str,
+    attachments: &[AttachmentInfo],
+) -> Vec<MessageWarning> {
+    let mut out = crate::sender::sender_warnings(from);
+    out.extend(link_warnings(sanitized_html, text));
+    out.extend(attachment_warnings(attachments));
     out
 }
 

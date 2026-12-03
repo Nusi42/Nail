@@ -316,8 +316,20 @@ pub fn summarize_conversation(
     let count = |pred: &dyn Fn(&ConversationMessage) -> bool| {
         u32::try_from(messages.iter().filter(|m| pred(m)).count()).unwrap_or(u32::MAX)
     };
+    // R12 (ADR 0272): folded newest first (the newest invitation wins).
+    let facts = messages
+        .iter()
+        .rev()
+        .map(|m| &m.message.facts)
+        .fold(None, |newer: Option<nail_api::SummaryFacts>, older| {
+            Some(match newer {
+                Some(newer) => newer.merge(older),
+                None => older.clone(),
+            })
+        })
+        .unwrap_or_default();
     Some(ThreadSummary {
-        facts: nail_api::SummaryFacts::default(),
+        facts,
         id: ThreadId(id.to_owned()),
         subject: normalize_subject(&first.message.subject).display,
         participants,

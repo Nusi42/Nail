@@ -1,5 +1,5 @@
 ---
-source: crates/nail-mime/tests/corpus.rs
+source: crates/nail-mime/tests/integration/corpus.rs
 expression: "serde_json::json!({ \"summary\": summary, \"body\": body(parsed) })"
 ---
 {
@@ -40,6 +40,7 @@ expression: "serde_json::json!({ \"summary\": summary, \"body\": body(parsed) })
   },
   "summary": {
     "account_id": "a1",
+    "attachment_count": 1,
     "date": "2026-08-15T14:22:00+02:00",
     "duplicates": [],
     "flags": {

@@ -2,9 +2,11 @@
 //! attaching / detaching bodies, fetch targets and the MCP settings.
 
 use crate::common::{message, seeded_store};
-use nail_api::MessageId;
 use nail_api::mcp::McpSettings;
+use nail_api::scheduling::ItipMethod;
+use nail_api::security::SummaryWarning;
 use nail_api::sync::BodyState;
+use nail_api::{MessageId, SummaryFacts};
 use nail_store::{
     BlobHash, BlobStore, BodyFetchTarget, MCP_SETTINGS_KEY, MessageMeta, Operation, Store,
     StoredBody, SyncedMessage,
@@ -26,6 +28,23 @@ fn synced(id: &str, date: &str, uid: u32, blob: &BlobHash, size: u64) -> SyncedM
             ..MessageMeta::default()
         }),
     }
+}
+
+/// What a full body tells the tag line (R12).
+fn body_facts() -> SummaryFacts {
+    SummaryFacts {
+        attachment_count: Some(2),
+        invitation: Some(ItipMethod::Cancel),
+        warning: Some(SummaryWarning::Sender),
+    }
+}
+
+fn facts_of(store: &Store, id: &str) -> SummaryFacts {
+    store
+        .get_message(&MessageId::from(id))
+        .unwrap()
+        .summary
+        .facts
 }
 
 fn state(store: &Store, id: &str) -> BodyState {
@@ -66,7 +85,9 @@ fn headers_only_merges_mark_rows_and_keep_downloaded_bodies() {
     assert_eq!(store.headers_only_count(&"inbox".into()).unwrap(), 2);
 
     // m1 is opened: its body is fetched on demand.
-    let old = store.attach_body(&"m1".into(), &full, 55, true).unwrap();
+    let old = store
+        .attach_body(&"m1".into(), &full, 55, true, &body_facts())
+        .unwrap();
     assert_eq!(old, Some(headers.clone()), "the header blob can go");
     assert_eq!(state(&store, "m1"), BodyState::OnDemand);
     assert!(
@@ -85,23 +106,35 @@ fn headers_only_merges_mark_rows_and_keep_downloaded_bodies() {
             .has_attachments,
         "the full message decides"
     );
+    // R12: so does it for the tag line's facts.
+    assert_eq!(facts_of(&store, "m1"), body_facts());
     // Attaching the same blob again changes nothing to collect.
     assert_eq!(
-        store.attach_body(&"m1".into(), &full, 55, true).unwrap(),
+        store
+            .attach_body(&"m1".into(), &full, 55, true, &body_facts())
+            .unwrap(),
         None
     );
 
-    // A resync of the headers-only folder keeps the downloaded body and
-    // its size.
+    // A resync of the headers-only folder keeps the downloaded body, its
+    // size, its attachments and its facts (the header block only guesses).
+    let mut resync = synced("m1", "2026-09-01T10:00:00Z", 1, &headers, 40);
+    resync.message.summary.has_attachments = false;
+    resync.message.summary.facts = SummaryFacts::default();
     store
-        .merge_with_body_state(
-            &[synced("m1", "2026-09-01T10:00:00Z", 1, &headers, 40)],
-            BodyState::HeadersOnly,
-        )
+        .merge_with_body_state(&[resync], BodyState::HeadersOnly)
         .unwrap();
     assert_eq!(state(&store, "m1"), BodyState::OnDemand);
     assert_eq!(blob_of(&store, "m1"), full);
     assert_eq!(store.message_meta(&"m1".into()).unwrap().size, Some(55));
+    assert_eq!(facts_of(&store, "m1"), body_facts());
+    assert!(
+        store
+            .get_message(&"m1".into())
+            .unwrap()
+            .summary
+            .has_attachments
+    );
     assert_eq!(state(&store, "m2"), BodyState::HeadersOnly);
 
     // The policy changes to full bodies: a full merge makes rows synced.
@@ -163,7 +196,13 @@ fn fetch_targets_name_folder_path_and_uid() {
         )
         .unwrap();
     store
-        .attach_body(&"m2".into(), &BlobHash::of(FULL), 55, false)
+        .attach_body(
+            &"m2".into(),
+            &BlobHash::of(FULL),
+            55,
+            false,
+            &SummaryFacts::default(),
+        )
         .unwrap();
     let targets = store
         .body_fetch_targets(&["m2".into(), "m1".into(), "missing".into()])
@@ -226,7 +265,13 @@ fn aged_bodies_can_be_detached_again() {
     assert!(store.detach_body(&"missing".into(), &headers).is_err());
     assert!(
         store
-            .attach_body(&"missing".into(), &headers, 1, false)
+            .attach_body(
+                &"missing".into(),
+                &headers,
+                1,
+                false,
+                &SummaryFacts::default()
+            )
             .is_err()
     );
 }

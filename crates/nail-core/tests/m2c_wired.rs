@@ -1316,6 +1316,8 @@ async fn headers_only_mail_is_found_on_the_server_and_fetched_on_open() {
         .unwrap();
     let listed = messages(&f.service, &newsletters.id).await.remove(0);
     assert!(listed.headers_only, "synced without its body");
+    // R12 (ADR 0272): a header block cannot tell the attachments.
+    assert_eq!(listed.facts.attachment_count, None);
 
     // The word is only in the body: the server search finds it.
     let Response::SearchResults { hits, server, .. } = f
@@ -1347,6 +1349,25 @@ async fn headers_only_mail_is_found_on_the_server_and_fetched_on_open() {
         panic!("no message")
     };
     assert!(message.text.contains("platypus"), "{}", message.text);
+    let opened = messages(&f.service, &newsletters.id)
+        .await
+        .into_iter()
+        .find(|m| m.id == listed.id)
+        .unwrap();
+    assert_eq!(
+        opened.facts.attachment_count,
+        Some(
+            u32::try_from(
+                message
+                    .attachments
+                    .iter()
+                    .filter(|a| !a.shown_in_body)
+                    .count()
+            )
+            .unwrap()
+        ),
+        "the body brought the facts"
+    );
     let listed: Vec<MessageId> = messages(&f.service, &newsletters.id)
         .await
         .into_iter()

@@ -15,7 +15,7 @@
 use std::collections::{BTreeMap, HashSet};
 use std::num::NonZeroUsize;
 
-use nail_api::{Address, Flags, Folder, FolderRole, MessageId};
+use nail_api::{Address, Flags, Folder, FolderRole, MessageId, SummaryFacts};
 use nail_mime::{ParsedMessage, SummaryIds};
 use nail_search::{IndexDocument, SearchIndex};
 use nail_store::exchange::RemoteExtras;
@@ -62,6 +62,9 @@ pub(crate) struct PreparedMessage {
     pub blob_hash: BlobHash,
     /// Its parsed form.
     pub parsed: ParsedMessage,
+    /// The tag line's facts ([`summary_facts`], worked out here so the
+    /// parallel step does the work).
+    pub facts: SummaryFacts,
 }
 
 /// A batch [`prepare`]d for [`ingest_prepared`].
@@ -92,11 +95,53 @@ fn prepare_threads(messages: usize) -> usize {
 fn prepare_one(blobs: &BlobStore, message: IncomingMessage) -> nail_store::Result<PreparedMessage> {
     let blob_hash = blobs.put(&message.raw)?;
     let parsed = nail_mime::parse_message(&message.raw);
+    let facts = summary_facts(&message.raw, &parsed, message.headers_only);
     Ok(PreparedMessage {
         message,
         blob_hash,
         parsed,
+        facts,
     })
+}
+
+/// The tag line's facts of a raw message (R12, ADR 0272), from the parse
+/// the reader uses (`nail-mime`) and the calendar part its invitation card
+/// reads (`nail-itip`). Every engine stores its mail through here (IMAP,
+/// POP3, Gmail `raw`, Graph / EWS MIME, local mail), and bodies fetched on
+/// demand get theirs from here too.
+///
+/// A header block (`headers_only`) tells only the sender check and the
+/// invitation of a bare `text/calendar` message: the attachment count stays
+/// unknown until the body arrives. So does an encrypted message's: its
+/// attachments and links are inside the encryption, which sync never opens.
+pub(crate) fn summary_facts(
+    raw: &[u8],
+    parsed: &ParsedMessage,
+    headers_only: bool,
+) -> SummaryFacts {
+    if headers_only || crate::crypto::is_encrypted_raw(raw) {
+        return parsed.header_facts();
+    }
+    let mut facts = parsed.summary_facts();
+    if let Some(method) = itip_method(raw) {
+        facts.invitation = Some(method);
+    }
+    facts
+}
+
+/// The iTIP method of a message's calendar part as the invitation card
+/// reads it (`METHOD` before the part's `method` parameter). The message is
+/// parsed again only when it names a calendar type at all.
+fn itip_method(raw: &[u8]) -> Option<nail_api::scheduling::ItipMethod> {
+    const CALENDAR_HINTS: [&[u8]; 3] = [b"text/calendar", b"application/ics", b".ics"];
+    let hinted = CALENDAR_HINTS.iter().any(|hint| {
+        raw.windows(hint.len())
+            .any(|w| w.eq_ignore_ascii_case(hint))
+    });
+    if !hinted {
+        return None;
+    }
+    nail_itip::find_itip(raw).and_then(|imip| imip.parse().method)
 }
 
 /// Writes the blobs of `messages` and parses them, on up to
@@ -325,7 +370,7 @@ fn merge_prepared(
             // index entry).
             keeps_body.push(id.clone());
         }
-        let mut summary = parsed.to_summary(
+        let mut summary = parsed.to_summary_with(
             SummaryIds {
                 id: id.clone(),
                 folder_id: folder.id.clone(),
@@ -333,6 +378,7 @@ fn merge_prepared(
             },
             message.flags,
             message.internal_date.as_deref(),
+            prepared.facts.clone(),
         );
         summary.tags.clone_from(&message.keywords);
         // Address autocomplete learns who writes to the user, and whom the
@@ -479,6 +525,40 @@ pub(crate) fn backfill_meta(store: &Store, blobs: &BlobStore) -> nail_store::Res
         }
     }
     Ok(updated)
+}
+
+/// Rows the facts backfill parses per store transaction.
+const FACTS_BACKFILL_BATCH: u32 = 200;
+
+/// Fills in the tag line's facts (R12, ADR 0272) of messages stored before
+/// schema v30 that have their body, parsed again from their blobs
+/// (start-up maintenance; a headers-only row gets its facts when its body
+/// arrives). A row whose blob is gone is passed over. Returns how many
+/// rows were filled.
+pub(crate) fn backfill_facts(store: &Store, blobs: &BlobStore) -> nail_store::Result<usize> {
+    let mut filled = 0;
+    let mut after = 0;
+    loop {
+        let batch = store.messages_missing_facts(after, FACTS_BACKFILL_BATCH)?;
+        let Some((last, _, _)) = batch.last() else {
+            break;
+        };
+        after = *last;
+        let facts: Vec<nail_store::MessageFacts> = batch
+            .iter()
+            .filter_map(|(_, id, hash)| {
+                let raw = blobs.get(hash).ok()?;
+                let parsed = nail_mime::parse_message(&raw);
+                Some(nail_store::MessageFacts {
+                    message_id: id.clone(),
+                    has_attachments: parsed.has_attachments(),
+                    facts: summary_facts(&raw, &parsed, false),
+                })
+            })
+            .collect();
+        filled += store.set_summary_facts(&facts)?;
+    }
+    Ok(filled)
 }
 
 /// Rebuilds the search index from every stored message's blob. Returns the
@@ -738,5 +818,154 @@ mod tests {
         assert_eq!(reindex_all(&store, &blobs, &index).unwrap(), 1);
         assert_eq!(index.doc_count().unwrap(), 1);
         assert_eq!(backfill_meta(&store, &blobs).unwrap(), 0);
+    }
+
+    /// A message with a PDF, an executable and an iTIP part whose
+    /// `METHOD` (CANCEL) differs from the part's `method` parameter.
+    const RICH: &str = "Message-ID: <rich@x>\r\nFrom: Grace <grace@example.org>\r\n\
+Subject: Rich\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=outer\r\n\r\n\
+--outer\r\nContent-Type: multipart/alternative; boundary=alt\r\n\r\n\
+--alt\r\nContent-Type: text/plain\r\n\r\nThe meeting is off.\r\n\
+--alt\r\nContent-Type: text/calendar; method=REQUEST; charset=utf-8\r\n\r\n\
+BEGIN:VCALENDAR\r\nVERSION:2.0\r\nMETHOD:CANCEL\r\nBEGIN:VEVENT\r\nUID:rich-1\r\n\
+DTSTAMP:20261001T080000Z\r\nDTSTART:20261005T090000Z\r\nSUMMARY:Review\r\n\
+ORGANIZER:mailto:grace@example.org\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n--alt--\r\n\
+--outer\r\nContent-Type: application/pdf\r\n\
+Content-Disposition: attachment; filename=\"agenda.pdf\"\r\n\r\n%PDF\r\n\
+--outer\r\nContent-Type: application/octet-stream\r\n\
+Content-Disposition: attachment; filename=\"tool.exe\"\r\n\r\nMZ\r\n--outer--\r\n";
+
+    fn raw_mail(uid: u32, raw: &str, headers_only: bool) -> IncomingMessage {
+        let raw = if headers_only {
+            let end = raw.find("\r\n\r\n").unwrap() + 4;
+            &raw[..end]
+        } else {
+            raw
+        };
+        IncomingMessage {
+            uid: Some(uid),
+            raw: raw.as_bytes().to_vec(),
+            headers_only,
+            ..IncomingMessage::default()
+        }
+    }
+
+    fn facts_of(store: &Store, id: &MessageId) -> SummaryFacts {
+        store.get_message(id).unwrap().summary.facts
+    }
+
+    /// R12 (ADR 0272): every engine stores its mail through `ingest`, which
+    /// fills the tag line's facts from the reader's parse and the
+    /// invitation card's iTIP reading.
+    #[test]
+    fn ingest_fills_the_tag_line_facts() {
+        use nail_api::scheduling::ItipMethod;
+        use nail_api::security::SummaryWarning;
+        let (store, blobs, _dir, folder) = setup();
+        let report = ingest(
+            &store,
+            &blobs,
+            None,
+            &folder,
+            1,
+            &[raw_mail(1, RICH, false)],
+        )
+        .unwrap();
+        let id = &report.stored[0];
+        let facts = facts_of(&store, id);
+        assert_eq!(facts.invitation, Some(ItipMethod::Cancel), "METHOD wins");
+        assert_eq!(facts.warning, Some(SummaryWarning::Attachment));
+        let listed = store.get_message(id).unwrap();
+        assert!(listed.summary.has_attachments);
+        // The reader's attachment list, the calendar part included when
+        // mail-parser lists it: the count is what the reader shows.
+        let raw = blobs.get(listed.blob_hash.as_ref().unwrap()).unwrap();
+        let parsed = nail_mime::parse_message(&raw);
+        let shown = parsed
+            .attachments
+            .iter()
+            .filter(|a| !a.shown_in_body)
+            .count();
+        assert!(shown >= 2, "{:?}", parsed.attachments);
+        assert_eq!(facts.attachment_count, Some(u32::try_from(shown).unwrap()));
+
+        // Plain mail: no attachments, no invitation, no warning.
+        let report = ingest(&store, &blobs, None, &folder, 1, &[mail(2, "plain@x", "")]).unwrap();
+        assert_eq!(
+            facts_of(&store, &report.stored[0]),
+            SummaryFacts {
+                attachment_count: Some(0),
+                invitation: None,
+                warning: None,
+            }
+        );
+    }
+
+    /// R12: a header block leaves the attachment count unknown until the
+    /// body arrives; so does encrypted mail (sync never decrypts).
+    #[test]
+    fn header_blocks_and_encrypted_mail_leave_the_count_unknown() {
+        let (store, blobs, _dir, folder) = setup();
+        let report = ingest(&store, &blobs, None, &folder, 1, &[raw_mail(3, RICH, true)]).unwrap();
+        let id = report.stored[0].clone();
+        assert_eq!(facts_of(&store, &id), SummaryFacts::default());
+        // The body arrives with a full sync of the folder.
+        ingest(
+            &store,
+            &blobs,
+            None,
+            &folder,
+            1,
+            &[raw_mail(3, RICH, false)],
+        )
+        .unwrap();
+        assert!(facts_of(&store, &id).attachment_count.is_some());
+
+        let encrypted = "Message-ID: <enc@x>\r\nFrom: ada@example.org\r\nMIME-Version: 1.0\r\n\
+Content-Type: multipart/encrypted; protocol=\"application/pgp-encrypted\"; boundary=b\r\n\r\n\
+--b\r\nContent-Type: application/pgp-encrypted\r\n\r\nVersion: 1\r\n\
+--b\r\nContent-Type: application/octet-stream; name=\"encrypted.asc\"\r\n\r\n\
+-----BEGIN PGP MESSAGE-----\r\nhQEMA\r\n-----END PGP MESSAGE-----\r\n--b--\r\n";
+        let report = ingest(
+            &store,
+            &blobs,
+            None,
+            &folder,
+            1,
+            &[raw_mail(4, encrypted, false)],
+        )
+        .unwrap();
+        assert_eq!(facts_of(&store, &report.stored[0]).attachment_count, None);
+    }
+
+    /// R12: rows stored before schema v30 get their facts from their
+    /// stored bodies once; a row whose blob is gone is passed over.
+    #[test]
+    fn the_backfill_fills_old_rows_from_their_bodies() {
+        let (store, blobs, _dir, folder) = setup();
+        let report = ingest(
+            &store,
+            &blobs,
+            None,
+            &folder,
+            1,
+            &[raw_mail(5, RICH, false), mail(6, "gone@x", "")],
+        )
+        .unwrap();
+        let expected = facts_of(&store, &report.stored[0]);
+        // Both rows as an older version stored them: no facts. The second
+        // one's blob is gone.
+        for (i, id) in report.stored.iter().enumerate() {
+            let mut old = store.get_message(id).unwrap();
+            old.summary.facts = SummaryFacts::default();
+            if i == 1 {
+                old.blob_hash = Some(BlobHash::of(b"missing"));
+            }
+            store.upsert_message(&old).unwrap();
+        }
+        assert_eq!(backfill_facts(&store, &blobs).unwrap(), 1);
+        assert_eq!(facts_of(&store, &report.stored[0]), expected);
+        assert_eq!(facts_of(&store, &report.stored[1]), SummaryFacts::default());
+        assert_eq!(backfill_facts(&store, &blobs).unwrap(), 0, "once");
     }
 }

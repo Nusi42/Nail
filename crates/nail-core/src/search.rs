@@ -482,6 +482,11 @@ pub(crate) async fn run_maintenance(service: Service) {
         if backfilled > 0 {
             tracing::info!(backfilled, "threading headers of older messages backfilled");
         }
+        // R12 (ADR 0272): the tag line's facts of mail stored before them.
+        let facts = crate::ingest::backfill_facts(&store, &blobs)?;
+        if facts > 0 {
+            tracing::info!(facts, "tag line facts of older messages backfilled");
+        }
         let stored = u64::from(store.count_messages(&MessageFilter::All)?);
         let indexed = index.doc_count()?;
         if index.was_rebuilt() || indexed < stored {

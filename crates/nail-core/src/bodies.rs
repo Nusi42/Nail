@@ -96,7 +96,15 @@ impl Service {
             .call(move |s| {
                 let hash = blobs.put(&raw)?;
                 let parsed = nail_mime::parse_message(&raw);
-                let old = s.attach_body(&id, &hash, raw.len() as u64, parsed.has_attachments())?;
+                // R12: the tag line's facts come with the body.
+                let facts = crate::ingest::summary_facts(&raw, &parsed, false);
+                let old = s.attach_body(
+                    &id,
+                    &hash,
+                    raw.len() as u64,
+                    parsed.has_attachments(),
+                    &facts,
+                )?;
                 s.remove_unreferenced_blobs(&blobs, &old.into_iter().collect::<Vec<_>>())?;
                 let doc = IndexDocument::from_parsed(id.clone(), account_id, &parsed);
                 if let Err(err) = index.add(&[doc]) {

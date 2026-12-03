@@ -1123,7 +1123,7 @@ impl Service {
             },
             // R12 (ADR 0272): the label window's tag states.
             Request::GetTagStates { targets } => Response::TagStates {
-                counts: crate::tag_states::tag_states(&targets, None)?,
+                counts: self.tag_states(&targets, None).await?,
             },
             // R12 (ADR 0272): partial sends.
             Request::RetrySend { outbox_id } => self.retry_send(&outbox_id).await?,

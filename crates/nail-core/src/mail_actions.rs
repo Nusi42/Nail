@@ -181,6 +181,41 @@ impl Reach {
     }
 }
 
+/// The `as_of` mark of an answer about `targets`: a list's own mark, else
+/// the store's mark `fresh` taken for the answer (`None` without a list).
+fn answer_mark(targets: &[MessageTarget], fresh: Option<i64>) -> Option<String> {
+    targets
+        .iter()
+        .find_map(|t| match t {
+            MessageTarget::List(l) => l.as_of.clone(),
+            _ => None,
+        })
+        .or_else(|| fresh.map(mark_text))
+}
+
+/// The checks every target set passes before it is resolved: at least one
+/// target, not too many rows named one by one, no list inside a list.
+fn check_targets(targets: &[MessageTarget]) -> Result<()> {
+    if targets.is_empty() {
+        return Err(issue(MailActionIssue::NoTargets, "no targets").into());
+    }
+    if explicit_target_count(targets) > MAX_MAIL_ACTION_TARGETS {
+        return Err(issue(
+            MailActionIssue::TooManyTargets,
+            &format!("at most {MAX_MAIL_ACTION_TARGETS} rows named one by one"),
+        )
+        .into());
+    }
+    if has_nested_list(targets) {
+        return Err(issue(
+            MailActionIssue::NestedList,
+            "a list among a list's exceptions",
+        )
+        .into());
+    }
+    Ok(())
+}
+
 fn issue(issue: MailActionIssue, detail: &str) -> ApiError {
     ApiError::invalid_localized(detail.to_owned(), issue.message_id())
 }
@@ -200,26 +235,69 @@ impl Service {
         filter: Option<&FolderFilter>,
         fresh: Option<i64>,
     ) -> Result<Resolved> {
-        if targets.is_empty() {
-            return Err(issue(MailActionIssue::NoTargets, "no targets").into());
-        }
-        if explicit_target_count(targets) > MAX_MAIL_ACTION_TARGETS {
-            return Err(issue(
-                MailActionIssue::TooManyTargets,
-                &format!("at most {MAX_MAIL_ACTION_TARGETS} rows named one by one"),
-            )
-            .into());
-        }
-        if has_nested_list(targets) {
-            return Err(issue(
-                MailActionIssue::NestedList,
-                "a list among a list's exceptions",
-            )
-            .into());
-        }
+        check_targets(targets)?;
         if action.is_empty() {
             return Err(issue(MailActionIssue::NothingToChange, "nothing to change").into());
         }
+        let out = self
+            .resolve_reach(targets, Reach::of(action), filter, fresh)
+            .await?;
+        if matches!(action, MailAction::DeletePermanently)
+            && let Some(m) = out.messages.iter().find(|m| !deletes_permanently(&m.role))
+        {
+            return Err(issue(
+                MailActionIssue::NotInTrash,
+                &format!("message {} is not in Trash or Junk", m.id),
+            )
+            .into());
+        }
+        Ok(out)
+    }
+
+    /// The messages a tag change on `targets` reaches, with the `as_of`
+    /// mark an answer about them carries (R12, ADR 0272: `GetTagStates`
+    /// counts what `MailAction::Tags` would change; an empty tag change is
+    /// no error here). Errors as for `ResolveMailTargets`.
+    pub(crate) async fn resolve_tag_reach(
+        &self,
+        targets: &[MessageTarget],
+        filter: Option<&FolderFilter>,
+    ) -> Result<(Vec<MessageId>, Option<String>)> {
+        check_targets(targets)?;
+        let fresh = self.fresh_mark(targets).await?;
+        let tags = MailAction::Tags {
+            add: Vec::new(),
+            remove: Vec::new(),
+        };
+        let resolved = self
+            .resolve_reach(targets, Reach::of(&tags), filter, fresh)
+            .await?;
+        Ok((resolved.ids(), answer_mark(targets, fresh)))
+    }
+
+    /// The store's message mark now when a target is a list (what an
+    /// answer counts up to), `None` without a list.
+    async fn fresh_mark(&self, targets: &[MessageTarget]) -> Result<Option<i64>> {
+        if !has_list(targets) {
+            return Ok(None);
+        }
+        Ok(Some(
+            self.inner
+                .store
+                .call(nail_store::Store::message_mark)
+                .await?,
+        ))
+    }
+
+    /// [`Self::resolve_targets`] after its checks: the rows and lists of
+    /// `targets` in `reach`, each message once.
+    async fn resolve_reach(
+        &self,
+        targets: &[MessageTarget],
+        reach: Reach,
+        filter: Option<&FolderFilter>,
+        fresh: Option<i64>,
+    ) -> Result<Resolved> {
         let own = self.own_addresses_by_account().await?;
         let mut out = Resolved {
             messages: Vec::new(),
@@ -245,7 +323,6 @@ impl Service {
             .filter(|t| !matches!(t, MessageTarget::List(_)))
             .cloned()
             .collect();
-        let reach = Reach::of(action);
         for (row, picked) in rows.iter().zip(
             self.resolve_rows(&rows, reach, filter, &own, Gone::Fail)
                 .await?,
@@ -266,15 +343,6 @@ impl Service {
         // part of a large action holds whole folders where it can.
         out.messages
             .sort_by(|a, b| (&a.account_id, &a.folder_id).cmp(&(&b.account_id, &b.folder_id)));
-        if matches!(action, MailAction::DeletePermanently)
-            && let Some(m) = out.messages.iter().find(|m| !deletes_permanently(&m.role))
-        {
-            return Err(issue(
-                MailActionIssue::NotInTrash,
-                &format!("message {} is not in Trash or Junk", m.id),
-            )
-            .into());
-        }
         Ok(out)
     }
 
@@ -448,33 +516,20 @@ impl Service {
         filter: Option<&FolderFilter>,
     ) -> Result<MailTargetResolution> {
         let list = has_list(targets);
-        let fresh = if list {
-            Some(
-                self.inner
-                    .store
-                    .call(nail_store::Store::message_mark)
-                    .await?,
-            )
-        } else {
-            None
-        };
+        let fresh = self.fresh_mark(targets).await?;
         let resolved = self.resolve_targets(targets, action, filter, fresh).await?;
         let accounts: BTreeSet<AccountId> = resolved
             .messages
             .iter()
             .map(|m| m.account_id.clone())
             .collect();
-        let given = targets.iter().find_map(|t| match t {
-            MessageTarget::List(l) => l.as_of.clone(),
-            _ => None,
-        });
         Ok(MailTargetResolution {
             // A list's ids can be many: the count only (ADR 0235).
             message_ids: if list { Vec::new() } else { resolved.ids() },
             messages: u32::try_from(resolved.messages.len()).unwrap_or(u32::MAX),
             account_ids: accounts.into_iter().collect(),
             conversations: resolved.conversations,
-            as_of: given.or_else(|| fresh.map(mark_text)),
+            as_of: answer_mark(targets, fresh),
         })
     }
 }

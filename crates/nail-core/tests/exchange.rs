@@ -805,7 +805,7 @@ async fn an_ews_account_syncs_streams_and_tests() {
     let inbox_id = ews.folder_id(None, "inbox").unwrap();
     ews.deliver(
         &inbox_id,
-        b"From: Grace <grace@corp.example>\r\nTo: ada@corp.example\r\nSubject: Streaming works\r\nMessage-ID: <stream@corp.example>\r\n\r\nHi\r\n",
+        &with_agenda("Grace <grace@corp.example>", "Streaming works"),
         false,
     );
     eventually("the streamed message", || async {
@@ -821,6 +821,8 @@ async fn an_ews_account_syncs_streams_and_tests() {
         .into_iter()
         .find(|m| m.subject == "Streaming works")
         .unwrap();
+    // R12 (ADR 0272): EWS mail carries its tag line facts.
+    assert_eq!(message.facts.attachment_count, Some(1));
     ok(
         service,
         Request::UpdateFlags {
@@ -1145,6 +1147,51 @@ fn graph_requests(env: &Env) -> impl Fn() -> usize + '_ {
 /// More old messages than the Graph engine reads in one call (5 pages of
 /// 100): a listing then takes several calls.
 const BULK: usize = 520;
+
+/// A message from `from` with one PDF attachment (R12: tag line facts).
+fn with_agenda(from: &str, subject: &str) -> Vec<u8> {
+    format!(
+        "From: {from}\r\nTo: ada@example.org\r\nSubject: {subject}\r\n\
+         Date: Mon, 05 Oct 2026 10:00:00 +0000\r\nMessage-ID: <agenda-{}@example.org>\r\n\
+         MIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n\
+         --b\r\nContent-Type: text/plain\r\n\r\nThe agenda is attached.\r\n\
+         --b\r\nContent-Type: application/pdf\r\n\
+         Content-Disposition: attachment; filename=\"agenda.pdf\"\r\n\r\n%PDF\r\n--b--\r\n",
+        subject.len()
+    )
+    .into_bytes()
+}
+
+/// R12 (ADR 0272): Graph mail carries its tag line facts (from its MIME).
+#[tokio::test(flavor = "multi_thread")]
+async fn graph_mail_carries_its_tag_line_facts() {
+    let env = setup_with(false, "", |graph, _| {
+        graph.deliver(
+            None,
+            "inbox",
+            &with_agenda("Grace <grace@contoso.example>", "Agenda for the review"),
+        );
+    })
+    .await;
+    let service = &env.service;
+    eventually("the Graph inbox with the agenda", || async {
+        messages_in(service, GRAPH, FolderRole::Inbox)
+            .await
+            .iter()
+            .any(|m| m.subject == "Agenda for the review")
+    })
+    .await;
+    let list = messages_in(service, GRAPH, FolderRole::Inbox).await;
+    let agenda = by_subject(&list, "Agenda for the review");
+    assert_eq!(
+        agenda.facts,
+        nail_api::SummaryFacts {
+            attachment_count: Some(1),
+            invitation: None,
+            warning: None,
+        }
+    );
+}
 
 fn bulk_message(i: usize) -> Vec<u8> {
     format!(

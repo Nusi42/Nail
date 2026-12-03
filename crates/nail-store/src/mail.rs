@@ -223,18 +223,22 @@ fn folder_from_row(row: &Row<'_>) -> rusqlite::Result<Folder> {
 pub(crate) const MESSAGE_COLS: &str = "m.id, m.folder_id, m.account_id, m.subject, m.from_name,
     m.from_email, m.to_json, m.date, m.seen, m.flagged, m.answered, m.draft, m.has_attachments,
     nail_open('messages.preview', m.preview), m.uid, m.blob_hash, m.thread_key, m.thread_id,
-    m.body_state = 'headers-only'";
+    m.body_state = 'headers-only', m.attachment_count, m.invitation, m.warning";
 
 /// Number of columns in [`MESSAGE_COLS`]; extra columns selected after it
 /// start at this index.
-pub(crate) const MESSAGE_COL_COUNT: usize = 19;
+pub(crate) const MESSAGE_COL_COUNT: usize = 22;
+
+/// The first of the tag line's facts (`attachment_count, invitation,
+/// warning`; [`crate::summary_facts`]) in [`MESSAGE_COLS`].
+const FACTS_COL: usize = 19;
 
 /// Reads a summary from a row selected with [`MESSAGE_COLS`]. `tags` stay
 /// empty; [`attach_tags`] fills them.
 pub(crate) fn summary_from_row(row: &Row<'_>) -> rusqlite::Result<MessageSummary> {
     let from_email: Option<String> = row.get(5)?;
     Ok(MessageSummary {
-        facts: nail_api::SummaryFacts::default(),
+        facts: crate::summary_facts::facts_from_row(row, FACTS_COL)?,
         headers_only: row.get(18)?,
         gmail: None,
         exchange: None,
@@ -492,18 +496,19 @@ pub(crate) enum MergeOutcome {
     Skipped,
 }
 
-/// The columns and values every upsert writes (`?1`–`?19`).
+/// The columns and values every upsert writes (`?1`–`?22`).
 macro_rules! upsert_message_head {
     () => {
         "INSERT INTO messages (id, account_id, folder_id, uid, subject, from_name, from_email,
              to_json, date, date_sort, seen, flagged, answered, draft, has_attachments, preview,
-             blob_hash, thread_key, subject_key, subject_is_reply"
+             blob_hash, thread_key, subject_key, subject_is_reply, attachment_count, invitation,
+             warning"
     };
 }
 macro_rules! upsert_message_values {
     () => {
         "VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, COALESCE(unixepoch(?9), 0), ?10, ?11, ?12,
-             ?13, ?14, nail_seal('messages.preview', ?15), ?16, ?17, ?18, ?19"
+             ?13, ?14, nail_seal('messages.preview', ?15), ?16, ?17, ?18, ?19, ?20, ?21, ?22"
     };
 }
 macro_rules! upsert_message_update {
@@ -516,7 +521,9 @@ macro_rules! upsert_message_update {
              draft = excluded.draft, has_attachments = excluded.has_attachments,
              preview = excluded.preview, blob_hash = excluded.blob_hash,
              thread_key = excluded.thread_key, subject_key = excluded.subject_key,
-             subject_is_reply = excluded.subject_is_reply"
+             subject_is_reply = excluded.subject_is_reply,
+             attachment_count = excluded.attachment_count, invitation = excluded.invitation,
+             warning = excluded.warning"
     };
 }
 
@@ -530,13 +537,13 @@ const UPSERT_MESSAGE_SQL: &str = concat!(
     "\n         WHERE messages.account_id = excluded.account_id"
 );
 
-/// Upsert of a message row with its threading headers and size (`?20`–
-/// `?24`; a missing server thread id keeps the stored one).
+/// Upsert of a message row with its threading headers and size (`?23`–
+/// `?27`; a missing server thread id keeps the stored one).
 const UPSERT_MESSAGE_WITH_META_SQL: &str = concat!(
     upsert_message_head!(),
     ", message_id, in_reply_to_json, references_json, size, remote_thread_id)\n         ",
     upsert_message_values!(),
-    ", ?20, ?21, ?22, ?23, ?24)\n         ",
+    ", ?23, ?24, ?25, ?26, ?27)\n         ",
     upsert_message_update!(),
     ",
              message_id = excluded.message_id, in_reply_to_json = excluded.in_reply_to_json,
@@ -587,7 +594,8 @@ pub(crate) fn upsert_message_in_tx(
     let from_name = s.from.as_ref().and_then(|a| a.name.as_deref());
     let from_email = s.from.as_ref().map(|a| a.email.as_str());
     let blob_hash = msg.blob_hash.as_ref().map(BlobHash::as_str);
-    let base: [&dyn rusqlite::ToSql; 19] = [
+    let facts = crate::summary_facts::fact_values(&s.facts);
+    let base: [&dyn rusqlite::ToSql; 22] = [
         &s.id.0,
         &s.account_id.0,
         &s.folder_id.0,
@@ -607,6 +615,9 @@ pub(crate) fn upsert_message_in_tx(
         &msg.thread_key,
         &subject.key,
         &subject_kind,
+        &facts.attachment_count,
+        &facts.invitation,
+        &facts.warning,
     ];
     let changed = match meta {
         None => tx.prepare_cached(UPSERT_MESSAGE_SQL)?.execute(&base[..])?,

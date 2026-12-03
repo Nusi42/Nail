@@ -392,7 +392,10 @@ With `bodies="headers-only"` (or `"recent"` for older mail) Nail keeps
 only each message's header lines: the list shows sender, subject and date
 as usual, and the rest is downloaded when you open a message (or choose
 **Download full message**). Searching words of such bodies asks the server
-([Searching](search.md#mail-without-a-downloaded-body)). With `"recent"`,
+([Searching](search.md#mail-without-a-downloaded-body)). The row's tag
+line shows a message's attachment count only once its body is on this
+device: the header lines cannot tell it (an invitation sent as a bare
+calendar message and a disguised sender show at once). With `"recent"`,
 bodies of mail older than `days` days are removed again from this device;
 their search entries stay. POP3 accounts always keep complete messages.
 

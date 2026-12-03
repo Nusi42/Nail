@@ -13,7 +13,7 @@
 //! server already has the mail, nothing is replayed.
 
 use nail_api::sync::BodyState;
-use nail_api::{AccountId, FolderId, MessageId};
+use nail_api::{AccountId, FolderId, MessageId, SummaryFacts};
 use rusqlite::{OptionalExtension, Transaction, params};
 use std::collections::BTreeMap;
 
@@ -22,6 +22,7 @@ use crate::error::{Error, Result};
 use crate::exchange::{RemoteExtras, apply_remote_extras_in};
 use crate::mail::{MergeOutcome, MergeReport, SyncedMessage, upsert_message_in_tx};
 use crate::store::Store;
+use crate::summary_facts::{fact_values, facts_from_row};
 
 /// What the core needs to fetch one message's body from the server.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -50,6 +51,15 @@ pub struct StoredBody {
     pub blob_hash: BlobHash,
     /// Where the body is (`synced` or `on-demand`).
     pub state: BodyState,
+}
+
+/// A stored row as the sync-side merge reads it before writing.
+struct Existing {
+    state: String,
+    hash: Option<String>,
+    size: Option<i64>,
+    has_attachments: bool,
+    facts: SummaryFacts,
 }
 
 fn parse_state(text: &str) -> Result<BodyState> {
@@ -108,27 +118,39 @@ impl Store {
             let mut report = MergeReport::default();
             for m in messages {
                 let mut message = m.message.clone();
-                let existing: Option<(String, Option<String>, Option<i64>)> = tx
+                let existing: Option<Existing> = tx
                     .prepare_cached(
-                        "SELECT body_state, blob_hash, size FROM messages WHERE id = ?1",
+                        "SELECT m.body_state, m.blob_hash, m.size, m.has_attachments,
+                             m.attachment_count, m.invitation, m.warning
+                         FROM messages m WHERE m.id = ?1",
                     )?
                     .query_row([message.summary.id.as_str()], |r| {
-                        Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+                        Ok(Existing {
+                            state: r.get(0)?,
+                            hash: r.get(1)?,
+                            size: r.get(2)?,
+                            has_attachments: r.get(3)?,
+                            facts: facts_from_row(r, 4)?,
+                        })
                     })
                     .optional()?;
                 let keep_body = state == BodyState::HeadersOnly
                     && existing
                         .as_ref()
-                        .is_some_and(|(s, _, _)| s != BodyState::HeadersOnly.as_str());
+                        .is_some_and(|e| e.state != BodyState::HeadersOnly.as_str());
                 let mut meta = m.meta.clone();
-                if keep_body && let Some((_, hash, size)) = &existing {
-                    if let Some(hash) = hash {
+                if keep_body && let Some(existing) = &existing {
+                    if let Some(hash) = &existing.hash {
                         message.blob_hash = Some(BlobHash::parse(hash)?);
                     }
                     // The size stays the full message's, not the headers'.
                     if let Some(meta) = &mut meta {
-                        meta.size = size.map(i64::cast_unsigned);
+                        meta.size = existing.size.map(i64::cast_unsigned);
                     }
+                    // So do the attachments and the tag line's facts (R12):
+                    // the header block can only guess them.
+                    message.summary.has_attachments = existing.has_attachments;
+                    message.summary.facts = existing.facts.clone();
                 }
                 match upsert_message_in_tx(tx, &message, meta.as_ref())? {
                     MergeOutcome::Written => report.written += 1,
@@ -162,13 +184,15 @@ impl Store {
     /// message that had its body keeps its state. Returns the blob it had
     /// before (the header block), for [`Store::remove_unreferenced_blobs`];
     /// `None` when there was none or it is unchanged. `has_attachments` is
-    /// what the full message says (R8): a header block can only guess it.
+    /// what the full message says (R8): a header block can only guess it;
+    /// so are the tag line's `facts` (R12, ADR 0272).
     pub fn attach_body(
         &self,
         id: &MessageId,
         blob: &BlobHash,
         size: u64,
         has_attachments: bool,
+        facts: &SummaryFacts,
     ) -> Result<Option<BlobHash>> {
         let size = i64::try_from(size)
             .map_err(|_| Error::InvalidData(format!("size {size} too large")))?;
@@ -178,15 +202,20 @@ impl Store {
                 BodyState::HeadersOnly => BodyState::OnDemand,
                 other => other,
             };
+            let facts = fact_values(facts);
             tx.execute(
                 "UPDATE messages SET blob_hash = ?2, size = ?3, body_state = ?4,
-                     has_attachments = ?5 WHERE id = ?1",
+                     has_attachments = ?5, attachment_count = ?6, invitation = ?7,
+                     warning = ?8 WHERE id = ?1",
                 params![
                     id.as_str(),
                     blob.as_str(),
                     size,
                     state.as_str(),
-                    has_attachments
+                    has_attachments,
+                    facts.attachment_count,
+                    facts.invitation,
+                    facts.warning,
                 ],
             )?;
             old.map(|h| BlobHash::parse(&h))

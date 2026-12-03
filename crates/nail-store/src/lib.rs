@@ -122,6 +122,7 @@ mod send_copies;
 pub mod store;
 mod summary_facts;
 mod sync_errors;
+mod tag_states;
 #[cfg(test)]
 mod test_store;
 #[cfg(any(test, feature = "testing"))]
@@ -177,6 +178,7 @@ pub use seal::{
     SealMode, SealedColumn,
 };
 pub use store::{BLOB_DIR_NAME, DB_FILE_NAME, Store};
+pub use summary_facts::MessageFacts;
 pub use thread::{
     ConversationFolders, OwnAddresses, SINGLE_PREFIX, ScopeFolder, TargetMessage, ThreadPage,
     ThreadTreeEntry, summarize_conversation,

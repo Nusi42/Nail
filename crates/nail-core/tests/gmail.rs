@@ -518,6 +518,14 @@ async fn only_inbox_mail_counts_as_arriving() {
         }
     })
     .await;
+    // R12 (ADR 0272): Gmail mail carries its tag line facts.
+    let inbox = messages(&env.service, FolderRole::Inbox).await;
+    let invitation = by_subject(&inbox, "Invitation in the inbox");
+    assert_eq!(
+        invitation.facts.invitation,
+        Some(nail_api::scheduling::ItipMethod::Request)
+    );
+    assert!(invitation.facts.attachment_count.is_some());
     for (role, subject) in [
         (FolderRole::Sent, "Copy in Sent"),
         (FolderRole::Trash, "Copy in Trash"),

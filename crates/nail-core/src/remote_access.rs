@@ -249,7 +249,9 @@ impl Service {
             }
             // R12 (ADR 0272): tag states within the grant.
             Request::GetTagStates { targets } if !full(&access) => Response::TagStates {
-                counts: crate::tag_states::tag_states(&targets, Some(&grant_filter(&access)))?,
+                counts: self
+                    .tag_states(&targets, Some(&grant_filter(&access)))
+                    .await?,
             },
             // Collected addresses are not per account: a narrowed grant
             // would learn other accounts' correspondents.

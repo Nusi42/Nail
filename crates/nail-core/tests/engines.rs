@@ -303,6 +303,22 @@ async fn server_flag_changes_arrive_through_idle() {
     })
     .await;
     assert_eq!(inbox_count(&f.service, MULTI_WORK_ID).await, 16);
+    // R12 (ADR 0272): IMAP mail carries its tag line facts.
+    let pushed = find(
+        &f.service,
+        MULTI_WORK_ID,
+        FolderRole::Inbox,
+        "Pushed by IDLE",
+    )
+    .await;
+    assert_eq!(
+        pushed.facts,
+        nail_api::SummaryFacts {
+            attachment_count: Some(0),
+            invitation: None,
+            warning: None,
+        }
+    );
     // A dropped IDLE connection comes back.
     f.demo.work.drop_idle_connections();
     assert!(f.demo.work.wait_for_idle(1, TIMEOUT).await);
@@ -381,6 +397,8 @@ async fn pop3_receives_and_deletes_by_policy() {
         "Fresh from POP3",
     )
     .await;
+    // R12 (ADR 0272): POP3 mail carries its tag line facts.
+    assert_eq!(fresh.facts.attachment_count, Some(0));
     op_ids(
         request(
             &f.service,

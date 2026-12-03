@@ -133,3 +133,64 @@ fn a_newer_database_is_refused() {
         "{err}"
     );
 }
+
+/// R12 (ADR 0272): rows stored before schema v30 have no tag line facts
+/// after the upgrade; those with a stored body are listed for the core's
+/// backfill, which fills each once (a sync that wrote facts meanwhile
+/// wins).
+#[test]
+fn upgraded_rows_have_unknown_facts_until_the_backfill() {
+    use nail_api::SummaryFacts;
+    use nail_api::security::SummaryWarning;
+    use nail_store::{BlobHash, MessageFacts};
+
+    let (_dir, path) = v1_database();
+    let body = BlobHash::of(b"Subject: Plans\r\n\r\nSee you.\r\n");
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    conn.execute(
+        "UPDATE messages SET blob_hash = ?1 WHERE id IN ('m1', 'm2')",
+        [body.as_str()],
+    )
+    .unwrap();
+    drop(conn);
+    let store = Store::open(&path).unwrap();
+    for id in ["m1", "m2", "m3"] {
+        assert_eq!(
+            store.get_message(&id.into()).unwrap().summary.facts,
+            SummaryFacts::default(),
+            "{id}"
+        );
+    }
+    let missing = store.messages_missing_facts(0, 10).unwrap();
+    let ids: Vec<&str> = missing.iter().map(|(_, id, _)| id.as_str()).collect();
+    assert_eq!(ids, ["m1", "m2"], "only rows with a body");
+    assert!(missing.iter().all(|(_, _, hash)| *hash == body));
+    // Paging moves past the rows already handed out.
+    let after_first = store.messages_missing_facts(missing[0].0, 10).unwrap();
+    assert_eq!(after_first.len(), 1);
+    assert_eq!(after_first[0].1.as_str(), "m2");
+
+    let facts = SummaryFacts {
+        attachment_count: Some(1),
+        invitation: None,
+        warning: Some(SummaryWarning::Link),
+    };
+    let fill = |id: &str| MessageFacts {
+        message_id: id.into(),
+        has_attachments: true,
+        facts: facts.clone(),
+    };
+    assert_eq!(store.set_summary_facts(&[fill("m1")]).unwrap(), 1);
+    let m1 = store.get_message(&"m1".into()).unwrap().summary;
+    assert_eq!(m1.facts, facts);
+    assert!(m1.has_attachments);
+    // Filled once: a second backfill of the same row writes nothing.
+    assert_eq!(store.set_summary_facts(&[fill("m1")]).unwrap(), 0);
+    let left: Vec<String> = store
+        .messages_missing_facts(0, 10)
+        .unwrap()
+        .into_iter()
+        .map(|(_, id, _)| id.0)
+        .collect();
+    assert_eq!(left, ["m2"]);
+}
