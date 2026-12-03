@@ -71,6 +71,8 @@ test("the tag line shows attachments and an invitation from the summary", async 
   await expect(
     tagLine(page, MEETING).locator('[data-part="tag"][data-kind="invitation"]'),
   ).toHaveText("Invitation");
+  // The invitation's calendar part is the invitation, not an attachment.
+  await expect(tagLine(page, MEETING)).not.toContainText("attachment");
 });
 
 test("the label window shows mixed labels for a whole list and applies to all of it", async ({

@@ -101,6 +101,13 @@ pub struct ParsedMessage {
     pub calendar_method: Option<String>,
 }
 
+/// An unnamed `text/calendar` part: the invitation a message carries,
+/// which the tag line shows as its invitation tag instead of counting it
+/// as an attachment (a named `.ics` file stays an attachment).
+fn is_invitation_part(attachment: &AttachmentInfo) -> bool {
+    attachment.filename.is_none() && attachment.mime.eq_ignore_ascii_case("text/calendar")
+}
+
 impl ParsedMessage {
     /// Whether the message has at least one attachment the reader lists:
     /// one its HTML body does not show (ADR 0162).
@@ -112,11 +119,16 @@ impl ParsedMessage {
     /// attachments the reader lists (those its body does not show), the
     /// most serious reader warning ([`links::warnings_of`] over what the
     /// reader checks) and the invitation the message's own `Content-Type`
-    /// names. The core replaces the invitation with the method of the
+    /// names. An unnamed calendar part is the invitation itself, shown as
+    /// the invitation tag, not counted as an attachment. The core replaces the invitation with the method of the
     /// calendar part its invitation card reads (`nail-itip`), which also
     /// finds calendar parts inside a multipart message.
     pub fn summary_facts(&self) -> SummaryFacts {
-        let listed = self.attachments.iter().filter(|a| !a.shown_in_body).count();
+        let listed = self
+            .attachments
+            .iter()
+            .filter(|a| !a.shown_in_body && !is_invitation_part(a))
+            .count();
         let warnings = links::warnings_of(
             &self.headers.from,
             self.sanitized_html.as_deref(),
@@ -927,6 +939,11 @@ BEGIN:VCALENDAR\r\nMETHOD:REQUEST\r\nEND:VCALENDAR\r\n";
         let full = parse_message(raw);
         assert_eq!(full.calendar_method.as_deref(), Some("request"));
         assert_eq!(full.summary_facts().invitation, Some(ItipMethod::Request));
+        assert_eq!(
+            full.summary_facts().attachment_count,
+            Some(0),
+            "the invitation is no attachment"
+        );
         let end = raw.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
         let headers = parse_message(&raw[..end]);
         assert_eq!(
