@@ -16,9 +16,9 @@ printed and lets you choose:
 | Paper size | A4, A5, Letter or Legal |
 | Orientation | Portrait or landscape |
 | Headers | Basic (from, to, cc, date, subject) or all (also reply-to and the Message-ID) |
-| Include quoted text | Off replaces quoted parts of replies (lines starting with `>`) with a short note |
+| Include quoted text | Off replaces quoted parts of plain-text replies (lines starting with `>`) with a short note |
 | List attachments | Names and sizes of the attachments at the end |
-| Load remote images | Only where remote content is allowed for the sender anyway |
+| Load remote images | Only where the reader loads remote content for this message anyway (you allowed the message, its sender or its domain) |
 | Print background colours | Off saves ink |
 
 **Print** opens a print preview with Nail's printing style and then the
@@ -29,8 +29,14 @@ The printout always uses light colours, also when Nail is dark. A theme can
 style printouts with its `print.*` parts and `print=` colours (see the
 [theme reference](theme-reference.md)).
 
-Messages are printed as text, in the order of the conversation for a
-conversation, each message on a new page.
+Messages are printed as the reader shows them, in the order of the
+conversation for a conversation, each message on a new page. HTML mail keeps
+its layout, colours and inline pictures; remote images are printed only when
+**Load remote images** is ticked and the reader would load them. Nail fetches
+them before printing, so the printout needs nothing from the internet. Images
+that are not printed (blocked, unreachable or more than 25 MiB of pictures in
+one message) are counted in a note below the message. Links in the printout
+are text, not something to click. Plain-text mail prints as text.
 
 ## Agendas
 

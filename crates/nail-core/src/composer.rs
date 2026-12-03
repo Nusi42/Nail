@@ -394,7 +394,11 @@ impl Service {
 
     /// The message a reply or forward refers to, with its date and its
     /// end-to-end status; a forward gets the original's attachments
-    /// (decrypted ones for encrypted mail) copied into the blob store.
+    /// (decrypted ones for encrypted mail) copied into the blob store. The
+    /// images its HTML shows keep their `Content-ID` (R12): the forwarded
+    /// HTML refers to them as `cid:`, so the composer can preview them and
+    /// the sent forward carries them as inline parts (a plain-text forward
+    /// sends them as attachments).
     async fn original_message(
         &self,
         id: &MessageId,
@@ -410,7 +414,7 @@ impl Service {
             let id = id.clone();
             tokio::task::spawn_blocking(move || -> Result<Vec<DraftAttachment>> {
                 Ok(match service.readable_message(&id)? {
-                    Some(raw) => service.copy_attachments(&raw, false)?,
+                    Some(raw) => service.copy_attachments(&raw, true)?,
                     None => Vec::new(),
                 })
             })
@@ -450,8 +454,8 @@ impl Service {
     /// Copies the attachments of a raw message into the blob store as
     /// draft attachments (blocking). `inline`: the parts its HTML body
     /// shows keep their `Content-ID`, so the draft's HTML still shows them
-    /// (a continued draft); otherwise every part is a plain attachment (a
-    /// forward).
+    /// (a continued draft, a forward); otherwise every part is a plain
+    /// attachment.
     pub(crate) fn copy_attachments(
         &self,
         raw: &[u8],

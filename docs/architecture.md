@@ -1995,3 +1995,10 @@ The contract, integration and review notes of each wave, in short; the ADRs name
   `api/mockMailActions.ts` (`GetTagStates`), `api/mockOutbox.ts` (copies, `behaviour.refusedBcc`),
   `features/print/mock.ts`; UI slot `features/sending` (`locales/*/sending.ftl`); rows read the typed facts
   (`widgets/MessageList.tsx` `messageTags` / `threadRow`).
+- P3 printing and forwarding (ADR 0273): `nail-core` `print.rs` answers `GetPrintMessage` (membership in the job,
+  the reader's HTML from `message_body`, signed `nail-proxy:` tokens served by `Service::remote_proxy` and embedded
+  only with `PrintOptions::remote_images`), `print/render.rs` (finding `data:` / `nail-proxy:` references, the
+  25 MiB budget, `left_out`); `features/print/PrintView.tsx` `HtmlBody` (shadow root with a `body` element,
+  inert clicks, ready after `img.decode()`), part `print.html` in `PRINT_BASE_CSS`, `print.left-out`; forwards
+  keep inline parts' `Content-ID` (`composer.rs` `original_message`). Tests: `nail-core` `tests/r12_print.rs`,
+  `features/print/htmlPrint.test.tsx`, e2e `r12-p3-print.spec.ts` (web) and `desktop-m4c.spec.ts` (PDF).

@@ -1,13 +1,18 @@
 //! M4c printing (ADR 0094): print jobs in memory (what to print and how,
 //! read back by the UI's print view) and PDF files through the desktop
-//! shell's [`nail_api::DesktopHost::print_to_pdf`].
+//! shell's [`nail_api::DesktopHost::print_to_pdf`]; since R12 (ADR 0272)
+//! the self-contained print body of HTML mail ([`render`]).
+
+mod render;
 
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use nail_api::print::{PRINT_JOB_TTL_SECS, PdfFile, PrintJob, print_view_route};
-use nail_api::{ApiError, LocalizedMessage, PrintJobId, Request, Response};
+use nail_api::print::{
+    PRINT_JOB_TTL_SECS, PdfFile, PrintJob, PrintMessage, PrintTarget, print_view_route,
+};
+use nail_api::{ApiError, LocalizedMessage, MessageId, PrintJobId, Request, Response};
 
 use crate::error::Result;
 use crate::service::Service;
@@ -75,6 +80,95 @@ fn expired(id: &PrintJobId) -> crate::error::CoreError {
         .into()
 }
 
+fn not_in_job(job: &PrintJobId, message: &MessageId) -> crate::error::CoreError {
+    ApiError::not_found(format!("message {message} is not part of print job {job}"))
+        .with_localized(LocalizedMessage::new("print-message-not-in-job"))
+        .into()
+}
+
+/// Whether the job prints `message`: the job's message, or one of its
+/// thread's messages (the ones the print view lists).
+async fn prints(service: &Service, job: &PrintJob, message: &MessageId) -> bool {
+    match &job.target {
+        PrintTarget::Message { message_id } => message_id == message,
+        PrintTarget::Thread { thread_id } => service
+            .get_thread(thread_id)
+            .await
+            .is_ok_and(|(_, messages)| messages.iter().any(|m| &m.id == message)),
+        PrintTarget::Event { .. } | PrintTarget::Agenda { .. } => false,
+    }
+}
+
+/// `GetPrintMessage`: the reader's HTML of `message_id` made self-contained
+/// ([`render`]): remote resources embedded through the proxy only when the
+/// reader loads them (`allowed_by`) and the job asks for them.
+async fn print_message(
+    service: &Service,
+    job: &PrintJob,
+    message_id: MessageId,
+) -> Result<PrintMessage> {
+    if !prints(service, job, &message_id).await {
+        return Err(not_in_job(&job.job_id, &message_id));
+    }
+    let body = service.message_body(message_id.clone()).await?;
+    let Some(html) = body.reader_html.or(body.sanitized_html) else {
+        return Ok(PrintMessage {
+            message_id,
+            html: None,
+            left_out: 0,
+        });
+    };
+    let (allowed, blocked) = match &body.remote_content {
+        Some(remote) if remote.allowed_by.is_some() => (true, 0),
+        // Blocked remote content is not in the HTML at all; it prints as
+        // the reader shows it, blocked.
+        Some(remote) => (false, remote.resources),
+        None => (false, 0),
+    };
+    // Tokens exist only where the reader rewrote remote content, so the
+    // signer (keychain) is only consulted then.
+    let signer = allowed
+        .then(|| service.inner.remote.signer().cloned())
+        .flatten();
+    let plan = render::plan(&html, |token| {
+        signer.as_ref().is_some_and(|signer| {
+            signer
+                .verify(token, nail_proxy::Purpose::Resource)
+                .is_ok_and(|grant| grant.message_id == message_id.as_str())
+        })
+    });
+    let mut delivered = HashMap::new();
+    if job.options.remote_images
+        && !plan.tokens.is_empty()
+        && let Some(proxy) = service.remote_proxy()
+    {
+        let mut remaining = plan.remaining;
+        for token in &plan.tokens {
+            match proxy.serve(token).await {
+                Ok(resource) => {
+                    let len = u64::try_from(resource.body.len()).unwrap_or(u64::MAX);
+                    if len <= remaining {
+                        remaining -= len;
+                        delivered.insert(
+                            token.clone(),
+                            (resource.content_type.to_owned(), resource.body),
+                        );
+                    }
+                }
+                Err(err) => {
+                    tracing::debug!(message = %message_id, %err, "remote resource not printed");
+                }
+            }
+        }
+    }
+    let embedded = render::apply(&html, &plan, &delivered);
+    Ok(PrintMessage {
+        message_id,
+        html: Some(embedded.html),
+        left_out: embedded.left_out.saturating_add(blocked),
+    })
+}
+
 pub(crate) async fn handle(service: &Service, request: Request) -> Result<Response> {
     let ctl = &service.inner.print;
     match request {
@@ -100,16 +194,12 @@ pub(crate) async fn handle(service: &Service, request: Request) -> Result<Respon
             Some(job) => Ok(Response::PrintJob { job: Box::new(job) }),
             None => Err(expired(&job_id)),
         },
-        // R12 (ADR 0272): the self-contained print body of HTML mail. Slot of
-        // the R12 printing package: `unsupported` until it lands (the print
-        // view then prints the text as before).
+        // R12 (ADR 0272): the self-contained print body of HTML mail.
         Request::GetPrintMessage { job_id, message_id } => {
-            ctl.get(&job_id).ok_or_else(|| expired(&job_id))?;
-            drop(message_id);
-            Err(
-                ApiError::unsupported("this core does not render HTML mail for printing yet")
-                    .into(),
-            )
+            let job = ctl.get(&job_id).ok_or_else(|| expired(&job_id))?;
+            Ok(Response::PrintMessage {
+                message: print_message(service, &job, message_id).await?,
+            })
         }
         Request::PrintViewReady { job_id } => {
             if !ctl.mark_ready(&job_id) {

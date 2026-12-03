@@ -8,7 +8,9 @@
  * - `@page` rules for every paper size and orientation, used through the
  *   view's `data-page` (CSS named pages);
  * - message text keeps its line breaks; agendas break pages per day
- *   (`day` layout) and per week (`week`).
+ *   (`day` layout) and per week (`week`);
+ * - HTML mail (`print.html`, its shadow root holds the mail) wraps like a
+ *   document, not like text.
  *
  * Colours, fonts and spacing come from the theme's `print.*` parts and its
  * `print` mode tokens. The integrator appends this to the compiled theme's
@@ -20,6 +22,7 @@ import { INLINE_GAP } from "../../theme/declarations";
 export const PRINT_BASE_CSS = `[data-part="print"] { position: fixed; inset: 0; z-index: 2000; overflow: auto; }
 [data-part="print.toolbar"] { display: flex; flex-wrap: wrap; gap: ${INLINE_GAP}; }
 [data-part="print.text"], [data-part="print.quote"], [data-part="print.body"] { white-space: pre-wrap; overflow-wrap: anywhere; }
+[data-part="print.html"] { display: block; white-space: normal; overflow-wrap: anywhere; }
 [data-part="print.headers"] { margin: 0; }
 [data-part="print.header"] { display: flex; gap: ${INLINE_GAP}; }
 [data-part="print.header.value"] { margin: 0; overflow-wrap: anywhere; }

@@ -78,6 +78,11 @@ print-header-cc = { common-cc }
 print-header-reply-to = { common-reply-to }
 print-header-message-id = Message-ID
 print-quote-omitted = (Quoted text not printed.)
+print-left-out =
+    { $count ->
+        [one] One image or remote resource was not printed.
+       *[other] { $count } images or remote resources were not printed.
+    }
 print-attachment = { $name } ({ $size })
 print-attendee = { $name }: { $status }
 print-agenda-free = No events.

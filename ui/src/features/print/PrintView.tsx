@@ -13,10 +13,28 @@
  * dialog opens (`window.print()`; in a browser it also saves PDFs); when
  * it closes, the view closes too.
  *
+ * HTML mail (R12, ADR 0272) prints from the core's print body
+ * (`GetPrintMessage`): the reader's HTML made self-contained (inline and
+ * allowed remote images embedded, nothing referenced, nothing active). It
+ * renders in a shadow root of the view's own document, so it is measured,
+ * paginates with the page and prints alike in the system dialog, the
+ * desktop's PDF writer and the browser; the view is ready once its images
+ * decoded. Without a print body (text-only mail, an older core) the text
+ * prints.
+ *
  * The host also prints local sheets without a job (the recovery kit).
  */
 import { useIsFetching, useQuery } from "@tanstack/react-query";
-import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { createPortal } from "react-dom";
 import { errorMessageOf } from "../../api/client";
 import type {
@@ -40,6 +58,22 @@ import { CloseButton } from "../../widgets/CloseButton";
 
 /** Query key of a print job. */
 export const printJobKey = (jobId: string) => ["print", "job", jobId] as const;
+
+/** Query key of a message's print body in a job. */
+export const printMessageKey = (jobId: string, messageId: string) =>
+  ["print", "message", jobId, messageId] as const;
+
+/**
+ * What the content of a print view needs from it: the job (for print
+ * bodies) and `hold`, which keeps the view from reporting it is laid out
+ * until the returned release is called (images still decoding).
+ */
+interface PrintRender {
+  jobId: string;
+  hold: () => () => void;
+}
+
+const PrintRenderContext = createContext<PrintRender | null>(null);
 
 function useHash(): string {
   const [hash, setHash] = useState(() => window.location.hash);
@@ -102,9 +136,9 @@ function Addresses({
   );
 }
 
-function Body({ body, options }: { body: MessageBody; options: PrintOptions }) {
+function TextBody({ text, options }: { text: string; options: PrintOptions }) {
   const t = useT();
-  const pieces = splitQuoted(body.text);
+  const pieces = splitQuoted(text);
   return (
     <div data-part="print.body" data-backgrounds={options.backgrounds ? "" : undefined}>
       {pieces.map((piece, i) =>
@@ -126,6 +160,87 @@ function Body({ body, options }: { body: MessageBody; options: PrintOptions }) {
       )}
     </div>
   );
+}
+
+/** Waits until every image of `root` decoded (or failed to). */
+async function imagesDecoded(root: ParentNode): Promise<void> {
+  await Promise.all(
+    [...root.querySelectorAll("img")].map((img) =>
+      typeof img.decode === "function" ? img.decode().catch(() => undefined) : Promise.resolve(),
+    ),
+  );
+}
+
+/**
+ * The print body of HTML mail in a shadow root. Its content goes into a
+ * `body` element of the shadow tree, so the mail's own `body { … }` rules
+ * (kept by the sanitizer) apply as in the reader, scoped to this message.
+ * Links do nothing here (a printed page has no navigation).
+ */
+export function HtmlBody({
+  html,
+  leftOut,
+  options,
+}: {
+  html: string;
+  leftOut: number;
+  options: PrintOptions;
+}) {
+  const t = useT();
+  const host = useRef<HTMLDivElement>(null);
+  const render = useContext(PrintRenderContext);
+  useLayoutEffect(() => {
+    const element = host.current;
+    if (!element) return;
+    const root = element.shadowRoot ?? element.attachShadow({ mode: "open" });
+    const page = document.createElement("body");
+    page.innerHTML = html;
+    root.replaceChildren(page);
+    const inert = (event: Event) => {
+      event.preventDefault();
+    };
+    root.addEventListener("click", inert);
+    const release = render?.hold() ?? (() => undefined);
+    void imagesDecoded(page).then(release);
+    return () => {
+      root.removeEventListener("click", inert);
+      release();
+    };
+  }, [html, render]);
+  return (
+    <div data-part="print.body" data-backgrounds={options.backgrounds ? "" : undefined}>
+      <div ref={host} data-part="print.html" />
+      {leftOut > 0 && <p data-part="print.left-out">{t("print-left-out", { count: leftOut })}</p>}
+    </div>
+  );
+}
+
+function Body({ body, options }: { body: MessageBody; options: PrintOptions }) {
+  const client = useClient();
+  const render = useContext(PrintRenderContext);
+  const isHtml = (body.reader_html ?? body.sanitized_html) != null;
+  const jobId = render?.jobId ?? "";
+  const printBody = useQuery({
+    queryKey: printMessageKey(jobId, body.id),
+    enabled: isHtml && render !== null,
+    retry: false,
+    queryFn: async () =>
+      (
+        await client.request(
+          { type: "GetPrintMessage", job_id: jobId, message_id: body.id },
+          "PrintMessage",
+        )
+      ).message,
+  });
+  if (isHtml && render !== null) {
+    if (printBody.isPending) return null;
+    const html = printBody.data?.html;
+    if (typeof html === "string") {
+      return <HtmlBody html={html} leftOut={printBody.data?.left_out ?? 0} options={options} />;
+    }
+  }
+  // Text-only mail, or no print body from this core: the text prints.
+  return <TextBody text={body.text} options={options} />;
 }
 
 /** One message: headers, text, attachments. */
@@ -467,6 +582,22 @@ export function PrintView({ jobId }: { jobId: string }) {
   const ui = useUiStoreApi();
   const fetching = useIsFetching();
   const [reported, setReported] = useState(false);
+  const [held, setHeld] = useState(0);
+  const render = useMemo<PrintRender>(
+    () => ({
+      jobId,
+      hold: () => {
+        setHeld((n) => n + 1);
+        let released = false;
+        return () => {
+          if (released) return;
+          released = true;
+          setHeld((n) => n - 1);
+        };
+      },
+    }),
+    [jobId],
+  );
   usePrintMode();
   const job = useQuery({
     queryKey: printJobKey(jobId),
@@ -475,9 +606,10 @@ export function PrintView({ jobId }: { jobId: string }) {
       (await client.request({ type: "GetPrintJob", job_id: jobId }, "PrintJob")).job,
   });
 
-  // Laid out once the job and everything it shows are loaded.
+  // Laid out once the job and everything it shows are loaded (and the
+  // images of HTML mail decoded).
   useEffect(() => {
-    if (!job.data || fetching > 0 || reported) return;
+    if (!job.data || fetching > 0 || held > 0 || reported) return;
     const frame = requestAnimationFrame(() => {
       setReported(true);
       void client.call({ type: "PrintViewReady", job_id: jobId });
@@ -490,7 +622,7 @@ export function PrintView({ jobId }: { jobId: string }) {
     return () => {
       cancelAnimationFrame(frame);
     };
-  }, [job.data, fetching, reported, client, jobId, ui]);
+  }, [job.data, fetching, held, reported, client, jobId, ui]);
 
   const options = job.data?.options;
   return (
@@ -509,11 +641,13 @@ export function PrintView({ jobId }: { jobId: string }) {
         onClose={closePrintView}
       />
       <div data-part="print.page">
-        {job.isError ? (
-          <Problem error={job.error} />
-        ) : job.data ? (
-          <TargetPrint job={job.data} />
-        ) : null}
+        <PrintRenderContext.Provider value={render}>
+          {job.isError ? (
+            <Problem error={job.error} />
+          ) : job.data ? (
+            <TargetPrint job={job.data} />
+          ) : null}
+        </PrintRenderContext.Provider>
       </div>
     </div>
   );
