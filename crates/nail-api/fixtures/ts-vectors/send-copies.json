@@ -1,0 +1,366 @@
+{
+  "cases": [
+    {
+      "args": [
+        {
+          "account_id": "a1",
+          "attempts": 1,
+          "copies": [],
+          "draft_id": "d1",
+          "error": null,
+          "id": "o1",
+          "identity_id": "i1",
+          "message": null,
+          "recipients": [],
+          "send_at": "2026-12-01T00:00:00Z",
+          "state": "failed",
+          "subject": ""
+        }
+      ],
+      "fn": "partlySent",
+      "out": false
+    },
+    {
+      "args": [
+        {
+          "account_id": "a1",
+          "attempts": 1,
+          "copies": [],
+          "draft_id": "d1",
+          "error": null,
+          "id": "o1",
+          "identity_id": "i1",
+          "message": null,
+          "recipients": [],
+          "send_at": "2026-12-01T00:00:00Z",
+          "state": "failed",
+          "subject": ""
+        }
+      ],
+      "fn": "missingRecipients",
+      "out": []
+    },
+    {
+      "args": [
+        {
+          "account_id": "a1",
+          "attempts": 1,
+          "copies": [
+            {
+              "error": null,
+              "kind": "visible",
+              "message": null,
+              "recipients": [
+                "ann@example.com"
+              ],
+              "state": "sent"
+            }
+          ],
+          "draft_id": "d1",
+          "error": null,
+          "id": "o1",
+          "identity_id": "i1",
+          "message": null,
+          "recipients": [],
+          "send_at": "2026-12-01T00:00:00Z",
+          "state": "failed",
+          "subject": ""
+        }
+      ],
+      "fn": "partlySent",
+      "out": false
+    },
+    {
+      "args": [
+        {
+          "account_id": "a1",
+          "attempts": 1,
+          "copies": [
+            {
+              "error": null,
+              "kind": "visible",
+              "message": null,
+              "recipients": [
+                "ann@example.com"
+              ],
+              "state": "sent"
+            }
+          ],
+          "draft_id": "d1",
+          "error": null,
+          "id": "o1",
+          "identity_id": "i1",
+          "message": null,
+          "recipients": [],
+          "send_at": "2026-12-01T00:00:00Z",
+          "state": "failed",
+          "subject": ""
+        }
+      ],
+      "fn": "missingRecipients",
+      "out": []
+    },
+    {
+      "args": [
+        {
+          "account_id": "a1",
+          "attempts": 1,
+          "copies": [
+            {
+              "error": null,
+              "kind": "visible",
+              "message": null,
+              "recipients": [
+                "ann@example.com",
+                "bob@example.org"
+              ],
+              "state": "sent"
+            },
+            {
+              "error": null,
+              "kind": "bcc",
+              "message": null,
+              "recipients": [
+                "cy@example.net"
+              ],
+              "state": "failed"
+            }
+          ],
+          "draft_id": "d1",
+          "error": null,
+          "id": "o1",
+          "identity_id": "i1",
+          "message": null,
+          "recipients": [],
+          "send_at": "2026-12-01T00:00:00Z",
+          "state": "failed",
+          "subject": ""
+        }
+      ],
+      "fn": "partlySent",
+      "out": true
+    },
+    {
+      "args": [
+        {
+          "account_id": "a1",
+          "attempts": 1,
+          "copies": [
+            {
+              "error": null,
+              "kind": "visible",
+              "message": null,
+              "recipients": [
+                "ann@example.com",
+                "bob@example.org"
+              ],
+              "state": "sent"
+            },
+            {
+              "error": null,
+              "kind": "bcc",
+              "message": null,
+              "recipients": [
+                "cy@example.net"
+              ],
+              "state": "failed"
+            }
+          ],
+          "draft_id": "d1",
+          "error": null,
+          "id": "o1",
+          "identity_id": "i1",
+          "message": null,
+          "recipients": [],
+          "send_at": "2026-12-01T00:00:00Z",
+          "state": "failed",
+          "subject": ""
+        }
+      ],
+      "fn": "missingRecipients",
+      "out": [
+        "cy@example.net"
+      ]
+    },
+    {
+      "args": [
+        {
+          "account_id": "a1",
+          "attempts": 1,
+          "copies": [
+            {
+              "error": null,
+              "kind": "visible",
+              "message": null,
+              "recipients": [
+                "ann@example.com"
+              ],
+              "state": "failed"
+            },
+            {
+              "error": null,
+              "kind": "bcc",
+              "message": null,
+              "recipients": [
+                "cy@example.net"
+              ],
+              "state": "sent"
+            },
+            {
+              "error": null,
+              "kind": "bcc",
+              "message": null,
+              "recipients": [
+                "dee@example.net"
+              ],
+              "state": "pending"
+            }
+          ],
+          "draft_id": "d1",
+          "error": null,
+          "id": "o1",
+          "identity_id": "i1",
+          "message": null,
+          "recipients": [],
+          "send_at": "2026-12-01T00:00:00Z",
+          "state": "failed",
+          "subject": ""
+        }
+      ],
+      "fn": "partlySent",
+      "out": true
+    },
+    {
+      "args": [
+        {
+          "account_id": "a1",
+          "attempts": 1,
+          "copies": [
+            {
+              "error": null,
+              "kind": "visible",
+              "message": null,
+              "recipients": [
+                "ann@example.com"
+              ],
+              "state": "failed"
+            },
+            {
+              "error": null,
+              "kind": "bcc",
+              "message": null,
+              "recipients": [
+                "cy@example.net"
+              ],
+              "state": "sent"
+            },
+            {
+              "error": null,
+              "kind": "bcc",
+              "message": null,
+              "recipients": [
+                "dee@example.net"
+              ],
+              "state": "pending"
+            }
+          ],
+          "draft_id": "d1",
+          "error": null,
+          "id": "o1",
+          "identity_id": "i1",
+          "message": null,
+          "recipients": [],
+          "send_at": "2026-12-01T00:00:00Z",
+          "state": "failed",
+          "subject": ""
+        }
+      ],
+      "fn": "missingRecipients",
+      "out": [
+        "ann@example.com",
+        "dee@example.net"
+      ]
+    },
+    {
+      "args": [
+        {
+          "account_id": "a1",
+          "attempts": 1,
+          "copies": [
+            {
+              "error": null,
+              "kind": "visible",
+              "message": null,
+              "recipients": [
+                "ann@example.com"
+              ],
+              "state": "pending"
+            },
+            {
+              "error": null,
+              "kind": "bcc",
+              "message": null,
+              "recipients": [
+                "cy@example.net"
+              ],
+              "state": "failed"
+            }
+          ],
+          "draft_id": "d1",
+          "error": null,
+          "id": "o1",
+          "identity_id": "i1",
+          "message": null,
+          "recipients": [],
+          "send_at": "2026-12-01T00:00:00Z",
+          "state": "failed",
+          "subject": ""
+        }
+      ],
+      "fn": "partlySent",
+      "out": false
+    },
+    {
+      "args": [
+        {
+          "account_id": "a1",
+          "attempts": 1,
+          "copies": [
+            {
+              "error": null,
+              "kind": "visible",
+              "message": null,
+              "recipients": [
+                "ann@example.com"
+              ],
+              "state": "pending"
+            },
+            {
+              "error": null,
+              "kind": "bcc",
+              "message": null,
+              "recipients": [
+                "cy@example.net"
+              ],
+              "state": "failed"
+            }
+          ],
+          "draft_id": "d1",
+          "error": null,
+          "id": "o1",
+          "identity_id": "i1",
+          "message": null,
+          "recipients": [],
+          "send_at": "2026-12-01T00:00:00Z",
+          "state": "failed",
+          "subject": ""
+        }
+      ],
+      "fn": "missingRecipients",
+      "out": [
+        "ann@example.com",
+        "cy@example.net"
+      ]
+    }
+  ]
+}

@@ -17229,6 +17229,17 @@
       "source": null
     },
     {
+      "selector": "print.left-out",
+      "states": [],
+      "conditions": [],
+      "ancestors": [],
+      "declarations": {
+        "font-style": "italic",
+        "color": "var(--nail-color-fg-muted)"
+      },
+      "source": null
+    },
+    {
       "selector": "print.attachments",
       "states": [],
       "conditions": [],
@@ -20026,6 +20037,85 @@
         "outline": "2px solid var(--nail-color-focus-ring)",
         "outline-offset": "2px",
         "border-radius": "var(--nail-radius-sm)"
+      },
+      "source": null
+    },
+    {
+      "selector": "outbox.item",
+      "states": [],
+      "conditions": [
+        {
+          "key": "partly-sent",
+          "value": "true"
+        }
+      ],
+      "ancestors": [],
+      "declarations": {
+        "border-left": "4px solid var(--nail-color-warning)"
+      },
+      "source": null
+    },
+    {
+      "selector": "sending.notice",
+      "states": [],
+      "conditions": [],
+      "ancestors": [],
+      "declarations": {
+        "display": "flex",
+        "flex-direction": "column",
+        "gap": "var(--nail-space-xs)",
+        "padding": "var(--nail-space-sm)",
+        "border-left": "3px solid var(--nail-color-warning)",
+        "border-radius": "var(--nail-radius-sm)",
+        "background-color": "var(--nail-color-bg-raised)"
+      },
+      "source": null
+    },
+    {
+      "selector": "sending.notice.text",
+      "states": [],
+      "conditions": [],
+      "ancestors": [],
+      "declarations": {
+        "margin": "0",
+        "font-size": "var(--nail-font-size-sm)",
+        "overflow-wrap": "anywhere"
+      },
+      "source": null
+    },
+    {
+      "selector": "sending.notice.hint",
+      "states": [],
+      "conditions": [],
+      "ancestors": [],
+      "declarations": {
+        "margin": "0",
+        "font-size": "var(--nail-font-size-sm)",
+        "color": "var(--nail-color-fg-muted)"
+      },
+      "source": null
+    },
+    {
+      "selector": "sending.notice.error",
+      "states": [],
+      "conditions": [],
+      "ancestors": [],
+      "declarations": {
+        "margin": "0",
+        "font-size": "var(--nail-font-size-sm)",
+        "color": "var(--nail-color-danger)"
+      },
+      "source": null
+    },
+    {
+      "selector": "sending.notice.actions",
+      "states": [],
+      "conditions": [],
+      "ancestors": [],
+      "declarations": {
+        "display": "flex",
+        "flex-wrap": "wrap",
+        "gap": "var(--nail-space-sm)"
       },
       "source": null
     }

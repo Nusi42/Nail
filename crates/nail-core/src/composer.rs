@@ -414,7 +414,7 @@ impl Service {
             let id = id.clone();
             tokio::task::spawn_blocking(move || -> Result<Vec<DraftAttachment>> {
                 Ok(match service.readable_message(&id)? {
-                    Some(raw) => service.copy_attachments(&raw, true)?,
+                    Some(raw) => service.copy_attachments(&raw)?,
                     None => Vec::new(),
                 })
             })
@@ -452,15 +452,10 @@ impl Service {
     }
 
     /// Copies the attachments of a raw message into the blob store as
-    /// draft attachments (blocking). `inline`: the parts its HTML body
-    /// shows keep their `Content-ID`, so the draft's HTML still shows them
-    /// (a continued draft, a forward); otherwise every part is a plain
-    /// attachment.
-    pub(crate) fn copy_attachments(
-        &self,
-        raw: &[u8],
-        inline: bool,
-    ) -> Result<Vec<DraftAttachment>> {
+    /// draft attachments (blocking). The parts its HTML body shows keep
+    /// their `Content-ID`, so the draft's HTML still shows them (a continued
+    /// draft, a forward); every other part is a plain attachment.
+    pub(crate) fn copy_attachments(&self, raw: &[u8]) -> Result<Vec<DraftAttachment>> {
         let blobs = self.blobs();
         let mut out = Vec::new();
         for index in 0.. {
@@ -477,9 +472,7 @@ impl Service {
                 mime: content.info.mime.clone(),
                 size: content.data.len() as u64,
                 blob: blob.as_str().to_owned(),
-                content_id: content
-                    .content_id
-                    .filter(|_| inline && content.info.shown_in_body),
+                content_id: content.content_id.filter(|_| content.info.shown_in_body),
             });
         }
         Ok(out)

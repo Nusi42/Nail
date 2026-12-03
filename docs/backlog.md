@@ -19,19 +19,16 @@ Decided for v1.0 (2026-12-02); the rest of this file waits until after v1.0 unle
 
 | Item | What is missing | Source | Size |
 | --- | --- | --- | --- |
-| Snooze across installations | Snoozes are per installation: two installations on one account whose hidden folders share a name return each other's snoozed mail to the Inbox. | plan.md M2c follow-ups | M |
-| Partial sends | When a Bcc copy fails after the visible copy went out, a retry sends the visible copy again. | plan.md M2a follow-ups (ADR 0034) | M |
 | Sieve while uploads fail | A rule edited while uploads fail runs in its old form on the server. | plan.md M2c follow-ups | M |
 | Atomic IMAP moves between accounts | Moves between IMAP accounts can duplicate a message (never lose it). (check) | plan.md "Carried items not in M2" | M |
 | Other write failures in the summary | Failures of folder, Gmail label and Exchange writes are not in `OpsSummary.failed`; bulk Retry / Dismiss act on message writes only. | plan.md R4 follow-ups (ADR 0231) | M |
 | MAPI registry values | Confirm which values the Windows MAPI stub reads (`DLLPathEx` vs `DLLPath`, HKCU vs HKLM default client) with a real `mapi32.dll` call. | plan.md M4b follow-ups (ADR 0088) | S |
 | MAPI install option | The NSIS MAPI option's elevated step runs only with a UAC prompt; updates do not refresh that copy. | plan.md M4b follow-ups (ADR 0089) | M |
 
-### Printing, S/MIME revocation and MCP attachments
+### S/MIME revocation and MCP attachments
 
 | Item | What is missing | Source | Size |
 | --- | --- | --- | --- |
-| Printing HTML mail | Print to PDF handles plain text only; HTML mail needs a measurable same-origin render. | plan.md M4c follow-ups (ADR 0099) | M |
 | Encrypted attachments over MCP | Attachments of encrypted mail are served from the raw (encrypted) message even with the `encrypted` grant. (check) | plan.md M2a follow-ups (ADR 0034) | M |
 | S/MIME revocation | No revocation checking for S/MIME certificates. | plan.md "Carried items not in M2" | M |
 
@@ -39,8 +36,6 @@ Decided for v1.0 (2026-12-02); the rest of this file waits until after v1.0 unle
 
 | Item | What is missing | Source | Size |
 | --- | --- | --- | --- |
-| Plain text in High contrast | The plain-text reader double-wraps 72-character lines at 1280 px. (check) | plan.md M5b follow-ups | S |
-| Forwarding HTML with inline images | Forwards of HTML mail with inline images do not load previews. (check) | plan.md M2c follow-ups | S |
 | System keywords in rule conditions | Rule conditions still test the raw keyword set, so a hand-written `tag "$Junk"` keeps matching (pickers never offer it); decide whether conditions ignore system keywords too. | plan.md R11 follow-ups (ADR 0270) | S |
 | Event editor date line | In the compact event editor some shorter dates ("Tue, Dec 1, 2026", "Fri, Oct 2, 2026") leave a gap beside the time-zone select that the responsive check reports (`undersized-control`); the e2e sweep (`p1-windows` "pim") runs at a fixed date. | plan.md R8 review | S |
 | Free-time days | The free-time view lists days by the locale's weekend, while the core cuts by the preferences' work days. | plan.md R8 follow-ups (ADR 0252) | S |
@@ -59,9 +54,13 @@ The Google test account and the Outlook.com account in "Real-account and real-se
 
 | Item | What is missing | Source | Size |
 | --- | --- | --- | --- |
-| Tag line facts in the list | `MessageSummary` has no attachment count, invitation or warning fields for the row's tag line (needs a store migration). | plan.md M5a, M5b follow-ups | M |
-| Tag states for a whole list | The label window shows no tag states when the whole list is selected. | plan.md R5 follow-ups (ADR 0237) | M |
-| Link actions in the reader | No `LinkActionMenu` in the reader: links live in the sandboxed frame (documented). | plan.md M4a follow-ups (ADR 0084) | M |
+| Tag line facts of headers-only rows | Headers-only rows (and encrypted mail) show an unknown attachment count until the body arrives; IMAP `BODYSTRUCTURE` and the Graph / EWS attachment and meeting fields would fill it from the server's structure. | plan.md R12 follow-ups (ADR 0272) | M |
+| Label windows over a whole list | The Gmail / Exchange label windows name the selected message's subject when the whole list is targeted, and a failed `GetTagStates` (an older core) shows every box unchecked without an error line. | plan.md R12 follow-ups (ADR 0275) | S |
+| Flowed plain text | The plain-text reflow measures hard lines; it does not read `format=flowed`, which the core does not mark yet. | plan.md R12 follow-ups (ADR 0275) | S |
+| Message-ID across send retries | A retry builds the message again, so a Bcc copy sent by a retry gets a new Message-ID; storing it with the draft or the outbox entry would keep it. | plan.md R12 follow-ups (ADR 0273) | S |
+| Snooze keyword support on IMAP | The sweep trusts an IMAP server to keep keywords when some message in the hidden folder carries `$Snoozed` or a wake-time keyword; reading `PERMANENTFLAGS` would be exact. | plan.md R12 follow-ups (ADR 0273) | S |
+| Two installations waking at once | Both queue the wake writes; check that replay treats the message the other one moved as done, not as a failed operation. | plan.md R12 follow-ups (ADR 0273) | S |
+| Wake-time labels and categories | Gmail and Exchange map each wake time to a label or category; empty ones may pile up on the server. | plan.md R12 follow-ups (ADR 0273) | S |
 
 ## Rules, search and junk
 

@@ -211,6 +211,11 @@ impl MockSmtpServer {
         lock(&self.shared.rejected).insert(address.to_ascii_lowercase(), (code, text.to_owned()));
     }
 
+    /// Accepts `RCPT TO:<address>` again after [`Self::reject_recipient`].
+    pub fn accept_recipient(&self, address: &str) {
+        lock(&self.shared.rejected).remove(&address.to_ascii_lowercase());
+    }
+
     /// Accepts `token` for `user` with `XOAUTH2` / `OAUTHBEARER` from now on.
     pub fn add_oauth_token(&self, user: &str, token: &str) {
         lock(&self.shared.oauth_tokens).push((user.to_owned(), token.to_owned()));
@@ -757,6 +762,8 @@ mod tests {
             "550 5.1.1 No such user"
         );
         assert!(c.send("RCPT TO:<b@y>").await[0].starts_with("250"));
+        server.accept_recipient("NOBODY@y");
+        assert!(c.send("RCPT TO:<nobody@y>").await[0].starts_with("250"));
         assert!(c.send("DATA").await[0].starts_with("354"));
         assert!(c.send("0123456789abc\r\n.").await[0].starts_with("552"));
         assert_eq!(server.messages().len(), 0);

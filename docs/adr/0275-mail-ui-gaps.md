@@ -1,4 +1,4 @@
-# 0273 — R12 P4: tag line wording, list tag states, partial-send notice, reader link actions, plain-text reflow
+# 0275 — Tag line wording, list tag states, partial-send notice, reader link actions, plain-text reflow
 
 Status: accepted (2026-12-03)
 

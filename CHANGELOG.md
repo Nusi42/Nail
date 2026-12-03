@@ -25,6 +25,47 @@ decisions behind each change are in [`docs/adr/`](docs/adr/).
 - `GetPrintMessage` returns a self-contained print body of HTML mail.
 - The core answers the new requests `unsupported` until they land.
 
+### Added — tag line facts and tag states for a list (ADR 0272)
+
+- Every engine stores the tag line's facts through one core step
+  (`ingest::summary_facts`): the attachment count, the invitation's iTIP
+  method and the most serious reader warning. Headers-only rows and
+  encrypted mail store the header facts only; rows from before schema v30
+  are filled once at start-up from their stored bodies.
+- `GetTagStates` answers for every target set, a whole list included,
+  counted in one store query; remote sessions count within their grant.
+
+### Added — partial sends and snoozes across installations (ADR 0273)
+
+- The outbox sends each copy once: a retry (`RetrySend`, or the automatic
+  retry after a temporary failure) sends only the copies that did not go
+  out, a refused copy no longer stops the others, and the error names the
+  recipients who did not get the message. `DismissSend` gives the rest up.
+- A snooze sets `$NailSnoozeUntil-<seconds>` next to `$Snoozed`; every
+  installation follows another installation's snoozes and new times, and
+  the sweep returns only mail with neither the keyword nor a local snooze.
+
+### Added — HTML printing and inline images in forwards (ADR 0274)
+
+- `GetPrintMessage` renders the reader's HTML self-contained (inline and
+  allowed remote images as `data:` URLs, at most 25 MiB, the rest counted
+  in `left_out`); the print view shows it in a shadow root.
+- Forwards keep the inline images' `Content-ID`, so the sent forward
+  carries them in `multipart/related`; a new forward with inline images is
+  saved once so the composer shows them.
+
+### Added — the mail UI of R12 (ADR 0275)
+
+- Rows show the attachment count, the invitation's method and the warning
+  from the summary; the label and category windows use `GetTagStates`.
+- The outbox and the status bar name the recipients of a partly sent
+  message, with **Send the rest** (`RetrySend`) and **Don't send to them**
+  (`DismissSend`).
+- The reader's link and address menus list matching plug-in link actions.
+- Plain text that does not fit the reader is reflowed (quotes, lists and
+  signatures keep their breaks).
+- Test controls `smtp-reject` / `smtp-accept` for the demo SMTP server.
+
 ## [0.8.16] — 2026-12-02
 
 ### Added — polish, About fixes and stable tests, contract (ADR 0269)

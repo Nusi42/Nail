@@ -268,15 +268,31 @@ export interface Row extends RowRef {
   child?: ConversationMessage;
 }
 
+type FactFields = Pick<MessageSummary, "attachment_count" | "invitation" | "warning">;
+
+/**
+ * The tag line's part from the summary facts (R12, ADR 0272). A known count
+ * decides the attachment tag (0 = only images the body shows); an unknown
+ * one (headers-only rows, encrypted mail) falls back to the plain marker.
+ */
+function factTags(
+  hasAttachments: boolean,
+  facts: FactFields,
+): Pick<RowTags, "attachments" | "attachmentCount" | "invitation" | "warning"> {
+  const count = facts.attachment_count ?? null;
+  return {
+    attachments: count === null ? hasAttachments : count > 0,
+    attachmentCount: count,
+    invitation: facts.invitation ?? null,
+    warning: facts.warning ?? null,
+  };
+}
+
 /** The tag line of a message row. */
 export function messageTags(m: MessageSummary): RowTags {
-  // R12 (ADR 0272): the summary's tag line facts.
   return {
     accountIds: [m.account_id],
-    attachments: m.has_attachments || (m.attachment_count ?? 0) > 0,
-    attachmentCount: m.attachment_count ?? null,
-    invitation: m.invitation ?? null,
-    warning: m.warning ?? null,
+    ...factTags(m.has_attachments, m),
     flagged: m.flags.flagged,
     labels: m.tags,
   };
@@ -317,10 +333,7 @@ export function threadRow(thread: ThreadSummary): Row {
     from: threadSender(thread),
     tags: {
       accountIds: thread.account_ids,
-      attachments: thread.has_attachments || (thread.attachment_count ?? 0) > 0,
-      attachmentCount: thread.attachment_count ?? null,
-      invitation: thread.invitation ?? null,
-      warning: thread.warning ?? null,
+      ...factTags(thread.has_attachments, thread),
       flagged: thread.flagged,
       labels: latest?.tags ?? [],
     },

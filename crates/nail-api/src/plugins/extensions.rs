@@ -155,9 +155,9 @@ impl PluginAttachmentActionDef {
     }
 }
 
-/// An action for links (`contributes.linkActions`). The reader does not
-/// offer link actions yet (links sit in its sandboxed frame): they are
-/// declared and testable, but users cannot pick them in this version.
+/// An action for links (`contributes.linkActions`). The link and address
+/// menus of the reader list the matching link actions in their plug-in
+/// slot, under the plug-in's name.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct PluginLinkActionDef {

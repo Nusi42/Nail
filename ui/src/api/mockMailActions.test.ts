@@ -215,6 +215,16 @@ describe("whole lists in the mock core (R5, ADR 0235)", () => {
     expect(result.batch_id).not.toBeNull();
   });
 
+  it("echoes a given as_of mark, like the core (R12)", async () => {
+    const { client } = setup();
+    const { as_of: asOf } = await resolution(client, [inboxList()]);
+    expect(asOf).not.toBeNull();
+    const again = await resolution(client, [{ ...inboxList(), as_of: asOf }]);
+    expect(again.as_of).toBe(asOf);
+    // Without a mark the answer takes a new one.
+    expect((await resolution(client, [inboxList()])).as_of).not.toBe(asOf);
+  });
+
   it("counts each conversation of a search list once, like the core", async () => {
     const { client, added } = setup();
     // Everywhere: the conversation's Inbox and Sent messages are hits of

@@ -66,8 +66,8 @@ installation wake the mail on time.
    snoozed until that time, whether it set the snooze or not (it may record a local snooze for it when sync
    sees it), and wakes it then; the first installation to wake it moves it back, the others see it gone. The
    sweep returns a message to the Inbox at once only when it has neither the keyword nor a local snooze (a snooze
-   lost to an older version), and only where the server stores keywords (IMAP `PERMANENTFLAGS` with `\*` for the
-   hidden folder, Gmail, Exchange); elsewhere other installations' snoozes cannot be told from lost ones, so the
+   lost to an older version), and only where the server stores keywords (Gmail, Exchange; on IMAP when some
+   message in the hidden folder carries `$Snoozed` or a wake-time keyword, ADR 0273); elsewhere other installations' snoozes cannot be told from lost ones, so the
    sweep leaves such mail listed under Snoozed. Snoozes set by versions before R12 carry no keyword: until every
    installation runs R12 they behave as before.
 3. **No migration.** The local `snoozed_messages` table is unchanged.
@@ -84,13 +84,23 @@ installation wake the mail on time.
    A conversation folds its messages' facts newest first with `SummaryFacts::merge` (counts add up, the newest
    invitation, the most serious warning).
 2. **Store.** Columns `messages.attachment_count`, `invitation`, `warning` (**schema v30**, `NULL` = unknown /
-   none). Rows stored before v30 stay unknown until their body arrives again; P1 may add a backfill from stored
-   bodies to the v30 entry.
+   none). The v30 migration stays SQL-only. Rows stored before v30 that have a stored body get their facts in the
+   core's start-up maintenance (`ingest::backfill_facts`, run from `search::run_maintenance`, through
+   `Store::messages_missing_facts(after_rowid, limit)` and `Store::set_summary_facts`): each row is filled once,
+   and a sync that wrote facts first wins. Headers-only rows get their facts when the body arrives
+   (`Store::attach_body` takes the facts). Encrypted mail (multipart/encrypted, S/MIME enveloped, inline PGP)
+   stores the header facts only (unknown count, the sender check), because sync never decrypts.
 3. **Engines.** With a stored body (IMAP and POP3 full sync, local mail, Gmail `raw`, Graph / EWS MIME) the
    facts come from `nail-mime`'s parse, the same the reader uses. Headers-only rows use the server's structure
    where there is one (IMAP `BODYSTRUCTURE`, Gmail `payload.parts`, Graph `hasAttachments` /
    `meetingMessageType`, EWS `HasAttachments` / meeting item classes) or what the headers tell (`Content-Type:
    text/calendar; method=…`, the sender check), and fill the rest when the body arrives.
+   As built, one core function fills the facts for every engine: `ingest::summary_facts(raw, parsed,
+   headers_only)`, called in the parallel prepare step and for bodies fetched on demand. For a full body the
+   invitation is the method `nail_itip::find_itip` reads (`METHOD` before the `method` parameter, as on the
+   invitation card). Headers-only rows use only what the headers tell; the server's structure (IMAP
+   `BODYSTRUCTURE`, Graph / EWS attachment and meeting fields) is a follow-up, so such a row shows an unknown
+   count, and the UI falls back to the plain attachment marker, until its body arrives.
 
 ### 4. Tag states for a whole list (`nail_api::mail_actions`)
 

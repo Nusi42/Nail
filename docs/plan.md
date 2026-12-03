@@ -2245,6 +2245,36 @@ vectors `tag-states.json`); `GetPrintMessage` (a self-contained print body rende
 answers the four new requests `unsupported` until the packages land; R10 offers placed plug-in commands in the link
 menu but not `linkActions` (P4). Mocks, texts, the `sending` UI slot and the 0.8.17 release slots.
 
+*Status (P1):* done (ADR 0272 §3). Every engine stores the facts through `ingest::summary_facts` (the invitation
+from `nail_itip::find_itip`, as on the invitation card); headers-only rows and encrypted mail store header facts
+only; rows from before v30 are filled once at start-up from their stored bodies (`ingest::backfill_facts`).
+`GetTagStates` resolves targets like a tag change (shared helpers in `mail_actions.rs`) and counts in one store
+query.
+
+*Status (P2):* done (ADR 0273). Copies are recorded before and after each one goes out; a retry sends only the
+missing copies, a refused copy no longer stops the others, and the once-only steps (Sent copy, answered flag,
+draft deletion, on-send rules, `message.sent`) run with the first copy out. Snoozes set the wake-time keyword;
+every installation follows the others' snoozes and new times, and the sweep spares mail with the keyword. Two
+real cores against one mock IMAP server never wake each other's mail (`tests/snooze_restart.rs`).
+
+*Status (P3):* done (ADR 0274). `GetPrintMessage` renders the reader's HTML self-contained; the print view shows it
+in a shadow root and reports ready after every image decoded; desktop PDF and web print alike. Forwards were
+broken (inline images lost their `Content-ID`) and are fixed.
+
+*Status (P4):* done (ADR 0275). Tag line wording, `GetTagStates` in the label / category windows, the partial-send
+notice in the outbox and the status bar, plug-in link actions in the reader's link and address menus, and plain
+text in High contrast (it still wrapped twice at 1280 px; now reflowed where a hard line does not fit).
+
+*Status (integration):* done. ADRs renumbered 0273 (P2), 0274 (P3), 0275 (P4); ADR 0272 records P1's backfill and
+the one facts function. A known attachment count of 0 hides the attachment tag, an unknown one keeps the marker.
+A new forward with inline images is saved once so the composer previews them. The mock echoes a given `as_of`
+like the core; the TS reading of send copies is pinned by vectors `send-copies.json`; demo controls `smtp-reject` /
+`smtp-accept` and e2e `r12-p4-sending` cover a partly sent message end to end. `copy_attachments` lost its
+always-true parameter. Follow-ups (in `docs/backlog.md`): headers-only rows from the server's structure (IMAP
+`BODYSTRUCTURE`, Graph / EWS fields), list-aware wording and an error line in the Gmail / Exchange label windows,
+`format=flowed`, one Message-ID across send retries, `PERMANENTFLAGS` for the IMAP keyword check, two
+installations waking at once, empty wake-time labels and categories.
+
 ## 11. Later milestones (outline; each gets a detailed section before it starts)
 
 - **M2:** detailed in section 7.

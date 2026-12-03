@@ -43,7 +43,7 @@ Under Settings → Agents (MCP), **What it may change** grants the writing permi
 
 - Plug-ins that check messages you open can show a **note above the message** or a **badge** in its header. Each one names the plug-in; plug-ins never change the message itself.
 - Plug-ins can **preview attachments** (for example a CSV file as a table); the preview names the plug-in that drew it.
-- Attachments can have **plug-in actions** in their menu. (Plug-ins can already declare actions for links, but the reader does not offer them yet.)
+- Attachments can have **plug-in actions** in their menu, and so can links and addresses in a message: their menu lists the actions of the plug-ins that handle that link, under the plug-in's name.
 - In the composer, **Plug-in actions** insert or change text, and **Insert block** adds a block a plug-in turns into formatted content when the message is sent. When a plug-in or an agent edits your draft, Nail says who did it.
 
 ## When a plug-in stops a message

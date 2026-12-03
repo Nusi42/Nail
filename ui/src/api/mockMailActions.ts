@@ -170,6 +170,16 @@ function markNow(d: MockData): string {
   return mark;
 }
 
+/**
+ * The `as_of` mark of an answer about `targets` (`mail_actions::answer_mark`):
+ * a list's own mark, else a new one; `null` without a list.
+ */
+function answerMark(d: MockData, targets: readonly MessageTarget[]): string | null {
+  const lists = targets.flatMap((t) => (t.kind === "list" ? [t] : []));
+  if (lists.length === 0) return null;
+  return lists.find((l) => l.as_of !== null)?.as_of ?? markNow(d);
+}
+
 /** The rows of a whole list as the targets they stand for (`Service::mail_list_rows`). */
 function listRows(d: MockData, list: MailList): RowTarget[] | Response {
   switch (list.source) {
@@ -653,7 +663,7 @@ export function answerMailAction(core: MockCore, request: MailActionRequest): Re
           messages: resolved.messages.length,
           account_ids: [...new Set(resolved.messages.map((m) => m.account_id))],
           conversations: resolved.conversations,
-          as_of: list ? markNow(core.data) : null,
+          as_of: answerMark(core.data, request.targets),
         },
       };
     }
@@ -665,12 +675,11 @@ export function answerMailAction(core: MockCore, request: MailActionRequest): Re
     case "GetTagStates": {
       const resolved = resolve(core, request.targets, { type: "tags", add: [], remove: [] }, false);
       if ("type" in resolved) return resolved;
-      const list = request.targets.some((t) => t.kind === "list");
       return {
         type: "TagStates",
         counts: countTagStates(
           resolved.messages.map((m) => m.tags),
-          list ? markNow(core.data) : null,
+          answerMark(core.data, request.targets),
         ),
       };
     }

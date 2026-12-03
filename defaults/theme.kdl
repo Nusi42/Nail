@@ -4017,6 +4017,7 @@ theme "default" mode="system" {
     part "print.text" { margin 0; white-space "pre-wrap"; overflow-wrap "anywhere"; font-family "$font.reader"; }
     part "print.quote" { margin 0; padding-left "$space.sm"; border-left "3px solid $color.border"; color "$color.fg-muted"; white-space "pre-wrap"; }
     part "print.quote-omitted" { font-style "italic"; color "$color.fg-muted"; }
+    part "print.left-out" { font-style "italic"; color "$color.fg-muted"; }
     part "print.attachments" { font-size "$font-size.sm"; }
     part "print.attachments.list" { margin 0; padding-left "$space.lg"; }
     part "print.attachment" { overflow-wrap "anywhere"; }

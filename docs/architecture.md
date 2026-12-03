@@ -1995,10 +1995,38 @@ The contract, integration and review notes of each wave, in short; the ADRs name
   `api/mockMailActions.ts` (`GetTagStates`), `api/mockOutbox.ts` (copies, `behaviour.refusedBcc`),
   `features/print/mock.ts`; UI slot `features/sending` (`locales/*/sending.ftl`); rows read the typed facts
   (`widgets/MessageList.tsx` `messageTags` / `threadRow`).
-- P3 printing and forwarding (ADR 0273): `nail-core` `print.rs` answers `GetPrintMessage` (membership in the job,
+- P3 printing and forwarding (ADR 0274): `nail-core` `print.rs` answers `GetPrintMessage` (membership in the job,
   the reader's HTML from `message_body`, signed `nail-proxy:` tokens served by `Service::remote_proxy` and embedded
   only with `PrintOptions::remote_images`), `print/render.rs` (finding `data:` / `nail-proxy:` references, the
   25 MiB budget, `left_out`); `features/print/PrintView.tsx` `HtmlBody` (shadow root with a `body` element,
   inert clicks, ready after `img.decode()`), part `print.html` in `PRINT_BASE_CSS`, `print.left-out`; forwards
   keep inline parts' `Content-ID` (`composer.rs` `original_message`). Tests: `nail-core` `tests/r12_print.rs`,
   `features/print/htmlPrint.test.tsx`, e2e `r12-p3-print.spec.ts` (web) and `desktop-m4c.spec.ts` (PDF).
+- P1 tag line facts and tag states (ADR 0272): one core function fills the facts for every engine,
+  `nail-core` `ingest::summary_facts(raw, parsed, headers_only)`, in the parallel prepare step and for bodies
+  fetched on demand (`Store::attach_body` takes the facts); `nail-mime` `ParsedMessage::summary_facts` /
+  `header_facts`, `links::warnings_of` (the one warnings rule); the invitation of a full body is
+  `nail_itip::find_itip(raw)`'s method. Encrypted mail and headers-only rows store header facts only (unknown
+  count). Rows from before v30 are filled at start-up: `search::run_maintenance` → `ingest::backfill_facts` →
+  `Store::messages_missing_facts(after_rowid, limit)` / `Store::set_summary_facts`. Tag states:
+  `Service::tag_states` → `mail_actions.rs` `resolve_tag_reach` (shared with `ResolveMailTargets`:
+  `check_targets`, `resolve_reach`, `fresh_mark`, `answer_mark`) → `nail-store` `tag_states.rs`
+  `Store::tag_state_counts` (one `json_each` query, then `TagStateCounts::count`).
+- P2 partial sends and shared snoozes (ADR 0273): `crypto::secure_outgoing` returns each message with its
+  `SendCopyKind`; `outbox.rs` builds the message again per attempt and `send_copies::plan_copies` skips copies
+  already sent (`SendCopy::same_copy`); copies are recorded before and after each copy
+  (`nail-store` `send_copies.rs` `record_send_copies`, `finish_send_with_copies`, `dismiss_send`); the Sent copy,
+  answered flag, draft deletion, address collection, on-send rules and `message.sent` run once, with the first
+  copy out. `RetrySend` / `DismissSend` in `nail-core` `send_copies.rs`; `CancelSend` refuses an entry with a copy
+  out. Snooze: `nail-triage` sets / replaces / removes the wake-time keyword (`adopt`, `retime`); `snooze.rs`
+  `follow_other_installations` reads `Store::hidden_folder_messages` on every poll, `rebind_moved` forgets a snooze
+  another installation woke. Tests: `tests/security.rs` (refused Bcc copy), `tests/snooze_restart.rs` (two cores).
+- P4 mail UI (ADR 0275): `widgets/MessageList.tsx` `factTags` (a known count decides the attachment tag, an
+  unknown one falls back to the marker); `features/mail-actions/tags.ts` on `GetTagStates` for every target set;
+  `features/sending` `copies.ts` (`partlySent` / `missingRecipients`, pinned by vectors `send-copies.json`) and
+  `PartialSendNotice.tsx` (outbox row and status bar; "Send now" of a failed entry is `RetrySend`); the link and
+  address menus' `slot "plugins"` lists matching `linkActions` (`features/menus` `pluginSlot.ts`, menu-only action
+  `link.plugin-action`); `widgets/ReflowedText.tsx` + `plainReflow.ts` rejoin hard lines that do not fit. A new
+  forward with inline images is saved once so the composer previews them (`features/composer/flows.ts`
+  `previewCopiedImages`). Demo test controls `smtp-reject` / `smtp-accept`. e2e `r12-p4-list`, `r12-p4-reader`,
+  `r12-p4-sending`.

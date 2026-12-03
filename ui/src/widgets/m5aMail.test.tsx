@@ -165,6 +165,16 @@ describe("message list rows (M5a)", () => {
       invitation: "request",
       warning: "attachment",
     });
+    // An unknown count (headers-only rows, encrypted mail) keeps the plain marker.
+    expect(messageTags({ ...base, has_attachments: true })).toMatchObject({
+      attachments: true,
+      attachmentCount: null,
+    });
+    // A known count of 0 means only images the body shows: no attachment tag.
+    expect(messageTags({ ...base, has_attachments: true, attachment_count: 0 })).toMatchObject({
+      attachments: false,
+      attachmentCount: 0,
+    });
   });
 
   it("words the summary's facts on the tag line without loading the message (R12)", async () => {

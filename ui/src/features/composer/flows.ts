@@ -39,7 +39,7 @@ import { sendDraftChecked } from "../plugins/SendVeto";
 import { composerSendBlock, composerSendCrypto } from "../security";
 import { bodyOf, draftKey, fromDraft, richDraftOf } from "./draft";
 import { needsReminder, parseKeywords } from "./reminder";
-import { loadInlinePreviews } from "./inlineImages";
+import { loadInlinePreviews, missingInlineImages } from "./inlineImages";
 import {
   composerOf,
   composerSessions,
@@ -261,11 +261,28 @@ export async function startRichReply(
       },
       "Draft",
     );
-    open(ctx, draft, false, false);
+    const window = open(ctx, draft, false, false);
+    await previewCopiedImages(ctx, draft, window);
   } catch (error) {
     if (!fallsBackToPlain(error)) throw error;
     await openLegacy(ctx, (scratch) => startReply(scratch, messageId, mode));
   }
+}
+
+/**
+ * A forward of HTML mail carries the original's inline images (R12, ADR
+ * 0274). The core serves their bytes only for a saved draft
+ * (`GetDraftAttachment`), so such a new draft is saved once, quietly, and
+ * the previews load from it; without images nothing is saved.
+ */
+async function previewCopiedImages(
+  ctx: ComposeContext,
+  draft: Draft,
+  window: string,
+): Promise<void> {
+  if (draft.mode !== "html" || missingInlineImages(draft, {}).length === 0) return;
+  const id = await saveRich(ctx, { quiet: true, window });
+  if (id !== null) await loadInlinePreviews(ctx, { ...draft, id }, window);
 }
 
 /**

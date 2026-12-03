@@ -1106,7 +1106,7 @@ Link registrations (`ctx.links`).
 
 | Member | Type | Description |
 | --- | --- | --- |
-| `registerAction` | `(name: string, handler: PluginActionHandler) => void` | Registers a link action (`contributes.linkActions`). The reader does not offer link actions yet; test them with the test host. |
+| `registerAction` | `(name: string, handler: PluginActionHandler) => void` | Registers a link action (`contributes.linkActions`). Matching actions appear in the reader's link and address menus. |
 
 ### `PluginLink`
 
@@ -1874,7 +1874,7 @@ An action in the attachment menu (`contributes.attachmentActions`).
 
 ### `PluginLinkActionDef`
 
-An action for links (`contributes.linkActions`). The reader does not offer link actions yet (links sit in its sandboxed frame): they are declared and testable, but users cannot pick them in this version.
+An action for links (`contributes.linkActions`). The link and address menus of the reader list the matching link actions in their plug-in slot, under the plug-in's name.
 
 | Member | Type | Description |
 | --- | --- | --- |

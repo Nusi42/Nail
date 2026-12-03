@@ -13,7 +13,7 @@ import { systemStoreFor } from "../system";
 import { acceptRichDrafts } from "./mock";
 import { AUTOSAVE_MS, richStoreFor, type RichState } from "./store";
 import { loadHtmlEditor, loadMarkdownEditor } from "./lazyEditors";
-import { openRichDraft } from "./flows";
+import { openRichDraft, startRichReply } from "./flows";
 import { activeComposer } from "./sessions";
 import { loadInlinePreviews, missingInlineImages } from "./inlineImages";
 import { must } from "../../test/must";
@@ -425,6 +425,14 @@ describe("drafts from other programs", () => {
 describe("inline images of reopened drafts", () => {
   const PNG = "iVBORw0KGgo=";
 
+  const composeContext = (env: Env) => ({
+    client: env.client,
+    store: env.store,
+    queryClient: env.queryClient,
+    t: (id: string) => id,
+    locale: "en",
+  });
+
   async function savedDraft(env: Env): Promise<string> {
     const { attachment } = await env.client.request(
       {
@@ -481,13 +489,7 @@ describe("inline images of reopened drafts", () => {
     // A new session: nothing is known about the images.
     env.store.setState({ composer: null, windows: [] });
     richStoreFor(env.store).setState({ inlinePreviews: {} });
-    const ctx = {
-      client: env.client,
-      store: env.store,
-      queryClient: env.queryClient,
-      t: (id: string) => id,
-      locale: "en",
-    };
+    const ctx = composeContext(env);
     await openRichDraft(ctx, draftId);
     // M5c: the draft opens in a window of its own.
     const id = activeComposer(env.store.getState().windows) ?? "";
@@ -510,6 +512,66 @@ describe("inline images of reopened drafts", () => {
     });
     // The stored HTML still references the content id.
     expect(own().html).toContain('src="cid:logo1@nail"');
+  });
+
+  it("shows the images a new forward copied from the original (R12)", async () => {
+    const env = composerEnv();
+    env.store.setState({ composer: null, windows: [] });
+    const { attachment } = await env.client.request(
+      {
+        type: "UploadAttachment",
+        filename: "logo.png",
+        mime: "image/png",
+        data: PNG,
+        content_id: "logo1@nail",
+      },
+      "AttachmentUploaded",
+    );
+    // The core's forward of HTML mail: unsaved, with the original's inline image.
+    const send = env.transport.send.bind(env.transport);
+    env.transport.send = async (request) =>
+      request.type === "NewDraft"
+        ? {
+            type: "Draft",
+            draft: {
+              id: null,
+              identity_id: "ada@example.org",
+              to: [],
+              cc: [],
+              bcc: [],
+              subject: "Fwd: With a logo",
+              mode: "html",
+              text: "",
+              html: '<p></p><p><img src="cid:logo1@nail" alt="logo.png"></p>',
+              markdown: null,
+              attachments: [attachment],
+              context: { mode: "forward", message_id: "m1" },
+              signature: "identity",
+              markdown_part: false,
+            },
+          }
+        : send(request);
+    const ctx = composeContext(env);
+    await startRichReply(ctx, "m1", "forward");
+    const id = activeComposer(env.store.getState().windows) ?? "";
+    await waitFor(() => {
+      expect(richStoreFor(env.store, id).getState().inlinePreviews["logo1@nail"]).toBe(
+        `data:image/png;base64,${PNG}`,
+      );
+    });
+    // Saved once, quietly, so the core serves the image's bytes.
+    expect(env.transport.requests.filter((r) => r.type === "SaveDraft")).toHaveLength(1);
+    expect(env.store.getState().composers[id]?.draftId).not.toBeNull();
+  });
+
+  it("saves nothing for a forward without inline images", async () => {
+    const env = composerEnv();
+    env.store.setState({ composer: null, windows: [] });
+    const ctx = composeContext(env);
+    const message = must(env.transport.data.messages[0]);
+    await startRichReply(ctx, message.id, "forward");
+    expect(activeComposer(env.store.getState().windows)).not.toBeNull();
+    expect(env.transport.requests.some((r) => r.type === "SaveDraft")).toBe(false);
   });
 
   it("keeps the alt text when the core does not serve the image", async () => {

@@ -11,7 +11,37 @@ printing HTML mail as you see it.
 
 ### New in 0.8.17
 
+- **Partly sent messages** — an encrypted message goes out as one copy for
+  its To and Cc recipients and one per Bcc recipient. When the server
+  refuses some copies, Nail names who did not get the message, and **Send
+  the rest** sends only their copies: nobody gets it twice. **Don't send to
+  them** gives the rest up. See [the composer](composer.md).
+- **Snoozed mail on several computers** — a snooze's wake time is stored
+  with the message on the server, so every installation of Nail on the same
+  account keeps it hidden until its time, and any of them brings it back.
+  Update Nail on every computer: older versions do not store the time. See
+  [junk, snooze and notifications](junk-snooze-notifications.md).
+- **More in the message list** — a row shows how many attachments a message
+  has, whether it is an invitation, a cancellation or an answer, and a
+  warning for suspicious links, senders or attachments, without opening it.
+- **Labels for a whole list** — after **Select all**, the label and
+  category window shows which labels all, some or none of the messages
+  carry.
+- **Plug-in actions on links** — the menu of a link or an address in a
+  message lists the actions of the plug-ins that handle it.
+- **Printing HTML mail** — **Print** and **Save as PDF** show HTML mail as
+  the reader does, with its inline images and the pictures you allowed for
+  it; a note says how many images were left out. See
+  [printing](printing.md).
+
 ### Fixed in 0.8.17
+
+- **Forwarding pictures** — a forward of HTML mail sends its inline
+  pictures inside the message again, and the composer shows them, instead
+  of attaching them as plain files.
+- **Plain text in High contrast** — long lines of plain-text mail no longer
+  wrap twice in a narrow reader; the sender's line breaks are rejoined
+  where a line does not fit.
 
 ## Nail 0.8.16 (`0.8.16`)
 

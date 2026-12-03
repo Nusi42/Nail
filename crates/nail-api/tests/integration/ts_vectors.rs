@@ -1593,3 +1593,51 @@ fn calendar_vectors() {
     }
     v.check("calendar");
 }
+
+#[test]
+fn send_copies_vectors() {
+    use nail_api::compose::OutboxEntry;
+    let mut v = Vectors::default();
+    let copy = |kind: &str, recipients: &[&str], state: &str| json!({"kind": kind, "recipients": recipients, "state": state, "error": null, "message": null});
+    let copy_sets = [
+        vec![],
+        vec![copy("visible", &["ann@example.com"], "sent")],
+        vec![
+            copy("visible", &["ann@example.com", "bob@example.org"], "sent"),
+            copy("bcc", &["cy@example.net"], "failed"),
+        ],
+        vec![
+            copy("visible", &["ann@example.com"], "failed"),
+            copy("bcc", &["cy@example.net"], "sent"),
+            copy("bcc", &["dee@example.net"], "pending"),
+        ],
+        vec![
+            copy("visible", &["ann@example.com"], "pending"),
+            copy("bcc", &["cy@example.net"], "failed"),
+        ],
+    ];
+    for copies in copy_sets {
+        let entry = json!({
+            "id": "o1",
+            "draft_id": "d1",
+            "account_id": "a1",
+            "identity_id": "i1",
+            "subject": "",
+            "recipients": [],
+            "send_at": "2026-12-01T00:00:00Z",
+            "state": "failed",
+            "attempts": 1,
+            "error": null,
+            "message": null,
+            "copies": copies,
+        });
+        let parsed: OutboxEntry = from(&entry);
+        v.case("partlySent", json!([entry]), parsed.partly_sent());
+        v.case(
+            "missingRecipients",
+            json!([entry]),
+            parsed.missing_recipients(),
+        );
+    }
+    v.check("send-copies");
+}

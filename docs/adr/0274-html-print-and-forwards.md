@@ -1,4 +1,4 @@
-# 0273 — R12 P3: printing HTML mail and forwarding inline images
+# 0274 — Printing HTML mail and forwarding inline images
 
 Status: accepted (2026-12-03)
 

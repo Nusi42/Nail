@@ -140,7 +140,7 @@ impl Service {
                 Ok(match service.readable_message(&id)? {
                     Some(raw) => (
                         nail_mime::bcc_addresses(&raw),
-                        service.copy_attachments(&raw, true)?,
+                        service.copy_attachments(&raw)?,
                     ),
                     None => (Vec::new(), Vec::new()),
                 })

@@ -1219,6 +1219,9 @@ account "{MULTI_EWS_ID}" email="{MULTI_EWS_EMAIL}" name="Corp" enabled=#false {{
     /// * `pop3-deliver {raw, uid?}` → `{uid}`
     /// * `pop3-state` → `{uids, deleted}`
     /// * `smtp-messages` → `[{from, to, data}]`
+    /// * `smtp-reject {address, code?, text?}`: `RCPT TO` of this address is
+    ///   refused (default `550 5.1.1 No such user`); `smtp-accept {address}`
+    ///   accepts it again (R12 partial sends)
     /// * `remote-content` → `{images, private, requests}`: base URLs of the
     ///   made-up image hosts and the paths the image host was asked for
     /// * `sieve-scripts` → `{active, scripts: [{name, active, content}],
@@ -1365,6 +1368,22 @@ account "{MULTI_EWS_ID}" email="{MULTI_EWS_EMAIL}" name="Corp" enabled=#false {{
                 "uids": self.home.uids(),
                 "deleted": self.home.deleted(),
             })),
+            "smtp-reject" => {
+                let address = text("address").ok_or("address is required")?;
+                let code = args
+                    .get("code")
+                    .and_then(Value::as_u64)
+                    .and_then(|c| u16::try_from(c).ok())
+                    .unwrap_or(550);
+                let reply = text("text").unwrap_or("5.1.1 No such user");
+                self.smtp.reject_recipient(address, code, reply);
+                Ok(json!({}))
+            }
+            "smtp-accept" => {
+                let address = text("address").ok_or("address is required")?;
+                self.smtp.accept_recipient(address);
+                Ok(json!({}))
+            }
             "smtp-messages" => Ok(Value::Array(
                 self.smtp
                     .messages()

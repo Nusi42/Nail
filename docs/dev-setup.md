@@ -1223,6 +1223,8 @@ from tests or by hand (`curl -X POST http://127.0.0.1:4780/api/test/smtp-message
 | `pop3-deliver` | `raw`, `uid?` | New message in the POP3 maildrop |
 | `pop3-state` | – | `{uids, deleted}` of the POP3 server |
 | `smtp-messages` | – | What the SMTP server received: `{from, to, data}` |
+| `smtp-reject` | `address`, `code?`, `text?` | `RCPT TO` of the address is refused (default `550 5.1.1 No such user`) |
+| `smtp-accept` | `address` | Accepts the address again |
 | `remote-content` | – | `{images, private, requests}`: base URLs of the made-up image hosts (`images.nail.example` → the mock HTTP server, `private.nail.example` → a private address the proxy refuses) and the paths the image host was asked for |
 | `sieve-scripts` | – | `{active, uploads, scripts: [{name, active, content}]}` of the mock ManageSieve server (M2c) |
 | `dav-objects` | `collection?` | `[{name, etag, data}]` of the mock CalDAV / CardDAV server: `personal` (default), `tasks`, `holidays` (read-only) or `contacts` (M3a) |

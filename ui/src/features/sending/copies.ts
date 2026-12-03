@@ -2,8 +2,8 @@
  * What became of an outbox entry's copies (R12, ADR 0272): the reading the
  * partial-send notice shows. `partlySent` / `missingRecipients` read
  * `OutboxEntry.copies` as `OutboxEntry::partly_sent` /
- * `missing_recipients` do in the core (pinned against the same cases in
- * `copies.test.ts`).
+ * `missing_recipients` do in the core (pinned by the generated vectors
+ * `send-copies.json`, `copies.vectors.test.ts`).
  */
 import type { NailClient } from "../../api/client";
 import type { Address, OutboxEntry } from "../../api/generated";
