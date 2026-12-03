@@ -5,8 +5,10 @@ import type { ExchangeMessageInfo } from "./ExchangeMessageInfo";
 import type { Flags } from "./Flags";
 import type { FolderId } from "./FolderId";
 import type { GmailMessageInfo } from "./GmailMessageInfo";
+import type { ItipMethod } from "./ItipMethod";
 import type { MessageId } from "./MessageId";
 import type { MessageLocation } from "./MessageLocation";
+import type { SummaryWarning } from "./SummaryWarning";
 import type { ThreadId } from "./ThreadId";
 
 /**
@@ -82,4 +84,22 @@ gmail?: GmailMessageInfo,
  * Exchange item id, conversation, Focused Inbox and mailbox (M3c,
  * Exchange accounts only); absent elsewhere.
  */
-exchange?: ExchangeMessageInfo, };
+exchange?: ExchangeMessageInfo, 
+/**
+ * Attachments the reader lists ([`MessageBody::attachments`] without the
+ * images its body shows, `shown_in_body`); absent = not known yet
+ * (rows stored before v30, headers-only rows without a structure).
+ */
+attachment_count?: number, 
+/**
+ * The iTIP method of the message's calendar part (an invitation, its
+ * update or cancellation, an answer); absent = none.
+ */
+invitation?: ItipMethod, 
+/**
+ * The most serious reader warning
+ * ([`crate::security::summary_warning`] over the warnings the reader
+ * shows); absent = none, or not known for a headers-only row (only the
+ * sender check runs on headers).
+ */
+warning?: SummaryWarning, };

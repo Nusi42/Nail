@@ -16,6 +16,7 @@ export { MAX_AGENDA_DAYS, printViewRoute, targetIssue } from "./model";
 export const PRINT_REQUESTS = [
   "CreatePrintJob",
   "GetPrintJob",
+  "GetPrintMessage",
   "PrintViewReady",
   "SavePrintPdf",
 ] as const satisfies readonly Request["type"][];
@@ -71,6 +72,40 @@ export function answerPrint(core: MockCore, request: PrintRequest): Response {
     case "GetPrintJob": {
       const job = state.jobs[request.job_id];
       return job ? { type: "PrintJob", job: structuredClone(job) } : expired(request.job_id);
+    }
+    // R12 (ADR 0272): the self-contained print body (the mock's bodies hold
+    // no remote images or `cid:` parts, so the reader's HTML is already
+    // self-contained; blocked remote resources are counted as left out).
+    case "GetPrintMessage": {
+      const job = state.jobs[request.job_id];
+      if (!job) return expired(request.job_id);
+      const target = job.target;
+      const inJob =
+        (target.type === "message" && target.message_id === request.message_id) ||
+        (target.type === "thread" &&
+          core.data.messages.some(
+            (m) => m.id === request.message_id && m.thread_id === target.thread_id,
+          ));
+      const body = inJob ? core.data.bodies.get(request.message_id) : undefined;
+      if (!body) {
+        return {
+          type: "Error",
+          code: "not_found",
+          message: `message ${request.message_id} is not part of print job ${request.job_id}`,
+          localized: { id: "print-message-not-in-job" },
+        };
+      }
+      const html = body.reader_html ?? body.sanitized_html;
+      const remote = body.remote_content;
+      const blocked = remote && (remote.allowed_by === null || !job.options.remote_images);
+      return {
+        type: "PrintMessage",
+        message: {
+          message_id: request.message_id,
+          html,
+          left_out: html !== null && blocked ? remote.resources : 0,
+        },
+      };
     }
     case "PrintViewReady": {
       const job = state.jobs[request.job_id];

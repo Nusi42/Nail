@@ -17,6 +17,19 @@
 //!
 //! Jobs live in memory for [`PRINT_JOB_TTL_SECS`]. Mail bodies are shown as
 //! everywhere else (sanitized, remote content only where allowed).
+//!
+//! **HTML mail** (R12, ADR 0272): the reader's sandboxed frame cannot be
+//! measured or split into pages, so the print view asks the core for a
+//! print body ([`crate::Request::GetPrintMessage`] → [`PrintMessage`]): the
+//! HTML as the reader shows it, made self-contained by the core — inline
+//! (`cid:`) images and the remote resources that may load
+//! ([`PrintMessage::html`]) embedded as `data:` URLs, nothing else
+//! referenced, no scripts, forms, event handlers, `<base>`, `<meta
+//! http-equiv>` or `<link>`. The print view renders it in a shadow root of
+//! its own document (same origin, so it is measured, paginates like the
+//! rest of the page and prints in the desktop app, `PrintToPdf` and the
+//! browser's print in web mode alike); it is laid out once every image
+//! decoded. Text-only mail prints the text as before.
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -231,6 +244,32 @@ pub struct PrintJob {
     pub ready: bool,
 }
 
+/// Most bytes of images and remote resources one [`PrintMessage`] embeds
+/// (decoded); what would exceed it is left out and counted in
+/// [`PrintMessage::left_out`].
+pub const MAX_PRINT_EMBED_BYTES: u64 = 25 * 1024 * 1024;
+
+/// The print body of one message of a job ([`crate::Request::GetPrintMessage`],
+/// R12, ADR 0272).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct PrintMessage {
+    /// The message.
+    pub message_id: MessageId,
+    /// The HTML body, self-contained: sanitized as for the reader, inline
+    /// images and the remote resources that may load embedded as `data:`
+    /// URLs, no other reference, nothing active. Remote resources load only
+    /// where the reader would load them (the message's or sender's
+    /// permission, or the user's choice for this message) **and** the job
+    /// asks for them ([`PrintOptions::remote_images`]); the core fetches
+    /// them through the remote-content proxy. `null` for text-only mail
+    /// (the print view prints [`crate::MessageBody::text`]).
+    pub html: Option<String>,
+    /// Remote resources and images not embedded (not allowed, not asked
+    /// for, unreachable or over [`MAX_PRINT_EMBED_BYTES`]); they print as
+    /// the reader shows blocked content.
+    pub left_out: u32,
+}
+
 /// A written PDF ([`crate::Request::SavePrintPdf`]).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct PdfFile {
@@ -293,6 +332,22 @@ mod tests {
             message_id: "m1".into(),
         };
         assert_eq!(message.issues().len(), 0);
+    }
+
+    #[test]
+    fn print_messages_name_what_they_left_out() {
+        let message = PrintMessage {
+            message_id: "m1".into(),
+            html: Some("<p>Hi <img src=\"data:image/png;base64,AA==\"></p>".into()),
+            left_out: 2,
+        };
+        let value = serde_json::to_value(&message).unwrap();
+        assert_eq!(value["left_out"], json!(2));
+        assert_eq!(
+            serde_json::from_value::<PrintMessage>(value).unwrap(),
+            message
+        );
+        assert_eq!(MAX_PRINT_EMBED_BYTES, 26_214_400);
     }
 
     #[test]

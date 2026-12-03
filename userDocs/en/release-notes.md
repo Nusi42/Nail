@@ -3,6 +3,16 @@
 What changed in each version of Nail, newest first. Earlier milestones (the
 preview versions) are summarized in the project's `CHANGELOG.md`.
 
+## Nail 0.8.17 (`0.8.17`)
+
+The mail and sending gaps before 1.0: messages that reached only some
+recipients, snoozed mail on several computers, more in the message list, and
+printing HTML mail as you see it.
+
+### New in 0.8.17
+
+### Fixed in 0.8.17
+
 ## Nail 0.8.16 (`0.8.16`)
 
 Polish after 0.8.15: notices that stay where they belong, no more system

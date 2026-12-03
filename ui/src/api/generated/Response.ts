@@ -113,6 +113,7 @@ import type { PluginSettingDef } from "./PluginSettingDef";
 import type { PluginUiNode } from "./PluginUiNode";
 import type { PopOut } from "./PopOut";
 import type { PrintJob } from "./PrintJob";
+import type { PrintMessage } from "./PrintMessage";
 import type { RecentActions } from "./RecentActions";
 import type { RecipientKeysReport } from "./RecipientKeysReport";
 import type { RecoveryKeyStatus } from "./RecoveryKeyStatus";
@@ -149,6 +150,7 @@ import type { SmartcardSettings } from "./SmartcardSettings";
 import type { SmartcardToken } from "./SmartcardToken";
 import type { SnoozedMessage } from "./SnoozedMessage";
 import type { SyncErrorRecord } from "./SyncErrorRecord";
+import type { TagStateCounts } from "./TagStateCounts";
 import type { Task } from "./Task";
 import type { TaskFields } from "./TaskFields";
 import type { ThemeDetails } from "./ThemeDetails";
@@ -332,7 +334,11 @@ result: PimUndoResult, } | { "type": "MailTargets",
 /**
  * The messages the action would touch.
  */
-resolution: MailTargetResolution, } | { "type": "SearchResults", 
+resolution: MailTargetResolution, } | { "type": "TagStates", 
+/**
+ * The tags of the targets' messages.
+ */
+counts: TagStateCounts, } | { "type": "SearchResults", 
 /**
  * Offset of the first hit in `hits`.
  */
@@ -1256,7 +1262,11 @@ recent: RecentActions, } | { "type": "PrintJob",
 /**
  * The job.
  */
-job: PrintJob, } | { "type": "PdfSaved", 
+job: PrintJob, } | { "type": "PrintMessage", 
+/**
+ * The print body.
+ */
+message: PrintMessage, } | { "type": "PdfSaved", 
 /**
  * The written file.
  */

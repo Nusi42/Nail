@@ -2237,6 +2237,14 @@ Gates: a failed Bcc copy never resends the visible copy; snoozed mail of another
 mail prints and saves as PDF as shown; rows show attachment / invitation / warning facts from the summary; the tag
 window shows states for a whole list; plug-in link actions work in the reader; every suite green.
 
+*Status (contract):* done (ADR 0272). `SendCopy` per copy on `OutboxEntry` / `SendStatus` (store v31), the retry
+rule (only copies not `sent`), `RetrySend` / `DismissSend`; the snooze wake time as the system keyword
+`$NailSnoozeUntil-<seconds>` (any installation wakes it, the sweep spares it); `SummaryFacts` (`attachment_count`,
+`invitation`, `warning`) on message and conversation summaries (store v30); `GetTagStates` (`TagStateCounts`,
+vectors `tag-states.json`); `GetPrintMessage` (a self-contained print body rendered in a shadow root). The core
+answers the four new requests `unsupported` until the packages land; R10 offers placed plug-in commands in the link
+menu but not `linkActions` (P4). Mocks, texts, the `sending` UI slot and the 0.8.17 release slots.
+
 ## 11. Later milestones (outline; each gets a detailed section before it starts)
 
 - **M2:** detailed in section 7.

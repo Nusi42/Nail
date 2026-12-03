@@ -11,7 +11,10 @@
 //!   [`SNOOZE_KEYWORD`] keyword and moves to the hidden
 //!   [`SNOOZED_FOLDER_NAME`] folder (both through the operation queue);
 //!   the core keeps the wake time locally (works offline, survives a
-//!   restart) and moves it back when it is due.
+//!   restart) and moves it back when it is due. R12 (ADR 0272): the wake
+//!   time also travels with the message as a keyword
+//!   ([`snooze_until_keyword`]), so another installation on the same
+//!   account recognizes the snooze and never returns it early.
 //! * **Notifications**: the core decides whether new mail notifies
 //!   ([`NotificationSettings`], the rules' `notify` action, quiet hours)
 //!   and pushes [`crate::Event::NotificationRequested`]; the desktop shell
@@ -245,6 +248,58 @@ pub struct JunkRunResult {
 /// IMAP keyword of snoozed messages (lets other clients and a restart
 /// recognize them).
 pub const SNOOZE_KEYWORD: &str = "$Snoozed";
+/// Prefix of the keyword that carries a snooze's wake time on the server
+/// (R12, ADR 0272): `$NailSnoozeUntil-<Unix seconds>`. A system keyword
+/// (never a tag, [`crate::keywords::is_system_keyword`]).
+pub const SNOOZE_UNTIL_KEYWORD_PREFIX: &str = "$NailSnoozeUntil-";
+
+/// The keyword that records a snooze's wake time (Unix seconds) with the
+/// message (R12, ADR 0272). It is set in the same flag change as
+/// [`SNOOZE_KEYWORD`], before the message moves into the hidden folder, and
+/// removed when the message wakes or is unsnoozed; a new time replaces it.
+///
+/// The ownership rule: every installation of an account treats a message in
+/// the hidden folder that carries this keyword as snoozed until that time,
+/// whether or not it set the snooze itself, and wakes it then (the first
+/// installation to do so moves it back; the others see it gone). Only a
+/// message without the keyword and without a local snooze (a snooze lost to
+/// an older version) is returned to the Inbox at once, and only where the
+/// server can store keywords (else other installations' snoozes cannot be
+/// told apart, and such mail stays listed under Snoozed).
+#[must_use]
+pub fn snooze_until_keyword(until: i64) -> String {
+    format!("{SNOOZE_UNTIL_KEYWORD_PREFIX}{until}")
+}
+
+/// The wake time a keyword records, when it is a [`snooze_until_keyword`]
+/// (prefix compared ASCII case-insensitively, digits only, no sign).
+#[must_use]
+pub fn parse_snooze_until_keyword(keyword: &str) -> Option<i64> {
+    let prefix = keyword.get(..SNOOZE_UNTIL_KEYWORD_PREFIX.len())?;
+    if !prefix.eq_ignore_ascii_case(SNOOZE_UNTIL_KEYWORD_PREFIX) {
+        return None;
+    }
+    let digits = &keyword[SNOOZE_UNTIL_KEYWORD_PREFIX.len()..];
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    digits.parse().ok()
+}
+
+/// The wake time a message's keywords record: the earliest valid
+/// [`snooze_until_keyword`] (two installations re-snoozing at once never
+/// hide mail longer than either asked), `None` without one.
+pub fn snooze_until_of<I, S>(keywords: I) -> Option<i64>
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    keywords
+        .into_iter()
+        .filter_map(|k| parse_snooze_until_keyword(k.as_ref()))
+        .min()
+}
+
 /// Name of the hidden folder snoozed messages wait in (created on the
 /// server when missing; a local folder for POP3 accounts). Hidden from the
 /// folder tree.
@@ -500,6 +555,41 @@ pub struct MailNotification {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn snooze_wake_times_travel_as_keywords() {
+        let keyword = snooze_until_keyword(1_767_225_600);
+        assert_eq!(keyword, "$NailSnoozeUntil-1767225600");
+        assert_eq!(parse_snooze_until_keyword(&keyword), Some(1_767_225_600));
+        assert_eq!(
+            parse_snooze_until_keyword("$nailsnoozeuntil-42"),
+            Some(42),
+            "IMAP keywords compare case-insensitively"
+        );
+        for bad in [
+            "$NailSnoozeUntil-",
+            "$NailSnoozeUntil--5",
+            "$NailSnoozeUntil-12a",
+            "$NailSnoozeUntil-+5",
+            "$NailSnooze",
+            "$Snoozed",
+            "",
+            "$NailSnoozeUntil-99999999999999999999",
+        ] {
+            assert_eq!(parse_snooze_until_keyword(bad), None, "{bad}");
+        }
+        assert_eq!(
+            snooze_until_of([
+                "work",
+                "$NailSnoozeUntil-300",
+                SNOOZE_KEYWORD,
+                "$NailSnoozeUntil-200"
+            ]),
+            Some(200)
+        );
+        assert_eq!(snooze_until_of(["work", SNOOZE_KEYWORD]), None);
+        assert!(crate::keywords::is_system_keyword(&keyword));
+    }
 
     #[test]
     fn weekdays_count_from_monday() {

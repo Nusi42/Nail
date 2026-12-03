@@ -237,17 +237,6 @@ export function threadModeOf(node: WidgetNode): ThreadMode {
   }
 }
 
-/**
- * Summary fields the M5a rows show when the core sends them (proposed to the
- * contract by WP153: the number of attachments, an invitation inside, a
- * security / link warning). Absent fields simply hide their tag.
- */
-export interface SummaryExtras {
-  attachment_count?: number;
-  invitation?: boolean;
-  warning?: boolean;
-}
-
 /** What the row's tag line shows (M5a; hidden in Compact by the skin). */
 export interface RowTags {
   accountIds: readonly string[];
@@ -275,25 +264,15 @@ export interface Row extends RowRef {
   child?: ConversationMessage;
 }
 
-/** The proposed extra fields of a summary, when present and well typed. */
-export function extrasOf(value: object): SummaryExtras {
-  const v = value as Record<string, unknown>;
-  const out: SummaryExtras = {};
-  if (typeof v.attachment_count === "number") out.attachment_count = v.attachment_count;
-  if (v.invitation === true) out.invitation = true;
-  if (v.warning === true) out.warning = true;
-  return out;
-}
-
 /** The tag line of a message row. */
 export function messageTags(m: MessageSummary): RowTags {
-  const extras = extrasOf(m);
+  // R12 (ADR 0272): the summary's tag line facts.
   return {
     accountIds: [m.account_id],
-    attachments: m.has_attachments || (extras.attachment_count ?? 0) > 0,
-    attachmentCount: extras.attachment_count ?? null,
-    invitation: extras.invitation ?? false,
-    warning: extras.warning ?? false,
+    attachments: m.has_attachments || (m.attachment_count ?? 0) > 0,
+    attachmentCount: m.attachment_count ?? null,
+    invitation: m.invitation !== undefined,
+    warning: m.warning !== undefined,
     flagged: m.flags.flagged,
     labels: m.tags,
   };
@@ -320,7 +299,6 @@ function messageRow(m: MessageSummary): Row {
 export function threadRow(thread: ThreadSummary): Row {
   // Older cores (and some tests' fixtures) may lack the newest summary.
   const latest = (thread as Partial<ThreadSummary>).latest_message;
-  const extras = latest ? extrasOf(latest) : {};
   return {
     key: thread.id,
     kind: "conversation",
@@ -335,10 +313,10 @@ export function threadRow(thread: ThreadSummary): Row {
     from: threadSender(thread),
     tags: {
       accountIds: thread.account_ids,
-      attachments: thread.has_attachments,
-      attachmentCount: null,
-      invitation: extras.invitation ?? false,
-      warning: extras.warning ?? false,
+      attachments: thread.has_attachments || (thread.attachment_count ?? 0) > 0,
+      attachmentCount: thread.attachment_count ?? null,
+      invitation: thread.invitation !== undefined,
+      warning: thread.warning !== undefined,
       flagged: thread.flagged,
       labels: latest?.tags ?? [],
     },

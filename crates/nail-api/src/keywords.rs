@@ -22,7 +22,7 @@
 //! `ui/src/api/generated/constants.ts`) and the rule pinned by the
 //! ts-vectors file `keywords.json`.
 
-use crate::triage::{JUNK_KEYWORD, NOT_JUNK_KEYWORD, SNOOZE_KEYWORD};
+use crate::triage::{JUNK_KEYWORD, NOT_JUNK_KEYWORD, SNOOZE_KEYWORD, SNOOZE_UNTIL_KEYWORD_PREFIX};
 
 /// Keywords that are never shown or offered as tags.
 pub const SYSTEM_KEYWORDS: &[&str] = &[
@@ -60,13 +60,24 @@ pub const SYSTEM_KEYWORDS: &[&str] = &[
     "$MailFlagBit2",
 ];
 
+/// Prefixes of keyword families that are never tags (R12, ADR 0272): the
+/// snooze wake time (`$NailSnoozeUntil-<seconds>`,
+/// [`crate::triage::snooze_until_keyword`]).
+pub const SYSTEM_KEYWORD_PREFIXES: &[&str] = &[SNOOZE_UNTIL_KEYWORD_PREFIX];
+
 /// Whether `keyword` is a system or client keyword (never a tag): one of
-/// [`SYSTEM_KEYWORDS`], compared ASCII case-insensitively.
+/// [`SYSTEM_KEYWORDS`] or starting with one of [`SYSTEM_KEYWORD_PREFIXES`],
+/// compared ASCII case-insensitively.
 #[must_use]
 pub fn is_system_keyword(keyword: &str) -> bool {
     SYSTEM_KEYWORDS
         .iter()
         .any(|system| system.eq_ignore_ascii_case(keyword))
+        || SYSTEM_KEYWORD_PREFIXES.iter().any(|prefix| {
+            keyword
+                .get(..prefix.len())
+                .is_some_and(|head| head.eq_ignore_ascii_case(prefix))
+        })
 }
 
 /// The tags among `keywords`: everything but the system keywords, in order.
@@ -117,6 +128,10 @@ mod tests {
         assert!(!is_system_keyword("work"));
         assert!(!is_system_keyword("$label1"));
         assert!(!is_system_keyword(""));
+        assert!(is_system_keyword("$NailSnoozeUntil-1767225600"));
+        assert!(is_system_keyword("$nailsnoozeuntil-1"));
+        assert!(!is_system_keyword("$NailSnooze"));
+        assert!(!is_system_keyword("NailSnoozeUntil-1"));
     }
 
     #[test]

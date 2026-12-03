@@ -15,7 +15,7 @@ import {
 } from "../test/harness";
 import { colorSlot } from "../theme/skin";
 import { fileType, formatSize } from "./AttachmentCard";
-import { extrasOf, messageTags } from "./MessageList";
+import { messageTags } from "./MessageList";
 import { must } from "../test/must";
 import { stubProperties } from "../test/stub";
 import { FIRST, INBOX } from "../test/mockIds";
@@ -148,14 +148,18 @@ describe("message list rows (M5a)", () => {
       duplicates: [],
     };
     expect(messageTags(base)).toMatchObject({ attachments: false, attachmentCount: null });
-    const extra = { ...base, attachment_count: 3, invitation: true, warning: true };
+    const extra: MessageSummary = {
+      ...base,
+      attachment_count: 3,
+      invitation: "request",
+      warning: "attachment",
+    };
     expect(messageTags(extra)).toMatchObject({
       attachments: true,
       attachmentCount: 3,
       invitation: true,
       warning: true,
     });
-    expect(extrasOf({ attachment_count: "3", invitation: "yes" })).toEqual({});
   });
 
   it("hides the tag line in Compact (theme density)", async () => {

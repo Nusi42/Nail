@@ -7,6 +7,7 @@ import type { IdentityId } from "./IdentityId";
 import type { LocalizedMessage } from "./LocalizedMessage";
 import type { OutboxId } from "./OutboxId";
 import type { OutboxState } from "./OutboxState";
+import type { SendCopy } from "./SendCopy";
 
 /**
  * A message in the outbox.
@@ -60,4 +61,9 @@ localized?: LocalizedMessage,
 /**
  * Diagnostic detail of the last failed attempt, else `null`.
  */
-message: string | null, };
+message: string | null, 
+/**
+ * The copies of the message and what became of each (R12, ADR 0272);
+ * empty (left out) until the first attempt built the message.
+ */
+copies?: Array<SendCopy>, };

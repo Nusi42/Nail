@@ -407,3 +407,12 @@ config-view-hosts-views = view "{ $view }" shows window "{ $window }", which con
 config-view-default-unknown = the default view "{ $view }" is not one of the views
 config-rail-view-unknown = the rail names view "{ $view }", which is not one of the views
 config-widget-needs-section = the { $widget } widget needs a `{ $section }` section in the layout
+
+## R12 (ADR 0272): the tag line's warning, partial sends
+
+summary-warning-link = Suspicious link
+summary-warning-sender = Disguised sender
+summary-warning-attachment = Dangerous attachment
+outbox-not-failed = This message has not failed, so there is nothing to send again.
+outbox-not-partly-sent = Nothing of this message was sent yet; send it again or turn it back into a draft.
+outbox-partly-sent = Part of this message was sent already, so it cannot become a draft again. Send the rest or give it up.

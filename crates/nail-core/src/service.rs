@@ -1121,6 +1121,13 @@ impl Service {
             Request::ResolveMailTargets { targets, action } => Response::MailTargets {
                 resolution: self.resolve_mail_targets(&targets, &action, None).await?,
             },
+            // R12 (ADR 0272): the label window's tag states.
+            Request::GetTagStates { targets } => Response::TagStates {
+                counts: crate::tag_states::tag_states(&targets, None)?,
+            },
+            // R12 (ADR 0272): partial sends.
+            Request::RetrySend { outbox_id } => self.retry_send(&outbox_id).await?,
+            Request::DismissSend { outbox_id } => self.dismiss_send(&outbox_id).await?,
             Request::UndoMailAction { batch_id } => Response::Queued {
                 op_ids: self
                     .undo_mail_action(&batch_id, crate::mail_actions::USER_ACTOR)
@@ -1453,6 +1460,7 @@ impl Service {
             | Request::ClearRecentActions) => crate::palette::handle(self, request).await?,
             request @ (Request::CreatePrintJob { .. }
             | Request::GetPrintJob { .. }
+            | Request::GetPrintMessage { .. }
             | Request::PrintViewReady { .. }
             | Request::SavePrintPdf { .. }) => crate::print::handle(self, request).await?,
             request @ (Request::GetSmartcardSettings

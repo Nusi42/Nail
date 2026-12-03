@@ -200,7 +200,7 @@ pub use agents::{
 };
 pub use compose::{
     AutomaticMail, Draft, DraftAttachment, DraftContext, DraftContextMode, LOOP_HEADER,
-    OutboxEntry, OutboxState, SignatureChoice,
+    OutboxEntry, OutboxState, SendCopy, SendCopyKind, SendCopyState, SignatureChoice,
 };
 pub use config::SourceLocation;
 pub use config::layout::{
@@ -221,7 +221,8 @@ pub use desktop::{
 };
 pub use domain::{
     Account, AccountKind, Address, AttachmentInfo, ConversationMessage, Flags, Folder, FolderRole,
-    MessageBody, MessageHeaders, MessageLocation, MessageSummary, ThreadParticipant, ThreadSummary,
+    MessageBody, MessageHeaders, MessageLocation, MessageSummary, SummaryFacts, ThreadParticipant,
+    ThreadSummary,
 };
 pub use error::{ApiError, ErrorCode};
 pub use exchange::{

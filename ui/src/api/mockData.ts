@@ -149,6 +149,12 @@ export interface MockBehaviour {
   opError: ErrorCode | null;
   /** Error of every submission (`SendStatus` `failed`); `null` = succeed. */
   sendError: ErrorCode | null;
+  /**
+   * Bcc recipients (lower-case) whose own copy is refused (R12, ADR 0272):
+   * a message with one of them as Bcc goes out as a visible copy plus one
+   * copy per Bcc recipient, and theirs fails (`rejected`).
+   */
+  refusedBcc: string[];
   /** Result of OAuth sign-ins; `null` = success. */
   oauthError: ErrorCode | null;
   /** Delay of asynchronous core work (op replay, OAuth, sending) in ms. */
@@ -518,6 +524,6 @@ export function createMockData(inboxSize = 250): MockData {
       vault: createVaultMockState(),
       connlog: createConnlogMockState(),
     },
-    behaviour: { opError: null, sendError: null, oauthError: null, workMs: 20 },
+    behaviour: { opError: null, sendError: null, refusedBcc: [], oauthError: null, workMs: 20 },
   };
 }

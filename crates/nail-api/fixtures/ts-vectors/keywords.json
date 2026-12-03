@@ -100,6 +100,34 @@
     },
     {
       "args": [
+        "$NailSnoozeUntil-1767225600"
+      ],
+      "fn": "isSystemKeyword",
+      "out": true
+    },
+    {
+      "args": [
+        "$nailsnoozeuntil-1"
+      ],
+      "fn": "isSystemKeyword",
+      "out": true
+    },
+    {
+      "args": [
+        "$NailSnooze"
+      ],
+      "fn": "isSystemKeyword",
+      "out": false
+    },
+    {
+      "args": [
+        "NailSnoozeUntil-1"
+      ],
+      "fn": "isSystemKeyword",
+      "out": false
+    },
+    {
+      "args": [
         [
           "work",
           "$Junk",
@@ -112,6 +140,19 @@
       "out": [
         "work",
         "Later"
+      ]
+    },
+    {
+      "args": [
+        [
+          "$NailSnoozeUntil-5",
+          "family",
+          "$Snoozed"
+        ]
+      ],
+      "fn": "userTags",
+      "out": [
+        "family"
       ]
     },
     {

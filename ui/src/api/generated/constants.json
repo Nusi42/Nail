@@ -202,6 +202,7 @@
   "JUNK_KEYWORD": "$Junk",
   "NOT_JUNK_KEYWORD": "$NotJunk",
   "SYSTEM_KEYWORDS": ["$Junk","$NotJunk","$Phishing","Junk","NonJunk","NotJunk","$Forwarded","$MDNSent","$SubmitPending","$Submitted","$Important","$AutoSent","$CanUnsubscribe","$Unsubscribed","$Muted","$Followed","$Notify","$Imported","$IsTrusted","$Memo","$HasMemo","$HasAttachment","$HasNoAttachment","$Snoozed","$MailFlagBit0","$MailFlagBit1","$MailFlagBit2"],
+  "SYSTEM_KEYWORD_PREFIXES": ["$NailSnoozeUntil-"],
   "DEFAULT_VACATION": {"enabled":false,"subject":"","body":"","start_date":null,"end_date":null,"days":7,"addresses":[],"from":null,"skip_lists":true},
   "MAX_SCRIPT_NAME_LEN": 128,
   "VACATION_ISSUE_VALUES": ["empty-body","days","date","end-before-start","address","subject"],

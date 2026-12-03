@@ -317,6 +317,7 @@ pub fn summarize_conversation(
         u32::try_from(messages.iter().filter(|m| pred(m)).count()).unwrap_or(u32::MAX)
     };
     Some(ThreadSummary {
+        facts: nail_api::SummaryFacts::default(),
         id: ThreadId(id.to_owned()),
         subject: normalize_subject(&first.message.subject).display,
         participants,

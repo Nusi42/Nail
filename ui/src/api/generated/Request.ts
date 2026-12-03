@@ -310,7 +310,11 @@ targets: Array<MessageTarget>,
 /**
  * The action (its reach decides).
  */
-action: MailAction, } | { "type": "UndoMailAction", 
+action: MailAction, } | { "type": "GetTagStates", 
+/**
+ * What the window acts on (a list with or without `as_of`).
+ */
+targets: Array<MessageTarget>, } | { "type": "UndoMailAction", 
 /**
  * The batch ([`crate::mail_actions::MailActionResult::batch_id`]).
  */
@@ -415,7 +419,15 @@ expected_revision?: string, } | { "type": "CancelSend",
 /**
  * The outbox entry.
  */
-outbox_id: OutboxId, } | { "type": "ListOutbox" } | { "type": "RetryOp", 
+outbox_id: OutboxId, } | { "type": "ListOutbox" } | { "type": "RetrySend", 
+/**
+ * The outbox entry.
+ */
+outbox_id: OutboxId, } | { "type": "DismissSend", 
+/**
+ * The outbox entry.
+ */
+outbox_id: OutboxId, } | { "type": "RetryOp", 
 /**
  * The operation (from [`Event::OpStatus`] or
  * [`OpsSummary::newest_failure`]).
@@ -2343,7 +2355,15 @@ options: PrintOptions, } | { "type": "GetPrintJob",
 /**
  * The job.
  */
-job_id: PrintJobId, } | { "type": "PrintViewReady", 
+job_id: PrintJobId, } | { "type": "GetPrintMessage", 
+/**
+ * The job.
+ */
+job_id: PrintJobId, 
+/**
+ * The message (the job's message or one of its thread's).
+ */
+message_id: MessageId, } | { "type": "PrintViewReady", 
 /**
  * The job.
  */

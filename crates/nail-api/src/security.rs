@@ -550,6 +550,46 @@ pub enum MessageWarning {
     },
 }
 
+labeled_enum! {
+    /// The warning a message list row shows on its tag line (R12, ADR 0272;
+    /// `summary-warning-*`): the most serious kind among the message's
+    /// reader warnings ([`summary_warning`]). Declared from the least to the
+    /// most serious, so `Ord` ranks them.
+    pub enum SummaryWarning : "summary-warning" {
+        /// A link that hides its target, a look-alike or unusual link
+        /// ([`MessageWarning::LinkMismatch`], `LookalikeDomain`,
+        /// `SuspiciousLink`).
+        Link = "link",
+        /// A disguised sender ([`MessageWarning::LookalikeSender`]).
+        Sender = "sender",
+        /// A dangerous attachment ([`MessageWarning::DangerousAttachment`]).
+        Attachment = "attachment",
+    }
+}
+
+impl MessageWarning {
+    /// The tag line's kind of this warning.
+    #[must_use]
+    pub fn summary_kind(&self) -> SummaryWarning {
+        match self {
+            Self::LinkMismatch { .. }
+            | Self::LookalikeDomain { .. }
+            | Self::SuspiciousLink { .. } => SummaryWarning::Link,
+            Self::LookalikeSender { .. } => SummaryWarning::Sender,
+            Self::DangerousAttachment { .. } => SummaryWarning::Attachment,
+        }
+    }
+}
+
+/// The tag line's warning of a message: the most serious kind among the
+/// reader's warnings ([`crate::MessageBody::warnings`]), `None` without any.
+/// The one rule the engines' summaries and the reader share (R12).
+pub fn summary_warning<'a>(
+    warnings: impl IntoIterator<Item = &'a MessageWarning>,
+) -> Option<SummaryWarning> {
+    warnings.into_iter().map(MessageWarning::summary_kind).max()
+}
+
 // ---------------------------------------------------------------------------
 // Keys and certificates
 // ---------------------------------------------------------------------------
@@ -1235,6 +1275,40 @@ impl Default for SecuritySettings {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn the_tag_line_shows_the_most_serious_warning() {
+        assert_wire_labels!(SummaryWarning);
+        let link = MessageWarning::SuspiciousLink {
+            link: 0,
+            href: "http://192.0.2.1/".into(),
+        };
+        let sender = MessageWarning::LookalikeSender {
+            address: "ceo@example.com".into(),
+            unicode_domain: None,
+            resembles: None,
+            name: Some("NOVABANK".into()),
+        };
+        let attachment = MessageWarning::DangerousAttachment {
+            index: 0,
+            filename: "invoice.pdf.exe".into(),
+            risk: AttachmentRisk::DisguisedName,
+        };
+        assert_eq!(summary_warning([]), None);
+        assert_eq!(summary_warning([&link]), Some(SummaryWarning::Link));
+        assert_eq!(
+            summary_warning([&link, &sender]),
+            Some(SummaryWarning::Sender)
+        );
+        assert_eq!(
+            summary_warning([&attachment, &link, &sender]),
+            Some(SummaryWarning::Attachment)
+        );
+        assert_eq!(
+            serde_json::to_value(SummaryWarning::Attachment).unwrap(),
+            json!("attachment")
+        );
+    }
 
     #[test]
     fn enums_use_their_wire_names() {

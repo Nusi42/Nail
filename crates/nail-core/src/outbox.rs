@@ -72,6 +72,7 @@ fn send_status(service: &Service, entry: &OutboxEntry, details: Option<ErrorDeta
         message: entry.message.clone(),
         localized: None,
         details: details.map(Box::new),
+        copies: entry.copies.clone(),
     });
 }
 
@@ -327,6 +328,7 @@ impl Service {
             message: None,
             localized: None,
             details: None,
+            copies: Vec::new(),
         });
         Ok(draft)
     }

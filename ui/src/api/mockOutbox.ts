@@ -7,7 +7,7 @@
 import { DEFAULT_UNDO_SEND_SECS } from "./generated";
 import { htmlToText, saveRichDraft } from "../features/composer/mock";
 import { checkSendCrypto } from "../features/security/mock";
-import type { Draft, OutboxEntry, Response, SendCrypto } from "./generated";
+import type { Draft, OutboxEntry, Response, SendCopy, SendCrypto } from "./generated";
 import { mockBody } from "./mockData";
 import { draftSaveRefusal, identityOf } from "./mockDrafts";
 import { errorResponse, type MockCore } from "./mockMail";
@@ -59,7 +59,58 @@ function setState(core: MockCore, entry: OutboxEntry, state: OutboxEntry["state"
     state,
     error: entry.error,
     message: entry.message,
+    ...(entry.copies && entry.copies.length > 0 ? { copies: structuredClone(entry.copies) } : {}),
   });
+}
+
+/** Trimmed, lower-cased, sorted, each once (`send_copy_recipients`). */
+function copyRecipients(emails: readonly string[]): string[] {
+  return [...new Set(emails.map((e) => e.trim().toLowerCase()).filter((e) => e !== ""))].sort();
+}
+
+/**
+ * The copies of a message (R12, ADR 0272): one visible copy, plus one per
+ * Bcc recipient when a Bcc recipient's copy is set to be refused (the mock
+ * stands in for an encrypted message there); kept from an earlier attempt.
+ */
+function copiesOf(core: MockCore, entry: OutboxEntry, draft: Draft): SendCopy[] {
+  if (entry.copies && entry.copies.length > 0) return entry.copies;
+  const refused = new Set(core.data.behaviour.refusedBcc);
+  const bcc = copyRecipients(draft.bcc.map((a) => a.email));
+  if (!bcc.some((b) => refused.has(b))) return [];
+  const pending = (kind: SendCopy["kind"], recipients: string[]): SendCopy => ({
+    kind,
+    recipients,
+    state: "pending",
+    error: null,
+    message: null,
+  });
+  return [
+    pending("visible", copyRecipients([...draft.to, ...draft.cc].map((a) => a.email))),
+    ...bcc.map((b) => pending("bcc", [b])),
+  ];
+}
+
+/** Sends the copies not sent yet; `true` when every copy is out. */
+function sendCopies(core: MockCore, copies: SendCopy[]): boolean {
+  const refused = new Set(core.data.behaviour.refusedBcc);
+  for (const copy of copies) {
+    if (copy.state === "sent") continue;
+    if (copy.kind === "bcc" && copy.recipients.some((r) => refused.has(r))) {
+      copy.state = "failed";
+      copy.error = "rejected";
+      copy.message = "550 mock: recipient refused";
+    } else {
+      copy.state = "sent";
+      copy.error = null;
+      copy.message = null;
+    }
+  }
+  return copies.every((c) => c.state === "sent");
+}
+
+function hasCopyOut(entry: OutboxEntry): boolean {
+  return (entry.copies ?? []).some((c) => c.state === "sent");
 }
 
 /** Above this size the core uploads in pieces and reports `SendProgress`
@@ -99,39 +150,60 @@ function deliver(core: MockCore, entry: OutboxEntry, draft: Draft): void {
       setState(core, entry, "failed");
       return;
     }
-    const sent = d.folders.find((f) => f.account_id === entry.account_id && f.role === "sent");
-    const identity = identityOf(core, draft.identity_id);
-    if (sent && identity) {
-      const body = draft.markdown ?? (draft.html !== null ? htmlToText(draft.html) : draft.text);
-      const summary = {
-        id: `${sent.id}#${entry.id}`,
-        folder_id: sent.id,
-        account_id: entry.account_id,
-        subject: draft.subject,
-        from: { name: identity.name, email: identity.email },
-        to: draft.to,
-        date: new Date().toISOString(),
-        flags: { seen: true, flagged: false, answered: false, draft: false },
-        has_attachments: draft.attachments.length > 0,
-        preview: body.replace(/\s+/g, " ").slice(0, 120),
-        thread_id: null,
-        tags: [],
-        duplicates: [],
-      };
-      d.messages.unshift(summary);
-      d.bodies.set(summary.id, mockBody(summary, { text: body }));
-      core.emit({ type: "MailChanged", folder_ids: [sent.id] });
+    const copies = copiesOf(core, entry, draft);
+    const firstOut = !hasCopyOut(entry);
+    if (copies.length > 0) {
+      entry.copies = copies;
+      if (!sendCopies(core, copies)) {
+        entry.error = "rejected";
+        entry.message = "mock: a copy was refused";
+        // The visible copy went out: the Sent copy is filed once.
+        if (firstOut) fileSentCopy(core, entry, draft);
+        setState(core, entry, "failed");
+        return;
+      }
     }
-    const replied =
-      draft.context && draft.context.mode !== "forward" ? draft.context.message_id : null;
-    if (replied) {
-      const original = d.messages.find((m) => m.id === replied);
-      if (original) original.flags = { ...original.flags, answered: true };
-    }
+    entry.error = null;
+    entry.message = null;
+    if (firstOut) fileSentCopy(core, entry, draft);
     d.drafts.delete(entry.draft_id);
     setState(core, entry, "sent");
     d.outbox = d.outbox.filter((e) => e !== entry);
   });
+}
+
+/** Files the Sent copy and marks a replied original answered. */
+function fileSentCopy(core: MockCore, entry: OutboxEntry, draft: Draft): void {
+  const d = core.data;
+  const sent = d.folders.find((f) => f.account_id === entry.account_id && f.role === "sent");
+  const identity = identityOf(core, draft.identity_id);
+  if (sent && identity) {
+    const body = draft.markdown ?? (draft.html !== null ? htmlToText(draft.html) : draft.text);
+    const summary = {
+      id: `${sent.id}#${entry.id}`,
+      folder_id: sent.id,
+      account_id: entry.account_id,
+      subject: draft.subject,
+      from: { name: identity.name, email: identity.email },
+      to: draft.to,
+      date: new Date().toISOString(),
+      flags: { seen: true, flagged: false, answered: false, draft: false },
+      has_attachments: draft.attachments.length > 0,
+      preview: body.replace(/\s+/g, " ").slice(0, 120),
+      thread_id: null,
+      tags: [],
+      duplicates: [],
+    };
+    d.messages.unshift(summary);
+    d.bodies.set(summary.id, mockBody(summary, { text: body }));
+    core.emit({ type: "MailChanged", folder_ids: [sent.id] });
+  }
+  const replied =
+    draft.context && draft.context.mode !== "forward" ? draft.context.message_id : null;
+  if (replied) {
+    const original = d.messages.find((m) => m.id === replied);
+    if (original) original.flags = { ...original.flags, answered: true };
+  }
 }
 
 export function sendDraft(
@@ -201,6 +273,14 @@ export function cancelSend(core: MockCore, outboxId: string): Response {
   if (entry.state !== "scheduled" && entry.state !== "failed") {
     return errorResponse("conflict", "sending already started");
   }
+  if (hasCopyOut(entry)) {
+    return {
+      type: "Error",
+      code: "conflict",
+      message: "a copy went out already",
+      localized: { id: "outbox-partly-sent" },
+    };
+  }
   clearTimeout(timers.get(entry));
   d.outbox = d.outbox.filter((e) => e !== entry);
   setState(core, entry, "cancelled");
@@ -219,4 +299,45 @@ export function listDrafts(core: MockCore): Response {
 
 export function listOutbox(core: MockCore): Response {
   return { type: "Outbox", entries: core.data.outbox.map((e) => ({ ...e })) };
+}
+
+/** `RetrySend` (R12): a failed entry goes out again now, only its missing copies. */
+export function retrySend(core: MockCore, outboxId: string): Response {
+  const d = core.data;
+  const entry = d.outbox.find((e) => e.id === outboxId);
+  if (!entry) return errorResponse("not_found", `outbox entry ${outboxId} not found`);
+  const draft = d.drafts.get(entry.draft_id);
+  if (entry.state !== "failed" || !draft) {
+    return {
+      type: "Error",
+      code: "conflict",
+      message: "the entry has not failed",
+      localized: { id: "outbox-not-failed" },
+    };
+  }
+  entry.send_at = new Date().toISOString();
+  entry.state = "scheduled";
+  at(entry, Date.now(), () => {
+    deliver(core, entry, draft);
+  });
+  return { type: "SendQueued", entry: structuredClone(entry) };
+}
+
+/** `DismissSend` (R12): gives up the missing copies of a partly sent entry. */
+export function dismissSend(core: MockCore, outboxId: string): Response {
+  const d = core.data;
+  const entry = d.outbox.find((e) => e.id === outboxId);
+  if (!entry) return errorResponse("not_found", `outbox entry ${outboxId} not found`);
+  if (entry.state !== "failed" || !hasCopyOut(entry)) {
+    return {
+      type: "Error",
+      code: "conflict",
+      message: "nothing of the entry was sent",
+      localized: { id: "outbox-not-partly-sent" },
+    };
+  }
+  d.drafts.delete(entry.draft_id);
+  d.outbox = d.outbox.filter((e) => e !== entry);
+  setState(core, entry, "sent");
+  return { type: "Done" };
 }

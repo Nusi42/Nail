@@ -135,6 +135,8 @@ pub fn required_access(request: &Request) -> RequestAccess {
             }),
         ),
         Request::ResolveMailTargets { .. } => ("ResolveMailTargets", Scope(S::Read)),
+        // R12 (ADR 0272): the label window's tag states.
+        Request::GetTagStates { .. } => ("GetTagStates", Scope(S::Read)),
         Request::UndoMailAction { .. } => ("UndoMailAction", Scope(S::Organize)),
         // R9 (ADR 0259): a calendar, contact or task change.
         Request::UndoPimChange { .. } => ("UndoPimChange", Scope(S::Pim)),
@@ -156,6 +158,9 @@ pub fn required_access(request: &Request) -> RequestAccess {
         Request::SendDraft { .. } => ("SendDraft", Scope(S::Send)),
         Request::CancelSend { .. } => ("CancelSend", Scope(S::Send)),
         Request::ListOutbox => ("ListOutbox", Scope(S::Read)),
+        // R12 (ADR 0272): partial sends.
+        Request::RetrySend { .. } => ("RetrySend", Scope(S::Send)),
+        Request::DismissSend { .. } => ("DismissSend", Scope(S::Send)),
         Request::RetryOp { .. } => ("RetryOp", Scope(S::Organize)),
         Request::GetOpsSummary => ("GetOpsSummary", Scope(S::Read)),
         Request::RetryFailedOps { .. } => ("RetryFailedOps", Scope(S::Organize)),
@@ -580,6 +585,7 @@ pub fn required_access(request: &Request) -> RequestAccess {
         Request::ClearRecentActions => ("ClearRecentActions", Session),
         Request::CreatePrintJob { .. } => ("CreatePrintJob", Scope(S::Read)),
         Request::GetPrintJob { .. } => ("GetPrintJob", Scope(S::Read)),
+        Request::GetPrintMessage { .. } => ("GetPrintMessage", Scope(S::Read)),
         Request::PrintViewReady { .. } => ("PrintViewReady", Scope(S::Read)),
         // ADR 0206: a link the session clicked, opened in its own browser.
         Request::OpenLink { .. } => ("OpenLink", Session),

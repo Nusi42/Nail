@@ -388,6 +388,17 @@ fn contract_message_ids_exist_in_english() {
             .iter()
             .map(|k| nail_api::undo::agent_mail_summary_id(*k)),
     );
+    // R12 (ADR 0272): the tag line's warning, partial sends, print bodies.
+    labels!(nail_api::security::SummaryWarning);
+    wanted.extend(
+        [
+            "outbox-not-failed",
+            "outbox-not-partly-sent",
+            "outbox-partly-sent",
+            "print-message-not-in-job",
+        ]
+        .map(str::to_owned),
+    );
     // ADR 0196: folder management (core-folders.ftl).
     labels!(nail_api::folders::FolderIssue);
     // ADR 0190: the connection log and error details (core-connlog.ftl).

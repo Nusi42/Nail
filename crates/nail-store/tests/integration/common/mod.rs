@@ -23,6 +23,7 @@ pub(crate) fn folder(
 
 pub(crate) fn message(id: &str, account: &str, folder: &str, date: &str) -> StoredMessage {
     StoredMessage::new(MessageSummary {
+        facts: nail_api::SummaryFacts::default(),
         id: id.into(),
         folder_id: folder.into(),
         account_id: account.into(),

@@ -111,6 +111,7 @@ impl ParsedMessage {
         fallback_date: Option<&str>,
     ) -> MessageSummary {
         MessageSummary {
+            facts: nail_api::SummaryFacts::default(),
             id: ids.id,
             folder_id: ids.folder_id,
             account_id: ids.account_id,

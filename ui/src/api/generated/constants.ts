@@ -778,6 +778,9 @@ export const NOT_JUNK_KEYWORD = "$NotJunk" as const;
 /** IMAP system and client keywords: never shown or offered as tags (compared ASCII case-insensitively). */
 export const SYSTEM_KEYWORDS = ["$Junk","$NotJunk","$Phishing","Junk","NonJunk","NotJunk","$Forwarded","$MDNSent","$SubmitPending","$Submitted","$Important","$AutoSent","$CanUnsubscribe","$Unsubscribed","$Muted","$Followed","$Notify","$Imported","$IsTrusted","$Memo","$HasMemo","$HasAttachment","$HasNoAttachment","$Snoozed","$MailFlagBit0","$MailFlagBit1","$MailFlagBit2"] as const satisfies readonly string[];
 
+/** Prefixes of keyword families that are never tags (the snooze wake time; compared ASCII case-insensitively). */
+export const SYSTEM_KEYWORD_PREFIXES = ["$NailSnoozeUntil-"] as const satisfies readonly string[];
+
 /** The vacation reply until the user changes it (`VacationSettings::default()`). */
 export const DEFAULT_VACATION = {"enabled":false,"subject":"","body":"","start_date":null,"end_date":null,"days":7,"addresses":[],"from":null,"skip_lists":true} as const satisfies Readonly<VacationSettings>;
 

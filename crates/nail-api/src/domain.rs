@@ -11,8 +11,8 @@ use crate::exchange::ExchangeMessageInfo;
 use crate::gmail::GmailMessageInfo;
 use crate::ids::{AccountId, FolderId, MessageId, ThreadId};
 use crate::remote_content::RemoteContentInfo;
-use crate::scheduling::Invitation;
-use crate::security::{AuthResults, MessageWarning, SecurityStatus};
+use crate::scheduling::{Invitation, ItipMethod};
+use crate::security::{AuthResults, MessageWarning, SecurityStatus, SummaryWarning};
 use crate::triage::JunkVerdict;
 
 /// The protocol family behind an account.
@@ -178,6 +178,11 @@ pub struct MessageSummary {
     pub flags: Flags,
     /// Whether the message has at least one non-inline attachment.
     pub has_attachments: bool,
+    /// The tag line's facts (R12, ADR 0272): attachment count, invitation,
+    /// warning. On the wire beside the other fields.
+    #[serde(flatten)]
+    #[ts(flatten)]
+    pub facts: SummaryFacts,
     /// A short plain-text preview of the body (at most ~200 characters,
     /// whitespace collapsed); empty when not yet available.
     pub preview: String,
@@ -206,6 +211,60 @@ pub struct MessageSummary {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub exchange: Option<ExchangeMessageInfo>,
+}
+
+/// What a message list row's tag line shows besides flags and tags (R12,
+/// ADR 0272), stored with the message (store schema v30) so the list never
+/// loads a message for it. Every engine fills it from what it has when it
+/// stores the summary:
+///
+/// * a stored body (IMAP and POP3 full sync, local mail, Gmail `raw`,
+///   Graph / EWS MIME): parsed by `nail-mime` like the reader parses it;
+/// * headers only (sync policy, M2c): the server's structure where it has
+///   one (IMAP `BODYSTRUCTURE`, Gmail `payload.parts`, Graph
+///   `hasAttachments` / `meetingMessageType`, EWS `HasAttachments` / the
+///   meeting item classes), else what the headers tell (`Content-Type:
+///   text/calendar; method=…`, the sender check); unknown stays `None`
+///   and is filled when the body arrives.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct SummaryFacts {
+    /// Attachments the reader lists ([`MessageBody::attachments`] without the
+    /// images its body shows, `shown_in_body`); absent = not known yet
+    /// (rows stored before v30, headers-only rows without a structure).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub attachment_count: Option<u32>,
+    /// The iTIP method of the message's calendar part (an invitation, its
+    /// update or cancellation, an answer); absent = none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub invitation: Option<ItipMethod>,
+    /// The most serious reader warning
+    /// ([`crate::security::summary_warning`] over the warnings the reader
+    /// shows); absent = none, or not known for a headers-only row (only the
+    /// sender check runs on headers).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub warning: Option<SummaryWarning>,
+}
+
+impl SummaryFacts {
+    /// A conversation's facts from its messages', folded newest first: the
+    /// attachment counts add up (absent only when no message's count is
+    /// known), the invitation is the newest message's that has one, the
+    /// warning the most serious.
+    #[must_use]
+    pub fn merge(self, older: &Self) -> Self {
+        let attachment_count = match (self.attachment_count, older.attachment_count) {
+            (Some(a), Some(b)) => Some(a.saturating_add(b)),
+            (a, b) => a.or(b),
+        };
+        Self {
+            attachment_count,
+            invitation: self.invitation.or(older.invitation),
+            warning: self.warning.max(older.warning),
+        }
+    }
 }
 
 /// Where a copy of a message lives.
@@ -248,6 +307,12 @@ pub struct ThreadSummary {
     pub flagged: bool,
     /// Whether any of them has attachments.
     pub has_attachments: bool,
+    /// The tag line's facts of the conversation's messages, combined with
+    /// [`SummaryFacts::merge`] (R12, ADR 0272). On the wire beside the
+    /// other fields.
+    #[serde(flatten)]
+    #[ts(flatten)]
+    pub facts: SummaryFacts,
     /// Date of the newest of them (RFC 3339).
     pub date: String,
     /// Preview of the newest of them.
@@ -542,9 +607,65 @@ mod tests {
         assert_eq!(folder.parent_id, None);
     }
 
+    /// R12 (ADR 0272): the tag line's facts sit beside the summary's other
+    /// fields and are left out when unknown; conversations fold them.
+    #[test]
+    fn summary_facts_flatten_and_merge() {
+        let mut summary = crate::testing::summary("m1", "a1", "f1");
+        let plain = serde_json::to_value(&summary).unwrap();
+        assert!(plain.get("attachment_count").is_none());
+        assert!(plain.get("invitation").is_none());
+        assert!(plain.get("warning").is_none());
+        summary.facts = SummaryFacts {
+            attachment_count: Some(2),
+            invitation: Some(ItipMethod::Request),
+            warning: Some(SummaryWarning::Link),
+        };
+        let value = serde_json::to_value(&summary).unwrap();
+        assert_eq!(value["attachment_count"], json!(2));
+        assert_eq!(value["invitation"], json!("request"));
+        assert_eq!(value["warning"], json!("link"));
+        let back: MessageSummary = serde_json::from_value(value).unwrap();
+        assert_eq!(back, summary);
+        let old: MessageSummary = serde_json::from_value(plain).unwrap();
+        assert_eq!(old.facts, SummaryFacts::default());
+
+        let newest = SummaryFacts {
+            attachment_count: Some(1),
+            invitation: None,
+            warning: Some(SummaryWarning::Link),
+        };
+        let older = SummaryFacts {
+            attachment_count: Some(2),
+            invitation: Some(ItipMethod::Cancel),
+            warning: Some(SummaryWarning::Attachment),
+        };
+        let unknown = SummaryFacts::default();
+        assert_eq!(
+            newest.clone().merge(&older),
+            SummaryFacts {
+                attachment_count: Some(3),
+                invitation: Some(ItipMethod::Cancel),
+                warning: Some(SummaryWarning::Attachment),
+            }
+        );
+        assert_eq!(newest.clone().merge(&unknown), newest);
+        assert_eq!(unknown.clone().merge(&older), older);
+        let invited = SummaryFacts {
+            invitation: Some(ItipMethod::Request),
+            ..SummaryFacts::default()
+        };
+        assert_eq!(
+            invited.merge(&older).invitation,
+            Some(ItipMethod::Request),
+            "the newest invitation wins"
+        );
+    }
+
     #[test]
     fn summary_round_trips() {
         let summary = MessageSummary {
+            facts: SummaryFacts::default(),
             id: "m1".into(),
             folder_id: "f1".into(),
             account_id: "a1".into(),

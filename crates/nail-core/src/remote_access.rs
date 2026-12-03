@@ -247,6 +247,10 @@ impl Service {
                         .await?,
                 }
             }
+            // R12 (ADR 0272): tag states within the grant.
+            Request::GetTagStates { targets } if !full(&access) => Response::TagStates {
+                counts: crate::tag_states::tag_states(&targets, Some(&grant_filter(&access)))?,
+            },
             // Collected addresses are not per account: a narrowed grant
             // would learn other accounts' correspondents.
             Request::SuggestAddresses { .. } if !full(&access) => Response::AddressSuggestions {
@@ -506,6 +510,18 @@ impl Service {
             | Request::ResolveMailTargets { targets, action } => {
                 self.check_mail_targets(access, targets, action).await
             }
+            // R12 (ADR 0272): the tag states reach what a tag change reaches.
+            Request::GetTagStates { targets } => {
+                self.check_mail_targets(
+                    access,
+                    targets,
+                    &MailAction::Tags {
+                        add: Vec::new(),
+                        remove: Vec::new(),
+                    },
+                )
+                .await
+            }
             // R10: the junk filter reaches what marking as junk reaches.
             Request::RunJunkFilter { targets } => {
                 self.check_mail_targets(access, targets, &MailAction::Junk { junk: true })
@@ -561,7 +577,13 @@ impl Service {
             Request::EditDraftMessage { message_id } => {
                 self.check_readable(access, message_id).await
             }
-            Request::CancelSend { outbox_id } => self.check_outbox(access, outbox_id).await,
+            Request::CancelSend { outbox_id }
+            | Request::RetrySend { outbox_id }
+            | Request::DismissSend { outbox_id } => self.check_outbox(access, outbox_id).await,
+            // R12 (ADR 0272): the print body reveals the message.
+            Request::GetPrintMessage { message_id, .. } => {
+                self.check_readable(access, message_id).await
+            }
             Request::RetryOp { op_id } => self.check_op(access, op_id).await,
             // ADR 0230: one account must be granted; all accounts need a
             // grant of every account.

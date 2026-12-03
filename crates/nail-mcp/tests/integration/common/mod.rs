@@ -34,6 +34,7 @@ a,b\r\n--b--\r\n";
 
 pub(crate) fn summary(id: &str, account: &str, folder: &str, thread: &str) -> MessageSummary {
     MessageSummary {
+        facts: nail_api::SummaryFacts::default(),
         id: id.into(),
         folder_id: folder.into(),
         account_id: account.into(),
@@ -313,6 +314,7 @@ impl McpData for FakeData {
                 .ok_or_else(|| ApiError::not_found("thread"))?;
             Ok(ThreadData {
                 thread: ThreadSummary {
+                    facts: nail_api::SummaryFacts::default(),
                     id: id.clone(),
                     subject: "Plan".into(),
                     participants: vec![],
@@ -568,6 +570,7 @@ impl McpData for FakeData {
                     draft_id, send_at, ..
                 } => Response::SendQueued {
                     entry: Box::new(nail_api::compose::OutboxEntry {
+                        copies: Vec::new(),
                         id: format!("outbox-{n}").into(),
                         draft_id,
                         account_id: "work".into(),

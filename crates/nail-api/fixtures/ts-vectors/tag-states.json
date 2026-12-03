@@ -1,0 +1,168 @@
+{
+  "cases": [
+    {
+      "args": [
+        0,
+        0
+      ],
+      "fn": "tagMarkOf",
+      "out": "none"
+    },
+    {
+      "args": [
+        0,
+        3
+      ],
+      "fn": "tagMarkOf",
+      "out": "none"
+    },
+    {
+      "args": [
+        1,
+        3
+      ],
+      "fn": "tagMarkOf",
+      "out": "some"
+    },
+    {
+      "args": [
+        3,
+        3
+      ],
+      "fn": "tagMarkOf",
+      "out": "all"
+    },
+    {
+      "args": [
+        4,
+        3
+      ],
+      "fn": "tagMarkOf",
+      "out": "all"
+    },
+    {
+      "args": [
+        [],
+        null
+      ],
+      "fn": "countTagStates",
+      "out": {
+        "as_of": null,
+        "messages": 0,
+        "tags": []
+      }
+    },
+    {
+      "args": [
+        [
+          [
+            "Work",
+            "work",
+            "$Junk"
+          ],
+          [
+            "work",
+            "Later"
+          ],
+          [
+            "WORK"
+          ]
+        ],
+        "mark-7"
+      ],
+      "fn": "countTagStates",
+      "out": {
+        "as_of": "mark-7",
+        "messages": 3,
+        "tags": [
+          {
+            "mark": "some",
+            "messages": 1,
+            "spellings": [
+              "Later"
+            ],
+            "tag": "later"
+          },
+          {
+            "mark": "all",
+            "messages": 3,
+            "spellings": [
+              "WORK",
+              "Work",
+              "work"
+            ],
+            "tag": "work"
+          }
+        ]
+      }
+    },
+    {
+      "args": [
+        [
+          [
+            "$NailSnoozeUntil-5",
+            "Später",
+            "später"
+          ],
+          []
+        ],
+        null
+      ],
+      "fn": "countTagStates",
+      "out": {
+        "as_of": null,
+        "messages": 2,
+        "tags": [
+          {
+            "mark": "some",
+            "messages": 1,
+            "spellings": [
+              "Später",
+              "später"
+            ],
+            "tag": "später"
+          }
+        ]
+      }
+    },
+    {
+      "args": [
+        [
+          [
+            "b",
+            "a",
+            "B"
+          ],
+          [
+            "a"
+          ]
+        ],
+        null
+      ],
+      "fn": "countTagStates",
+      "out": {
+        "as_of": null,
+        "messages": 2,
+        "tags": [
+          {
+            "mark": "all",
+            "messages": 2,
+            "spellings": [
+              "a"
+            ],
+            "tag": "a"
+          },
+          {
+            "mark": "some",
+            "messages": 1,
+            "spellings": [
+              "B",
+              "b"
+            ],
+            "tag": "b"
+          }
+        ]
+      }
+    }
+  ]
+}

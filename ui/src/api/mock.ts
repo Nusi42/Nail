@@ -298,6 +298,11 @@ export class MockTransport extends ClosableTransport implements MockCore {
         return outbox.cancelSend(this, request.outbox_id);
       case "ListOutbox":
         return outbox.listOutbox(this);
+      // R12 (ADR 0272): partial sends.
+      case "RetrySend":
+        return outbox.retrySend(this, request.outbox_id);
+      case "DismissSend":
+        return outbox.dismissSend(this, request.outbox_id);
       case "RetryOp":
         return ops.retryOp(this, request.op_id);
       // ADR 0230: the real queue summary and bulk Retry / Dismiss.

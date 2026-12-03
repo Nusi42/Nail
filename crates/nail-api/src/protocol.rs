@@ -29,7 +29,7 @@ use crate::agents::{
     ConfirmationDecision, ConfirmationFilter,
 };
 use crate::compose::{
-    ComposerMode, Draft, DraftAttachment, DraftContext, OutboxEntry, OutboxState,
+    ComposerMode, Draft, DraftAttachment, DraftContext, OutboxEntry, OutboxState, SendCopy,
 };
 use crate::config::layout::ResolvedLayout;
 use crate::config::theme::ResolvedTheme;
@@ -69,7 +69,7 @@ use crate::launch::LaunchRequest;
 use crate::links::LinkOutcome;
 use crate::localized::LocalizedMessage;
 use crate::mail_actions::{
-    ListTarget, MailAction, MailActionResult, MailTargetResolution, MessageTarget,
+    ListTarget, MailAction, MailActionResult, MailTargetResolution, MessageTarget, TagStateCounts,
 };
 use crate::mcp::{McpAuditEntry, McpClient, McpGrant, McpRateLimits, McpServerInfo, McpSettings};
 use crate::ops::{FlagChange, MoveTarget, OpStatus, OpsSummary};
@@ -126,7 +126,7 @@ use crate::portability::{
     ExportFormat, ExportOptions, ExportSource, FoundImportSource, ImportOptions, ImportPreview,
     ImportSource, JobProgress, JobReport, JobStatus,
 };
-use crate::print::{PdfFile, PrintJob, PrintOptions, PrintTarget};
+use crate::print::{PdfFile, PrintJob, PrintMessage, PrintOptions, PrintTarget};
 use crate::recovery::RecoveryKeyStatus;
 use crate::security::CryptoTechnology;
 use crate::undo::{AgentMailChange, PimUndo, PimUndoResult};
@@ -374,6 +374,15 @@ pub enum Request {
         /// The action (its reach decides).
         action: MailAction,
     },
+    /// R12 (ADR 0272): how many of the messages a tag change on `targets`
+    /// would reach carry each tag (the label / category window's checked,
+    /// mixed and unchecked boxes), counted in the core so a whole list
+    /// needs no ids. Answered with [`Response::TagStates`]; errors as for
+    /// [`Self::ResolveMailTargets`]. Remote sessions: within the grant.
+    GetTagStates {
+        /// What the window acts on (a list with or without `as_of`).
+        targets: Vec<MessageTarget>,
+    },
     /// Undo a batch of [`Self::ApplyMailAction`]: queues the inverse
     /// operations (each message back where it was, flags and tags as they
     /// were); messages changed since are skipped. Answered with
@@ -531,6 +540,22 @@ pub enum Request {
     /// Messages in the outbox (scheduled, sending, failed). Answered with
     /// [`Response::Outbox`].
     ListOutbox,
+    /// R12 (ADR 0272): send a failed entry again now. Only the copies that
+    /// did not go out are sent ([`crate::compose::SendCopy`]). Answered
+    /// with [`Response::SendQueued`]; `conflict` (`outbox-not-failed`)
+    /// unless the entry failed.
+    RetrySend {
+        /// The outbox entry.
+        outbox_id: OutboxId,
+    },
+    /// R12 (ADR 0272): give up the copies of a partly sent entry that did
+    /// not go out: the entry becomes `sent` and its draft is deleted.
+    /// Answered with [`Response::Done`]; `conflict`
+    /// (`outbox-not-partly-sent`) unless the entry failed with a copy sent.
+    DismissSend {
+        /// The outbox entry.
+        outbox_id: OutboxId,
+    },
     /// Put a failed operation back into the queue and replay it. Answered
     /// with [`Response::Queued`] (the same op id); `conflict` when the
     /// operation has not failed.
@@ -2997,6 +3022,17 @@ pub enum Request {
         /// The job.
         job_id: PrintJobId,
     },
+    /// R12 (ADR 0272): the self-contained print body of one message of a
+    /// job (HTML mail; [`crate::print`]). Answered with
+    /// [`Response::PrintMessage`]; `not_found` when the job expired
+    /// (`print-job-expired`) or the message is not part of it
+    /// (`print-message-not-in-job`).
+    GetPrintMessage {
+        /// The job.
+        job_id: PrintJobId,
+        /// The message (the job's message or one of its thread's).
+        message_id: MessageId,
+    },
     /// The print view is laid out (the desktop shell waits for this before
     /// writing a PDF). Answered with [`Response::Done`].
     PrintViewReady {
@@ -3634,6 +3670,11 @@ pub enum Response {
     MailTargets {
         /// The messages the action would touch.
         resolution: MailTargetResolution,
+    },
+    /// Answer to [`Request::GetTagStates`] (R12).
+    TagStates {
+        /// The tags of the targets' messages.
+        counts: TagStateCounts,
     },
     /// Answer to [`Request::Search`].
     SearchResults {
@@ -4613,6 +4654,11 @@ pub enum Response {
         /// The job.
         job: Box<PrintJob>,
     },
+    /// Answer to [`Request::GetPrintMessage`] (R12).
+    PrintMessage {
+        /// The print body.
+        message: PrintMessage,
+    },
     /// Answer to [`Request::SavePrintPdf`].
     PdfSaved {
         /// The written file.
@@ -4881,6 +4927,12 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         details: Option<Box<ErrorDetails>>,
+        /// R12 (ADR 0272): the entry's copies and what became of each
+        /// ([`OutboxEntry::copies`]); left out when it has none yet. The
+        /// partial-send notice names the recipients not reached.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[ts(as = "Option<Vec<SendCopy>>", optional)]
+        copies: Vec<SendCopy>,
     },
     /// New messages arrived from a server (for notifications; lists are
     /// refreshed through [`Event::MailChanged`]).

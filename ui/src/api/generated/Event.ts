@@ -49,6 +49,7 @@ import type { RemoteUiStatus } from "./RemoteUiStatus";
 import type { ResolvedLayout } from "./ResolvedLayout";
 import type { ResolvedTheme } from "./ResolvedTheme";
 import type { RuleRun } from "./RuleRun";
+import type { SendCopy } from "./SendCopy";
 import type { SessionEndReason } from "./SessionEndReason";
 import type { UpdateStatus } from "./UpdateStatus";
 import type { VaultStatus } from "./VaultStatus";
@@ -158,7 +159,13 @@ localized?: LocalizedMessage,
 /**
  * The precise cause when `failed` ("Show details", ADR 0190).
  */
-details?: ErrorDetails, } | { "type": "NewMail", 
+details?: ErrorDetails, 
+/**
+ * R12 (ADR 0272): the entry's copies and what became of each
+ * ([`OutboxEntry::copies`]); left out when it has none yet. The
+ * partial-send notice names the recipients not reached.
+ */
+copies?: Array<SendCopy>, } | { "type": "NewMail", 
 /**
  * The account.
  */

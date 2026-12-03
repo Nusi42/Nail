@@ -118,7 +118,9 @@ mod saved_search;
 pub mod scheduling;
 mod schema;
 pub mod seal;
+mod send_copies;
 pub mod store;
+mod summary_facts;
 mod sync_errors;
 #[cfg(test)]
 mod test_store;

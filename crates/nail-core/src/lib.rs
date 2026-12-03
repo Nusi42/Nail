@@ -82,6 +82,7 @@ mod rules;
 mod scheduling;
 mod search;
 mod security;
+mod send_copies;
 mod service;
 mod setup;
 mod sieve;
@@ -90,6 +91,7 @@ mod snooze;
 mod strings;
 mod sync;
 mod sync_policy;
+mod tag_states;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 mod triage;

@@ -26,6 +26,7 @@ print-target-issue-invalid-date = Enter a valid date.
 print-target-issue-end-before-start = { common-end-before-start }
 print-target-issue-range-too-long = Print at most one year.
 print-job-expired = This print preview has expired. Print again.
+print-message-not-in-job = This message is not part of what is being printed.
 
 ## Command palette
 

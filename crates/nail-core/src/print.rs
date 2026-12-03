@@ -100,6 +100,17 @@ pub(crate) async fn handle(service: &Service, request: Request) -> Result<Respon
             Some(job) => Ok(Response::PrintJob { job: Box::new(job) }),
             None => Err(expired(&job_id)),
         },
+        // R12 (ADR 0272): the self-contained print body of HTML mail. Slot of
+        // the R12 printing package: `unsupported` until it lands (the print
+        // view then prints the text as before).
+        Request::GetPrintMessage { job_id, message_id } => {
+            ctl.get(&job_id).ok_or_else(|| expired(&job_id))?;
+            drop(message_id);
+            Err(
+                ApiError::unsupported("this core does not render HTML mail for printing yet")
+                    .into(),
+            )
+        }
         Request::PrintViewReady { job_id } => {
             if !ctl.mark_ready(&job_id) {
                 return Err(expired(&job_id));

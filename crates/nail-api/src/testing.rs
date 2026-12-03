@@ -81,6 +81,7 @@ pub fn folder(id: &str, account: &str, path: &str, role: FolderRole) -> Folder {
 /// sender or recipients, [`SAMPLE_DATE`], unread, nothing else set.
 pub fn summary(id: &str, account: &str, folder: &str) -> MessageSummary {
     MessageSummary {
+        facts: crate::domain::SummaryFacts::default(),
         id: id.into(),
         folder_id: folder.into(),
         account_id: account.into(),

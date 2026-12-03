@@ -22,6 +22,17 @@
 //! outbox with a delay (undo send) or a time (send later). Until the entry
 //! starts sending, [`crate::Request::CancelSend`] turns it back into a
 //! draft. Progress is pushed as [`crate::Event::SendStatus`].
+//!
+//! Partial sends (R12, ADR 0272): one outbox entry may go out as several
+//! copies ([`SendCopy`]): the visible copy (`To` / `Cc`, the Bcc recipients
+//! too when the message is not encrypted) and, for an encrypted message,
+//! one copy per Bcc recipient. Each copy is accepted or refused on its own;
+//! the entry records each copy's state, a retry
+//! ([`crate::Request::RetrySend`], or the automatic retry of a temporary
+//! failure) sends only the copies that did not go out, and a copy that went
+//! out is never sent again. An entry with a copy out can no longer become a
+//! draft ([`crate::Request::CancelSend`] answers `conflict`); the user
+//! retries the rest or gives it up ([`crate::Request::DismissSend`]).
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -328,12 +339,173 @@ pub struct OutboxEntry {
     pub localized: Option<LocalizedMessage>,
     /// Diagnostic detail of the last failed attempt, else `null`.
     pub message: Option<String>,
+    /// The copies of the message and what became of each (R12, ADR 0272);
+    /// empty (left out) until the first attempt built the message.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<SendCopy>>", optional)]
+    pub copies: Vec<SendCopy>,
+}
+
+impl OutboxEntry {
+    /// Whether some copy went out and another did not: the message is
+    /// partly sent (a `failed` entry the user retries or dismisses, or a
+    /// `scheduled` one waiting for its automatic retry).
+    #[must_use]
+    pub fn partly_sent(&self) -> bool {
+        self.copies.iter().any(|c| c.state == SendCopyState::Sent)
+            && self.copies.iter().any(|c| c.state != SendCopyState::Sent)
+    }
+
+    /// The recipients whose copy has not gone out (yet), in copy order:
+    /// what the partial-send notice names.
+    #[must_use]
+    pub fn missing_recipients(&self) -> Vec<&str> {
+        self.copies
+            .iter()
+            .filter(|c| c.state != SendCopyState::Sent)
+            .flat_map(|c| c.recipients.iter().map(String::as_str))
+            .collect()
+    }
+}
+
+/// Which copy of an outgoing message ([`SendCopy::kind`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "kebab-case")]
+pub enum SendCopyKind {
+    /// The copy the `To` / `Cc` recipients get (and the Sent copy); for a
+    /// message that is not encrypted also the Bcc recipients' (one envelope).
+    Visible,
+    /// An encrypted message's own copy for one Bcc recipient.
+    Bcc,
+}
+
+/// What became of one copy ([`SendCopy::state`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "kebab-case")]
+pub enum SendCopyState {
+    /// Not sent yet (or a temporary failure waiting for the retry).
+    Pending,
+    /// Accepted by the server: never sent again.
+    Sent,
+    /// Refused (see `error`); sent again only by a retry.
+    Failed,
+}
+
+/// One copy of an outgoing message (R12, ADR 0272).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct SendCopy {
+    /// Which copy.
+    pub kind: SendCopyKind,
+    /// Its envelope recipients (`RCPT TO`, the API call's recipients),
+    /// lower-cased, as [`send_copy_recipients`] lists them.
+    pub recipients: Vec<String>,
+    /// What became of it.
+    pub state: SendCopyState,
+    /// Error class when it failed, else `null`.
+    #[serde(default)]
+    pub error: Option<ErrorCode>,
+    /// Diagnostic detail when it failed (English), else `null`.
+    #[serde(default)]
+    pub message: Option<String>,
+}
+
+impl SendCopy {
+    /// A copy not sent yet.
+    #[must_use]
+    pub fn pending(kind: SendCopyKind, recipients: &[String]) -> Self {
+        Self {
+            kind,
+            recipients: send_copy_recipients(recipients),
+            state: SendCopyState::Pending,
+            error: None,
+            message: None,
+        }
+    }
+
+    /// Whether `other` (a copy of a message built again for a retry) is
+    /// this copy: same kind, same recipients. The rebuilt message's
+    /// encryption differs; its recipients do not.
+    #[must_use]
+    pub fn same_copy(&self, other: &Self) -> bool {
+        self.kind == other.kind && self.recipients == other.recipients
+    }
+}
+
+/// A copy's recipients as recorded: trimmed, lower-cased, sorted, each
+/// once. Recorded and rebuilt copies compare equal through this one rule.
+#[must_use]
+pub fn send_copy_recipients(recipients: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = recipients
+        .iter()
+        .map(|r| r.trim().to_lowercase())
+        .filter(|r| !r.is_empty())
+        .collect();
+    out.sort();
+    out.dedup();
+    out
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// R12 (ADR 0272): copies compare by kind and normalized recipients;
+    /// the entry tells which recipients are still missing.
+    #[test]
+    fn send_copies_name_the_missing_recipients() {
+        let visible = SendCopy::pending(
+            SendCopyKind::Visible,
+            &[
+                " Bob@Example.org".into(),
+                "ada@example.org".into(),
+                "bob@example.org".into(),
+            ],
+        );
+        assert_eq!(visible.recipients, ["ada@example.org", "bob@example.org"]);
+        let rebuilt = SendCopy::pending(
+            SendCopyKind::Visible,
+            &["bob@example.org".into(), "ADA@example.org".into()],
+        );
+        assert!(visible.same_copy(&rebuilt));
+        let bcc = SendCopy::pending(SendCopyKind::Bcc, &["carol@example.org".into()]);
+        assert!(!visible.same_copy(&bcc));
+
+        let mut entry: OutboxEntry = serde_json::from_value(json!({
+            "id": "1", "draft_id": "d1", "account_id": "a1",
+            "identity_id": "ada@example.org", "subject": "Hi", "recipients": [],
+            "send_at": "2026-12-03T10:00:00Z", "state": "failed", "attempts": 1,
+            "error": "rejected", "message": null
+        }))
+        .unwrap();
+        assert!(entry.copies.is_empty(), "older cores send no copies");
+        assert!(!entry.partly_sent());
+        assert!(
+            serde_json::to_value(&entry)
+                .unwrap()
+                .get("copies")
+                .is_none()
+        );
+        entry.copies = vec![
+            SendCopy {
+                state: SendCopyState::Sent,
+                ..visible
+            },
+            SendCopy {
+                state: SendCopyState::Failed,
+                error: Some(ErrorCode::Rejected),
+                message: Some("550 no such user".into()),
+                ..bcc
+            },
+        ];
+        assert!(entry.partly_sent());
+        assert_eq!(entry.missing_recipients(), ["carol@example.org"]);
+        let value = serde_json::to_value(&entry).unwrap();
+        assert_eq!(value["copies"][0]["kind"], json!("visible"));
+        assert_eq!(value["copies"][1]["state"], json!("failed"));
+        let back: OutboxEntry = serde_json::from_value(value).unwrap();
+        assert_eq!(back, entry);
+    }
 
     #[test]
     fn minimal_draft_parses_as_plain_text() {

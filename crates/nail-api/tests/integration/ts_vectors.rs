@@ -1105,6 +1105,10 @@ fn keywords_vectors() {
         "$label1",
         "$Junk ",
         "",
+        "$NailSnoozeUntil-1767225600",
+        "$nailsnoozeuntil-1",
+        "$NailSnooze",
+        "NailSnoozeUntil-1",
     ] {
         v.case(
             "isSystemKeyword",
@@ -1114,6 +1118,7 @@ fn keywords_vectors() {
     }
     for keywords in [
         vec!["work", "$Junk", "Later", "$forwarded", "NonJunk"],
+        vec!["$NailSnoozeUntil-5", "family", "$Snoozed"],
         vec!["$NotJunk"],
         vec![],
     ] {
@@ -1124,6 +1129,46 @@ fn keywords_vectors() {
         );
     }
     v.check("keywords");
+}
+
+#[test]
+fn tag_states_vectors() {
+    use nail_api::mail_actions::{TagMark, TagStateCounts};
+    let mut v = Vectors::default();
+    for (count, total) in [(0, 0), (0, 3), (1, 3), (3, 3), (4, 3)] {
+        v.case(
+            "tagMarkOf",
+            json!([count, total]),
+            TagMark::of(count, total),
+        );
+    }
+    let cases: [(Vec<Vec<&str>>, Option<&str>); 4] = [
+        (vec![], None),
+        (
+            vec![
+                vec!["Work", "work", "$Junk"],
+                vec!["work", "Later"],
+                vec!["WORK"],
+            ],
+            Some("mark-7"),
+        ),
+        (
+            vec![vec!["$NailSnoozeUntil-5", "Später", "später"], vec![]],
+            None,
+        ),
+        (vec![vec!["b", "a", "B"], vec!["a"]], None),
+    ];
+    for (messages, as_of) in cases {
+        v.case(
+            "countTagStates",
+            json!([messages, as_of]),
+            TagStateCounts::count(
+                messages.iter().map(|tags| tags.iter().copied()),
+                as_of.map(str::to_owned),
+            ),
+        );
+    }
+    v.check("tag-states");
 }
 
 #[test]

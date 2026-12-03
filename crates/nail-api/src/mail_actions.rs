@@ -544,11 +544,176 @@ pub struct MailTargetResolution {
     pub as_of: Option<String>,
 }
 
+/// Whether all, some or none of a target set's messages carry a tag: a
+/// check box's state in the label / category window (R12, ADR 0272).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "kebab-case")]
+pub enum TagMark {
+    /// Every message carries it (checked).
+    All,
+    /// Some do (mixed).
+    Some,
+    /// None does (unchecked).
+    None,
+}
+
+impl TagMark {
+    /// The mark of a tag `count` of `total` messages carry.
+    #[must_use]
+    pub fn of(count: u32, total: u32) -> Self {
+        if count == 0 {
+            Self::None
+        } else if count >= total {
+            Self::All
+        } else {
+            Self::Some
+        }
+    }
+}
+
+/// The key tags are counted under: tags differing only in case are one tag
+/// (`str::to_lowercase`, as the label window compares them).
+#[must_use]
+pub fn tag_key(tag: &str) -> String {
+    tag.to_lowercase()
+}
+
+/// One tag of a [`TagStateCounts`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct TagState {
+    /// The tag's key ([`tag_key`]).
+    pub tag: String,
+    /// The spellings it has on the messages, sorted (removing the tag
+    /// removes each).
+    pub spellings: Vec<String>,
+    /// How many of the messages carry it.
+    pub messages: u32,
+    /// All, some or none ([`TagMark::of`]); never `none` in an answer.
+    pub mark: TagMark,
+}
+
+/// What [`crate::Request::GetTagStates`] counted
+/// ([`crate::Response::TagStates`]): the user tags (system keywords left
+/// out) of the messages a tag change on the same targets reaches
+/// ([`MailAction::Tags`]'s reach, so a conversation counts every message of
+/// it), counted in the core so a whole list ([`MessageTarget::List`])
+/// needs no ids in the UI.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+pub struct TagStateCounts {
+    /// How many messages were counted.
+    pub messages: u32,
+    /// Every tag at least one of them carries, by key; a tag not listed
+    /// is on none of them.
+    pub tags: Vec<TagState>,
+    /// The mark of the counted mail when a target is a list, as
+    /// [`MailTargetResolution::as_of`]: the window applies its change to
+    /// the same targets with this `as_of`, so mail that arrived after the
+    /// count is not touched. `null` without a list.
+    #[serde(default)]
+    pub as_of: Option<String>,
+}
+
+impl TagStateCounts {
+    /// Counts the tags of `messages` (each message's tags; a tag twice on
+    /// one message in different case counts once), with `as_of` as given.
+    #[must_use]
+    pub fn count<'a, I, T>(messages: I, as_of: Option<String>) -> Self
+    where
+        I: IntoIterator<Item = T>,
+        T: IntoIterator<Item = &'a str>,
+    {
+        use std::collections::{BTreeMap, BTreeSet};
+        let mut total: u32 = 0;
+        let mut counts: BTreeMap<String, (u32, BTreeSet<String>)> = BTreeMap::new();
+        for tags in messages {
+            total = total.saturating_add(1);
+            let mut seen = BTreeSet::new();
+            for tag in tags {
+                if crate::keywords::is_system_keyword(tag) {
+                    continue;
+                }
+                let key = tag_key(tag);
+                let entry = counts.entry(key.clone()).or_default();
+                entry.1.insert(tag.to_owned());
+                if seen.insert(key) {
+                    entry.0 = entry.0.saturating_add(1);
+                }
+            }
+        }
+        Self {
+            messages: total,
+            tags: counts
+                .into_iter()
+                .map(|(tag, (messages, spellings))| TagState {
+                    tag,
+                    spellings: spellings.into_iter().collect(),
+                    messages,
+                    mark: TagMark::of(messages, total),
+                })
+                .collect(),
+            as_of,
+        }
+    }
+
+    /// The mark of `tag` (any spelling).
+    #[must_use]
+    pub fn mark(&self, tag: &str) -> TagMark {
+        let key = tag_key(tag);
+        self.tags
+            .iter()
+            .find(|t| t.tag == key)
+            .map_or(TagMark::None, |t| t.mark)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::domain::FolderRole;
     use serde_json::json;
+
+    /// R12 (ADR 0272): tag states count each message once per tag key,
+    /// skip system keywords and keep every spelling.
+    #[test]
+    fn tag_states_count_all_some_and_none() {
+        let messages: [&[&str]; 3] = [&["Work", "work", "$Junk"], &["work", "Later"], &["WORK"]];
+        let counts = TagStateCounts::count(
+            messages.iter().map(|tags| tags.iter().copied()),
+            Some("mark-1".into()),
+        );
+        assert_eq!(counts.messages, 3);
+        assert_eq!(counts.as_of.as_deref(), Some("mark-1"));
+        assert_eq!(
+            counts.tags,
+            vec![
+                TagState {
+                    tag: "later".into(),
+                    spellings: vec!["Later".into()],
+                    messages: 1,
+                    mark: TagMark::Some,
+                },
+                TagState {
+                    tag: "work".into(),
+                    spellings: vec!["WORK".into(), "Work".into(), "work".into()],
+                    messages: 3,
+                    mark: TagMark::All,
+                },
+            ]
+        );
+        assert_eq!(counts.mark("Work"), TagMark::All);
+        assert_eq!(counts.mark("later"), TagMark::Some);
+        assert_eq!(counts.mark("$junk"), TagMark::None);
+        assert_eq!(counts.mark("family"), TagMark::None);
+        assert_eq!(TagMark::of(0, 0), TagMark::None);
+        assert_eq!(TagMark::of(2, 2), TagMark::All);
+        assert_eq!(TagMark::of(1, 2), TagMark::Some);
+        let empty = TagStateCounts::count(std::iter::empty::<[&str; 0]>(), None);
+        assert_eq!(empty, TagStateCounts::default());
+        assert_eq!(
+            serde_json::to_value(&counts).unwrap()["tags"][1]["mark"],
+            json!("all")
+        );
+    }
 
     #[test]
     fn targets_are_tagged_by_kind() {

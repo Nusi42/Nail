@@ -40,6 +40,7 @@ import * as rules from "./rules";
 import * as scheduling from "./scheduling";
 import * as search from "./search";
 import * as security from "./security";
+import * as sending from "./sending";
 import * as settings from "./settings";
 import * as shell from "./shell";
 import * as sieve from "./sieve";
@@ -104,6 +105,8 @@ export const features: Readonly<Record<string, Feature>> = {
   search,
   // R9 (ADR 0259): undo for agents, plug-ins and calendar edits.
   undo,
+  // R12 (ADR 0272): partial sends.
+  sending,
 };
 
 /** The merged registries. */

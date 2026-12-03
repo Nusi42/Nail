@@ -182,6 +182,7 @@ mod tests {
 
     fn summary(account: &str, folder: &str) -> MessageSummary {
         MessageSummary {
+            facts: nail_api::SummaryFacts::default(),
             id: "m1".into(),
             folder_id: folder.into(),
             account_id: account.into(),

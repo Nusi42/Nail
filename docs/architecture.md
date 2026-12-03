@@ -1979,3 +1979,19 @@ The contract, integration and review notes of each wave, in short; the ADRs name
   setup, axe scans and responsive steps; self-test `budget-helper.spec.ts`), `mailFrame.ts` `expectFrameMeasured`,
   the desktop-health reconnect and desktop-m5c `POP_OUT_TIMEOUT`; `scripts/stress.mjs` (load tool). `nail-store`
   `queue.rs` `ClaimGuard` exists before the claim (a pass cancelled mid-claim leaves nothing `in_flight`).
+
+### R12
+
+- Contract (ADR 0272): `nail_api::compose` `SendCopy` / `SendCopyKind` / `SendCopyState`, `send_copy_recipients`,
+  `OutboxEntry.copies` (`partly_sent`, `missing_recipients`) and `Event::SendStatus.copies`, `Request::RetrySend` /
+  `DismissSend` (slot `nail-core` `send_copies.rs`; store v31 `outbox.copies_json`, `nail-store`
+  `send_copies.rs`); `nail_api::triage` `snooze_until_keyword` / `parse_snooze_until_keyword` / `snooze_until_of`
+  and `keywords::SYSTEM_KEYWORD_PREFIXES` (generated, UI port `api/keywords.ts`); `domain::SummaryFacts` flattened
+  into `MessageSummary` / `ThreadSummary` (`merge`), `security::SummaryWarning` / `summary_warning` (store v30
+  `messages.attachment_count` / `invitation` / `warning`, `nail-store` `summary_facts.rs`);
+  `mail_actions::TagStateCounts` / `TagState` / `TagMark` / `tag_key`, `Request::GetTagStates` (slot `nail-core`
+  `tag_states.rs`; UI port `api/tagStates.ts`, vectors `tag-states.json`); `print::PrintMessage`,
+  `MAX_PRINT_EMBED_BYTES`, `Request::GetPrintMessage` (slot in `nail-core` `print.rs`). Mocks:
+  `api/mockMailActions.ts` (`GetTagStates`), `api/mockOutbox.ts` (copies, `behaviour.refusedBcc`),
+  `features/print/mock.ts`; UI slot `features/sending` (`locales/*/sending.ftl`); rows read the typed facts
+  (`widgets/MessageList.tsx` `messageTags` / `threadRow`).

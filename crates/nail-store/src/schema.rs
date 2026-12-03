@@ -418,6 +418,11 @@ pub(crate) const MIGRATIONS: &[Migration] = &[
     // Schema v29 (R11): the confirmation behind an MCP or plug-in write's
     // audit entry.
     Migration::sql(crate::mcp::V29),
+    // Schema v30 (R12, ADR 0272): the tag line's facts of each message.
+    Migration::sql(crate::summary_facts::V30),
+    // Schema v31 (R12, ADR 0272): what became of each copy of an outgoing
+    // message.
+    Migration::sql(crate::send_copies::V31),
 ];
 
 /// The schema version this build creates and understands.
@@ -542,6 +547,29 @@ mod tests {
             .unwrap()
             .collect::<Result<_, _>>()
             .unwrap()
+    }
+
+    /// R12 (ADR 0272): the tag line's facts and the outbox copies start
+    /// unknown on existing rows.
+    #[test]
+    fn v30_and_v31_add_unknown_facts_and_copies() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        migrate(&mut conn).unwrap();
+        let columns = |table: &str| -> Vec<String> {
+            let mut stmt = conn
+                .prepare(&format!("SELECT name FROM pragma_table_info('{table}')"))
+                .unwrap();
+            stmt.query_map([], |row| row.get(0))
+                .unwrap()
+                .collect::<Result<_, _>>()
+                .unwrap()
+        };
+        let messages = columns("messages");
+        for column in ["attachment_count", "invitation", "warning"] {
+            assert!(messages.iter().any(|c| c == column), "{column}");
+        }
+        assert!(columns("outbox").iter().any(|c| c == "copies_json"));
+        assert_eq!(SCHEMA_VERSION, 31);
     }
 
     #[test]

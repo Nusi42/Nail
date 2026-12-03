@@ -143,6 +143,7 @@ fn fixture() -> Fixture {
     let mut docs = Vec::new();
     for m in &mails {
         let summary = MessageSummary {
+            facts: nail_api::SummaryFacts::default(),
             id: m.id.into(),
             folder_id: m.folder.into(),
             account_id: m.account.into(),

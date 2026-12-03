@@ -53,6 +53,7 @@ import {
 import type { MockData } from "./mockData";
 import { listRowTarget, type RowTarget } from "../actions/rowTargets";
 import { answerTriage, hasUserJunkVerdict, junkFilterOf } from "../features/triage/mock";
+import { countTagStates } from "./tagStates";
 
 /** The requests answered here (R10: the junk filter on demand too). */
 export const MAIL_ACTION_REQUESTS = [
@@ -60,6 +61,7 @@ export const MAIL_ACTION_REQUESTS = [
   "ResolveMailTargets",
   "UndoMailAction",
   "RunJunkFilter",
+  "GetTagStates",
 ] as const satisfies readonly Request["type"][];
 
 export type MailActionRequest = Extract<Request, { type: (typeof MAIL_ACTION_REQUESTS)[number] }>;
@@ -257,6 +259,8 @@ function resolve(
   core: MockCore,
   targets: MessageTarget[],
   action: MailAction,
+  /** `false` = only the reach counts (the tag states count, R12). */
+  checkChange = true,
 ): Resolved | Response {
   const d = core.data;
   if (targets.length === 0) return issue("no-targets", "no targets", "invalid_request");
@@ -266,7 +270,12 @@ function resolve(
   if (targets.some((t) => t.kind === "list" && t.except.some((e) => e.kind === "list"))) {
     return issue("nested-list", "a list among a list's exceptions", "invalid_request");
   }
-  if (action.type === "tags" && action.add.length === 0 && action.remove.length === 0) {
+  if (
+    checkChange &&
+    action.type === "tags" &&
+    action.add.length === 0 &&
+    action.remove.length === 0
+  ) {
     return issue("nothing-to-change", "nothing to change", "invalid_request");
   }
   const out: MessageSummary[] = [];
@@ -652,5 +661,18 @@ export function answerMailAction(core: MockCore, request: MailActionRequest): Re
       return undoMailAction(core, request.batch_id);
     case "RunJunkFilter":
       return runJunkFilter(core, request.targets);
+    // R12 (ADR 0272): the tags of what a tag change would reach.
+    case "GetTagStates": {
+      const resolved = resolve(core, request.targets, { type: "tags", add: [], remove: [] }, false);
+      if ("type" in resolved) return resolved;
+      const list = request.targets.some((t) => t.kind === "list");
+      return {
+        type: "TagStates",
+        counts: countTagStates(
+          resolved.messages.map((m) => m.tags),
+          list ? markNow(core.data) : null,
+        ),
+      };
+    }
   }
 }

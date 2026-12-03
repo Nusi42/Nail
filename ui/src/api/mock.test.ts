@@ -3,7 +3,7 @@
  * tests exercise realistic flows.
  */
 import { TransportClient } from "./client";
-import type { Draft, Event as NailEvent } from "./generated";
+import type { Draft, Event as NailEvent, PrintOptions } from "./generated";
 import { MockTransport } from "./mock";
 import {
   addMockConversation,
@@ -12,6 +12,7 @@ import {
 } from "./mockConversations";
 import { createMockData, LIST_MESSAGE_ID } from "./mockData";
 import { must } from "../test/must";
+import { INBOX } from "../test/mockIds";
 
 function setup(inboxSize = 20) {
   const transport = new MockTransport({ data: createMockData(inboxSize) });
@@ -724,5 +725,159 @@ describe("M1b requests in the mock core", () => {
       const response = await client.call(request);
       expect(response).toMatchObject({ type: expected });
     }
+  });
+});
+
+/** A message whose Bcc copy the mock refuses, sent at once (R12, ADR 0272). */
+async function partlySent() {
+  vi.useFakeTimers();
+  const env = setup();
+  env.transport.data.behaviour.refusedBcc = ["hidden@example.org"];
+  const { draft_id } = await env.client.request(
+    { type: "SaveDraft", draft: draft({ bcc: [{ name: null, email: "Hidden@Example.org" }] }) },
+    "DraftSaved",
+  );
+  const { entry } = await env.client.request(
+    { type: "SendDraft", draft_id, delay_secs: 0, send_at: null },
+    "SendQueued",
+  );
+  await vi.advanceTimersByTimeAsync(1_000);
+  return { ...env, entry, draft_id };
+}
+
+describe("R12 mock answers", () => {
+  it("counts the tag states of a whole list with its mark", async () => {
+    const { client, transport } = setup();
+    const inbox = transport.data.messages.filter((m) => m.folder_id === INBOX);
+    const [first, second] = inbox;
+    if (!first || !second) throw new Error("the mock Inbox has messages");
+    for (const m of inbox) m.tags = [];
+    first.tags = ["Work", "$Junk"];
+    second.tags = ["work"];
+    const { counts } = await client.request(
+      {
+        type: "GetTagStates",
+        targets: [
+          { kind: "list", list: { source: "messages", folder_id: INBOX }, except: [], as_of: null },
+        ],
+      },
+      "TagStates",
+    );
+    expect(counts.messages).toBe(inbox.length);
+    expect(counts.as_of).not.toBeNull();
+    const work = counts.tags.find((t) => t.tag === "work");
+    expect(work).toMatchObject({ messages: 2, mark: "some", spellings: ["Work", "work"] });
+    expect(counts.tags.some((t) => t.tag === "$junk")).toBe(false);
+
+    const one = await client.request(
+      { type: "GetTagStates", targets: [{ kind: "message", message_id: first.id }] },
+      "TagStates",
+    );
+    expect(one.counts).toMatchObject({ messages: 1, as_of: null });
+    expect(one.counts.tags.find((t) => t.tag === "work")?.mark).toBe("all");
+  });
+
+  it("never sends a copy twice: retry sends the missing Bcc copy only, dismiss gives it up", async () => {
+    const { client, transport, events, entry, draft_id } = await partlySent();
+    const failed = (await client.request({ type: "ListOutbox" }, "Outbox")).entries[0];
+    expect(failed?.state).toBe("failed");
+    expect(failed?.copies?.map((c) => [c.kind, c.state, c.recipients])).toEqual([
+      ["visible", "sent", ["grace@navy.example"]],
+      ["bcc", "failed", ["hidden@example.org"]],
+    ]);
+    const status = events.filter((e) => e.type === "SendStatus").at(-1);
+    expect(status).toMatchObject({ state: "failed", copies: failed?.copies });
+    const sentCopies = () =>
+      transport.data.messages.filter((m) => m.id.endsWith(`#${entry.id}`)).length;
+    expect(sentCopies()).toBe(1);
+
+    // A partly sent message never becomes a draft again.
+    expect(await transport.send({ type: "CancelSend", outbox_id: entry.id })).toMatchObject({
+      code: "conflict",
+      localized: { id: "outbox-partly-sent" },
+    });
+
+    // Retrying while the copy is still refused leaves the visible copy alone.
+    await client.request({ type: "RetrySend", outbox_id: entry.id }, "SendQueued");
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(sentCopies()).toBe(1);
+    expect(await transport.send({ type: "RetrySend", outbox_id: "nope" })).toMatchObject({
+      code: "not_found",
+    });
+
+    expect(await transport.send({ type: "DismissSend", outbox_id: entry.id })).toEqual({
+      type: "Done",
+    });
+    expect((await client.request({ type: "ListOutbox" }, "Outbox")).entries).toEqual([]);
+    expect(transport.data.drafts.has(draft_id)).toBe(false);
+  });
+
+  it("sends the rest once the Bcc copy is accepted", async () => {
+    const { client, transport, entry } = await partlySent();
+    expect(await transport.send({ type: "DismissSend", outbox_id: "nope" })).toMatchObject({
+      code: "not_found",
+    });
+    transport.data.behaviour.refusedBcc = [];
+    await client.request({ type: "RetrySend", outbox_id: entry.id }, "SendQueued");
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect((await client.request({ type: "ListOutbox" }, "Outbox")).entries).toEqual([]);
+    expect(transport.data.messages.filter((m) => m.id.endsWith(`#${entry.id}`))).toHaveLength(1);
+    expect(await transport.send({ type: "RetrySend", outbox_id: entry.id })).toMatchObject({
+      code: "not_found",
+    });
+  });
+
+  it("refuses retry and dismiss of entries that did not fail", async () => {
+    vi.useFakeTimers();
+    const { client, transport } = setup();
+    const { draft_id } = await client.request({ type: "SaveDraft", draft: draft() }, "DraftSaved");
+    const { entry } = await client.request(
+      { type: "SendDraft", draft_id, delay_secs: 60, send_at: null },
+      "SendQueued",
+    );
+    expect(await transport.send({ type: "RetrySend", outbox_id: entry.id })).toMatchObject({
+      code: "conflict",
+      localized: { id: "outbox-not-failed" },
+    });
+    expect(await transport.send({ type: "DismissSend", outbox_id: entry.id })).toMatchObject({
+      code: "conflict",
+      localized: { id: "outbox-not-partly-sent" },
+    });
+  });
+
+  it("answers print bodies only for the job's messages", async () => {
+    const { client, transport } = setup();
+    const message = transport.data.messages.find((m) => transport.data.bodies.has(m.id));
+    if (!message) throw new Error("the mock has bodies");
+    const options: PrintOptions = {
+      page_size: "a4",
+      orientation: "portrait",
+      headers: "basic",
+      quoted_text: true,
+      attachment_list: true,
+      remote_images: false,
+      backgrounds: false,
+    };
+    const { job } = await client.request(
+      { type: "CreatePrintJob", target: { type: "message", message_id: message.id }, options },
+      "PrintJob",
+    );
+    const printed = await client.request(
+      { type: "GetPrintMessage", job_id: job.job_id, message_id: message.id },
+      "PrintMessage",
+    );
+    const body = transport.data.bodies.get(message.id);
+    expect(printed.message.html).toBe(body?.reader_html ?? body?.sanitized_html ?? null);
+    const other = transport.data.messages.find((m) => m.id !== message.id);
+    expect(
+      await transport.send({
+        type: "GetPrintMessage",
+        job_id: job.job_id,
+        message_id: other?.id ?? "x",
+      }),
+    ).toMatchObject({ code: "not_found", localized: { id: "print-message-not-in-job" } });
+    expect(
+      await transport.send({ type: "GetPrintMessage", job_id: "gone", message_id: message.id }),
+    ).toMatchObject({ code: "not_found", localized: { id: "print-job-expired" } });
   });
 });

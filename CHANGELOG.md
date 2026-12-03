@@ -8,6 +8,23 @@ decisions behind each change are in [`docs/adr/`](docs/adr/).
 
 ## [Unreleased]
 
+### Added — mail and sending gaps before v1.0, contract (ADR 0272)
+
+- Outgoing messages record each copy (`SendCopy`: the visible copy and, for
+  encrypted mail, one per Bcc recipient) with its state on the outbox entry
+  and in `SendStatus`; a retry sends only the copies that did not go out.
+  New requests `RetrySend` and `DismissSend`; `CancelSend` refuses an entry
+  with a copy out.
+- A snooze's wake time travels with the message as the system keyword
+  `$NailSnoozeUntil-<seconds>`, so other installations on the same account
+  keep the mail hidden until its time.
+- Message and conversation summaries carry the tag line's facts
+  (`attachment_count`, `invitation`, `warning`; store schema v30).
+- `GetTagStates` counts the tags of any targets, a whole list included
+  (all / some / none per tag).
+- `GetPrintMessage` returns a self-contained print body of HTML mail.
+- The core answers the new requests `unsupported` until they land.
+
 ## [0.8.16] — 2026-12-02
 
 ### Added — polish, About fixes and stable tests, contract (ADR 0269)

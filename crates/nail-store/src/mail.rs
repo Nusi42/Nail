@@ -234,6 +234,7 @@ pub(crate) const MESSAGE_COL_COUNT: usize = 19;
 pub(crate) fn summary_from_row(row: &Row<'_>) -> rusqlite::Result<MessageSummary> {
     let from_email: Option<String> = row.get(5)?;
     Ok(MessageSummary {
+        facts: nail_api::SummaryFacts::default(),
         headers_only: row.get(18)?,
         gmail: None,
         exchange: None,

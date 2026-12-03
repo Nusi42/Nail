@@ -1513,6 +1513,13 @@ fn triage(c: Constants) -> Result<Constants, serde_json::Error> {
         &crate::keywords::SYSTEM_KEYWORDS,
         "readonly string[]",
         &[],
+    )?
+    .typed(
+        "SYSTEM_KEYWORD_PREFIXES",
+        "Prefixes of keyword families that are never tags (the snooze wake time; compared ASCII case-insensitively).",
+        &crate::keywords::SYSTEM_KEYWORD_PREFIXES,
+        "readonly string[]",
+        &[],
     )
 }
 

@@ -149,6 +149,7 @@ fn entry_from_row(row: &Row<'_>) -> rusqlite::Result<OutboxEntry> {
     let state: String = row.get(7)?;
     let error: Option<String> = row.get(9)?;
     Ok(OutboxEntry {
+        copies: Vec::new(),
         id: outbox_id(row.get(0)?),
         draft_id: draft_id(row.get(1)?),
         account_id: AccountId(row.get(2)?),
