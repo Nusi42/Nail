@@ -890,17 +890,13 @@ Content-Type: multipart/encrypted; protocol=\"application/pgp-encrypted\"; bound
         assert_eq!(facts.warning, Some(SummaryWarning::Attachment));
         let listed = store.get_message(id).unwrap();
         assert!(listed.summary.has_attachments);
-        // The reader's attachment list, the calendar part included when
-        // mail-parser lists it: the count is what the reader shows.
+        // The reader's tag-line count: the listed attachments without the
+        // unnamed calendar part, which is the invitation itself.
         let raw = blobs.get(listed.blob_hash.as_ref().unwrap()).unwrap();
         let parsed = nail_mime::parse_message(&raw);
-        let shown = parsed
-            .attachments
-            .iter()
-            .filter(|a| !a.shown_in_body)
-            .count();
-        assert!(shown >= 2, "{:?}", parsed.attachments);
-        assert_eq!(facts.attachment_count, Some(u32::try_from(shown).unwrap()));
+        let counted = parsed.summary_facts().attachment_count;
+        assert!(counted >= Some(2), "{:?}", parsed.attachments);
+        assert_eq!(facts.attachment_count, counted);
 
         // Plain mail: no attachments, no invitation, no warning.
         let report = ingest(&store, &blobs, None, &folder, 1, &[mail(2, "plain@x", "")]).unwrap();
