@@ -263,7 +263,7 @@ default.
 | Date | `date before="2026-01-01"`, `date after="2025-12-31"` (local days) |
 | Age | `age older-than=30`, `age newer-than=2` (days) |
 | Flags | `flag "seen" set=#false` (unread), `flag "flagged"`; also `answered`, `draft` |
-| Tag | `tag "work"` |
+| Tag | `tag "work"` (your tags only: a system keyword such as `$Junk`, `$NotJunk` or `$Forwarded` is not a tag, so a condition naming one is a problem and the rule does not run) |
 | Account, folder | `account "work"`, `folder "Lists/Rust" account="work"`, `folder role="inbox"` |
 | Sender checks | `dkim "pass"`, `spf "fail"`, `dmarc "pass"` (results: pass, fail, softfail, neutral, none, temperror, permerror) |
 | Mailing list | `list-id` (from any list), `list-id contains="rust-lang"` |

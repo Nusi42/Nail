@@ -240,7 +240,21 @@ fn compile(condition: &Condition, path: &mut Vec<u32>, errors: &mut Vec<Conditio
         }
         Condition::Age { cmp, days } => Node::Age(*cmp, *days),
         Condition::Flag { flag, set } => Node::Flag(*flag, *set),
-        Condition::Tag { tag } => Node::Tag(tag.clone()),
+        Condition::Tag { tag } => {
+            // System keywords (`$Junk`, the snooze wake time, …) are no tags
+            // (ADR 0270): a condition never matches them, so it is refused
+            // instead of silently never matching.
+            if nail_api::keywords::is_system_keyword(tag) {
+                errors.push(ConditionError::new(
+                    path,
+                    format!("{tag:?} is a system keyword, not a tag; a condition never matches it"),
+                    LocalizedMessage::new("rule-issue-system-keyword").arg("tag", tag.as_str()),
+                ));
+                never()
+            } else {
+                Node::Tag(tag.clone())
+            }
+        }
         Condition::Account { account_id } => Node::Account(account_id.clone()),
         Condition::Folder { folder } => Node::Folder(folder.clone()),
         Condition::Auth { method, result } => Node::Auth(*method, *result),
@@ -373,6 +387,7 @@ fn leaf(node: &Node, message: &dyn MessageView, env: &Env<'_>) -> Decision {
             (state == *set, None)
         }
         Node::Tag(tag) => {
+            // `compile` refuses system keywords, so only a user tag can match.
             let tags = message.tags();
             let found = tags.iter().find(|t| t.to_lowercase() == tag.to_lowercase());
             (found.is_some(), found.cloned())

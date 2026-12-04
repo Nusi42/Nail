@@ -19,24 +19,31 @@
 //!   [`ThrottlePolicy::global_lockout_failures`] failures within that
 //!   window, from addresses that each hit their own backoff and lockout.
 //!
-//! The address and account window is long (a week) on purpose: with a
-//! short window, waiting out the backoff would also age the count out and
-//! the lockout would never be reached. A success clears the address's and
-//! account's counts (and a successful pairing the global pairing count).
+//! The address and account window runs from the *last* failure: a count
+//! starts over only after [`ThrottlePolicy::window_secs`] without a failure.
+//! The window must be longer than both the longest backoff and the longest
+//! lockout (`window_secs > max(max_delay_secs, max_lockout_secs)`), or
+//! waiting one out would age the count out and the lockout would never
+//! escalate. Above that bound a window of hours works; the default is a
+//! week. The global pairing window runs from the *first* failure (see
+//! above). A success clears the address's and account's counts (and a
+//! successful pairing the global pairing count).
 
 use std::net::IpAddr;
 
-use nail_store::Store;
+use nail_store::{Store, ThrottleWindowFrom};
 
 use crate::error::Result;
 
 /// Limits of the brute-force protection.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ThrottlePolicy {
-    /// Failures older than this start a new count (address and account
-    /// keys).
+    /// A failure this long after the last one starts a new count (address
+    /// and account keys). Must exceed `max_delay_secs` and
+    /// `max_lockout_secs`.
     pub window_secs: i64,
-    /// The same for the global pairing key: short, so a slow stream of
+    /// A failure this long after the *first* one of the count starts a new
+    /// count (the global pairing key): short and fixed, so a slow stream of
     /// failures cannot keep pairing paused.
     pub global_window_secs: i64,
     /// Failures within the window before any delay applies.
@@ -179,6 +186,15 @@ impl ThrottlePolicy {
         )
     }
 
+    /// The window of `key`: its length and the failure it runs from.
+    fn window_of(&self, key: &str) -> (i64, ThrottleWindowFrom) {
+        if key.starts_with("global:") {
+            (self.global_window_secs, ThrottleWindowFrom::FirstFailure)
+        } else {
+            (self.window_secs, ThrottleWindowFrom::LastFailure)
+        }
+    }
+
     /// Whether an attempt touching `keys` may be evaluated at `now`.
     pub fn check(&self, store: &Store, keys: &[String], now: i64) -> Result<Gate> {
         let mut gate = Gate::Open;
@@ -193,7 +209,12 @@ impl ThrottlePolicy {
                 });
                 continue;
             }
-            if record.first_failure_at <= now - self.window_secs || key.starts_with("global:") {
+            // The global pairing key only pauses (no backoff).
+            if key.starts_with("global:") {
+                continue;
+            }
+            let (window, from) = self.window_of(key);
+            if from.start(&record) <= now - window {
                 continue;
             }
             let ready_at = record.last_failure_at + self.delay_after(record.failures);
@@ -212,12 +233,8 @@ impl ThrottlePolicy {
     pub fn record_failure(&self, store: &Store, keys: &[String], now: i64) -> Result<Vec<Lockout>> {
         let mut lockouts = Vec::new();
         for key in keys {
-            let window = if key.starts_with("global:") {
-                self.global_window_secs
-            } else {
-                self.window_secs
-            };
-            let record = store.record_auth_failure(key, now, window)?;
+            let (window, from) = self.window_of(key);
+            let record = store.record_auth_failure(key, now, window, from)?;
             let already = record.locked_until.is_some_and(|until| until > now);
             if let Some(duration) = self.lockout_for(key, record.failures)
                 && !already
@@ -345,25 +362,40 @@ mod tests {
         assert!(store.auth_throttle("user:ada").unwrap().is_none());
     }
 
+    /// An attacker who waits out every backoff and lockout, failing
+    /// `attempts` times from `start`: the time after the last failure and
+    /// each lockout as (the failure that started it, its length).
+    fn patient_attacker(
+        policy: &ThrottlePolicy,
+        store: &Store,
+        keys: &[String],
+        start: i64,
+        attempts: u32,
+    ) -> (i64, Vec<(u32, i64)>) {
+        let mut now = start;
+        let mut lockouts = Vec::new();
+        for n in 1..=attempts {
+            // Always wait until the key is open again.
+            if let Gate::Wait {
+                retry_after_secs, ..
+            } = policy.check(store, keys, now).unwrap()
+            {
+                now += i64::from(retry_after_secs);
+            }
+            for lockout in policy.record_failure(store, keys, now).unwrap() {
+                lockouts.push((n, lockout.until - now));
+            }
+        }
+        (now, lockouts)
+    }
+
     #[test]
     fn lockouts_escalate_and_are_capped() {
         let store = Store::open_in_memory().unwrap();
         let policy = ThrottlePolicy::default();
         let keys = [user_key("ada")];
-        let mut now = 1_000;
-        let mut lengths = Vec::new();
-        for _ in 0..18 {
-            // Always wait until the key is open again.
-            if let Gate::Wait {
-                retry_after_secs, ..
-            } = policy.check(&store, &keys, now).unwrap()
-            {
-                now += i64::from(retry_after_secs);
-            }
-            for lockout in policy.record_failure(&store, &keys, now).unwrap() {
-                lengths.push(lockout.until - now);
-            }
-        }
+        let (_, lockouts) = patient_attacker(&policy, &store, &keys, 1_000, 18);
+        let lengths: Vec<i64> = lockouts.iter().map(|(_, length)| *length).collect();
         assert_eq!(lengths[..4], [900, 1800, 3600, 7200]);
         assert_eq!(*lengths.last().unwrap(), policy.max_lockout_secs);
         // The count never aged out while the attacker waited.
@@ -385,6 +417,83 @@ mod tests {
         assert_eq!(
             policy
                 .check(&store, &keys, 100 + policy.window_secs)
+                .unwrap(),
+            Gate::Open
+        );
+    }
+
+    /// The rule of the module docs: waiting out the longest backoff or
+    /// lockout must not age the count out.
+    #[test]
+    fn the_default_window_outlasts_every_backoff_and_lockout() {
+        let policy = ThrottlePolicy::default();
+        assert!(policy.window_secs > policy.max_delay_secs.max(policy.max_lockout_secs));
+        assert_eq!(policy.window_secs, 7 * 24 * 60 * 60);
+    }
+
+    /// A window of hours: the lockout is still reached and escalates for an
+    /// attacker who waits out every backoff and lockout, because the window
+    /// runs from the last failure.
+    #[test]
+    fn a_short_window_still_locks_out_and_escalates() {
+        let store = Store::open_in_memory().unwrap();
+        let hour = 60 * 60;
+        let policy = ThrottlePolicy {
+            window_secs: 2 * hour,
+            max_lockout_secs: hour,
+            ..ThrottlePolicy::default()
+        };
+        assert!(policy.window_secs > policy.max_delay_secs.max(policy.max_lockout_secs));
+        let keys = [user_key("ada")];
+        let start = 1_000;
+        let (mut now, lockouts) = patient_attacker(&policy, &store, &keys, start, 16);
+        let lengths: Vec<i64> = lockouts.iter().map(|(_, length)| *length).collect();
+        // Locked out after `account_lockout_failures` failures…
+        assert_eq!(lockouts[0].0, policy.account_lockout_failures);
+        // …escalating up to the cap…
+        assert_eq!(lengths[..3], [900, 1800, 3600]);
+        assert_eq!(*lengths.last().unwrap(), hour);
+        // …although the failures spread over much more than one window.
+        assert!(now - start > 2 * policy.window_secs, "{}", now - start);
+        let record = store.auth_throttle("user:ada").unwrap().unwrap();
+        assert_eq!(record.failures, 16);
+        // A quiet window after the last failure (and the lockout) starts
+        // over.
+        now = record.locked_until.unwrap().max(record.last_failure_at) + policy.window_secs;
+        assert_eq!(policy.check(&store, &keys, now).unwrap(), Gate::Open);
+        policy.record_failure(&store, &keys, now).unwrap();
+        assert_eq!(
+            store.auth_throttle("user:ada").unwrap().unwrap().failures,
+            1
+        );
+    }
+
+    /// Within a short window the backoff of an address still applies until
+    /// a whole window has passed without a failure.
+    #[test]
+    fn the_backoff_ages_out_a_window_after_the_last_failure() {
+        let store = Store::open_in_memory().unwrap();
+        let hour = 60 * 60;
+        let policy = ThrottlePolicy {
+            window_secs: 3 * hour,
+            max_lockout_secs: 2 * hour,
+            ..ThrottlePolicy::default()
+        };
+        let keys = [ip_key(Some("192.0.2.1".parse().unwrap()))];
+        // Five failures an hour apart: the first is older than the window,
+        // the count is not.
+        for i in 0..5 {
+            policy.record_failure(&store, &keys, i * hour).unwrap();
+        }
+        let last = 4 * hour;
+        assert!(matches!(
+            policy.check(&store, &keys, last + 1).unwrap(),
+            Gate::Wait { locked: false, .. }
+        ));
+        assert_eq!(store.auth_throttle(&keys[0]).unwrap().unwrap().failures, 5);
+        assert_eq!(
+            policy
+                .check(&store, &keys, last + policy.window_secs)
                 .unwrap(),
             Gate::Open
         );

@@ -196,7 +196,10 @@ font and keeps its line breaks. Where the reader is too narrow for the
 lines a sender's mail program wrapped (for example High contrast's larger
 text in a small window), Nail joins those lines again, so a paragraph wraps
 once instead of alternating long and short lines; quotes, lists and
-indented lines keep their breaks.
+indented lines keep their breaks. Mail sent as "flowed" plain text (most
+mail programs, Nail too) already marks which breaks may be joined: Nail
+joins its paragraphs, also in quotes and previews, and keeps the breaks the
+sender made on purpose.
 
 HTML mail shows the way its sender designed it: its own style sheet,
 colours, backgrounds, fonts and pictures sent inside the message. Such a

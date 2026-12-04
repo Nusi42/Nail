@@ -44,6 +44,9 @@ access on, pair devices and manage users is described in
 - Your computer shows a notification for every lockout, and the security
   log records it. **Unlock now** in *Settings → Remote access → Users*
   lifts a user's lockout at once.
+- Wrong attempts are forgotten after a week without another wrong attempt
+  (or at once after a successful sign-in), so guessing slowly does not
+  start over with a clean count.
 - Wrong pairing codes count the same way. If many addresses guess codes
   at once, pairing pauses for a minute.
 

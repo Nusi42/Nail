@@ -169,7 +169,7 @@ pub use queue::{
 pub use remote::{
     NewPairingCode, NewPasskey, NewRemoteDevice, NewRemoteSession, REMOTE_UI_CERTIFICATE_KEY,
     REMOTE_UI_SETTINGS_KEY, RemoteAuditRecord, RemoteCredentials, StoredPasskey, ThrottleRecord,
-    hash_remote_secret,
+    ThrottleWindowFrom, hash_remote_secret,
 };
 pub use rules::{RuleRunAction, RuleRunRecord, RuleRunUndo, RuleState};
 pub use schema::SCHEMA_VERSION;

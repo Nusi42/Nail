@@ -19,6 +19,7 @@ pub mod auth_results;
 mod css;
 mod document;
 mod domain;
+pub mod flowed;
 pub mod links;
 mod markdown;
 pub mod message_file;
@@ -571,7 +572,7 @@ fn body_text(message: &Message<'_>) -> String {
     let parts: Vec<String> = message
         .text_bodies()
         .filter_map(|part| match &part.body {
-            PartType::Text(text) => Some(text.to_string()),
+            PartType::Text(text) => Some(plain_text(part, text)),
             PartType::Html(html) => Some(html_text(&sanitize_html(html).html)),
             _ => None,
         })
@@ -579,6 +580,22 @@ fn body_text(message: &Message<'_>) -> String {
         .filter(|text| !text.is_empty())
         .collect();
     parts.join("\n\n")
+}
+
+/// The text of a `text/plain` part: `format=flowed` (RFC 3676) is decoded
+/// here, once, so the reader, quoting, previews and search see paragraphs.
+fn plain_text(part: &MessagePart<'_>, text: &str) -> String {
+    let flowed = part.content_type().and_then(|ct| {
+        let plain = ct.ctype().eq_ignore_ascii_case("text")
+            && ct.subtype().is_none_or(|s| s.eq_ignore_ascii_case("plain"));
+        plain
+            .then(|| flowed::flowed_params(ct.attribute("format"), ct.attribute("delsp")))
+            .flatten()
+    });
+    match flowed {
+        Some(del_sp) => flowed::decode_flowed(text, del_sp),
+        None => text.to_owned(),
+    }
 }
 
 /// Block elements whose end starts a new line in [`html_text`].

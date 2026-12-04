@@ -11,7 +11,7 @@ use nail_api::remote_content::RemoteContentScope;
 use nail_api::{ErrorCode, MessageId, RemoteUserId};
 use nail_store::{
     Error, NewPairingCode, NewPasskey, NewRemoteDevice, NewRemoteSession, REMOTE_UI_SETTINGS_KEY,
-    RemoteAuditRecord, Store, hash_remote_secret,
+    RemoteAuditRecord, Store, ThrottleWindowFrom, hash_remote_secret,
 };
 use pretty_assertions::assert_eq;
 
@@ -499,10 +499,11 @@ fn pairing_codes_are_single_use_and_short_lived() {
 #[test]
 fn throttle_counts_failures_per_window() {
     let store = store();
+    let first = ThrottleWindowFrom::FirstFailure;
     assert!(store.auth_throttle("ip:10.0.0.9").unwrap().is_none());
     for i in 0..3 {
         let rec = store
-            .record_auth_failure("ip:10.0.0.9", T0 + i, 600)
+            .record_auth_failure("ip:10.0.0.9", T0 + i, 600, first)
             .unwrap();
         assert_eq!(rec.failures, u32::try_from(i + 1).unwrap());
         assert_eq!(rec.first_failure_at, T0);
@@ -510,13 +511,44 @@ fn throttle_counts_failures_per_window() {
     store.lock_auth_throttle("ip:10.0.0.9", T0 + 900).unwrap();
     let rec = store.auth_throttle("ip:10.0.0.9").unwrap().unwrap();
     assert_eq!(rec.locked_until, Some(T0 + 900));
-    // A failure after the window starts a new one.
+    // A failure a window after the first one starts a new count, even
+    // though the last failure was recent.
+    store
+        .record_auth_failure("ip:10.0.0.9", T0 + 500, 600, first)
+        .unwrap();
     let rec = store
-        .record_auth_failure("ip:10.0.0.9", T0 + 700, 600)
+        .record_auth_failure("ip:10.0.0.9", T0 + 700, 600, first)
         .unwrap();
     assert_eq!((rec.failures, rec.first_failure_at), (1, T0 + 700));
     store.clear_auth_throttle("ip:10.0.0.9").unwrap();
     assert!(store.auth_throttle("ip:10.0.0.9").unwrap().is_none());
+}
+
+#[test]
+fn throttle_window_from_the_last_failure_needs_a_quiet_window() {
+    let store = store();
+    let last = ThrottleWindowFrom::LastFailure;
+    // A failure every 500 s keeps counting past the 600 s window.
+    for i in 0..4 {
+        let rec = store
+            .record_auth_failure("user:ada", T0 + i * 500, 600, last)
+            .unwrap();
+        assert_eq!(rec.failures, u32::try_from(i + 1).unwrap());
+        assert_eq!(
+            (rec.first_failure_at, rec.last_failure_at),
+            (T0, T0 + i * 500)
+        );
+        assert_eq!(last.start(&rec), T0 + i * 500);
+        assert_eq!(ThrottleWindowFrom::FirstFailure.start(&rec), T0);
+    }
+    // A failure a whole window after the last one starts over.
+    let rec = store
+        .record_auth_failure("user:ada", T0 + 1_500 + 600, 600, last)
+        .unwrap();
+    assert_eq!(
+        (rec.failures, rec.first_failure_at, rec.last_failure_at),
+        (1, T0 + 2_100, T0 + 2_100)
+    );
 }
 
 #[test]

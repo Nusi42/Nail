@@ -27,7 +27,7 @@ expression: "serde_json::json!({ \"summary\": summary, \"body\": body(parsed) })
     "id": "m1",
     "remote_content_blocked": false,
     "sanitized_html": null,
-    "text": "Hello Rustaceans,\r\n\r\nthis week: async closures everywhere, a new borrow checker blog post and\r\n23 crates of the week.\r\n\r\nUnsubscribe: https://lists.example/rust-weekly"
+    "text": "Hello Rustaceans,\n\nthis week: async closures everywhere, a new borrow checker blog post and\n23 crates of the week.\n\nUnsubscribe: https://lists.example/rust-weekly"
   },
   "summary": {
     "account_id": "a1",

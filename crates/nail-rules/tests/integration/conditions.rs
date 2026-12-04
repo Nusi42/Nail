@@ -156,6 +156,76 @@ fn flags_and_tags() {
 }
 
 #[test]
+fn tag_conditions_ignore_system_keywords() {
+    // A message that carries system keywords next to a user tag.
+    let mut n = newsletter();
+    n.tags = vec![
+        "$Junk".into(),
+        "$NailSnoozeUntil-1700000000".into(),
+        "Newsletter-Old".into(),
+    ];
+    yes(r#"tag "newsletter-old""#, &n);
+    no(r#"tag "snooze""#, &n);
+    let m = mailbox();
+    let rule = CompiledRule::new(arrival(r#"tag "newsletter-old""#, "stop")).unwrap();
+    let explanation = rule.explain(&n, &env(&m), None);
+    let values: Vec<_> = explanation
+        .hits
+        .iter()
+        .filter_map(|h| h.value.clone())
+        .collect();
+    assert_eq!(values, ["Newsletter-Old"]);
+}
+
+#[test]
+fn a_hand_written_system_keyword_condition_is_reported() {
+    // `Junk` is the legacy junk verdict of older clients, also a system keyword.
+    for keyword in ["$Junk", "$notjunk", "Junk", "$NailSnoozeUntil-1700000000"] {
+        let body = format!(
+            "any {{
+  subject contains=\"x\"
+  tag \"{keyword}\"
+}}"
+        );
+        let r = arrival(&body, "stop");
+        let issues = validate(&r);
+        assert_eq!(issues.len(), 1, "{keyword}: {issues:#?}");
+        let issue = &issues[0];
+        assert_eq!(issue.localized.id, "rule-issue-system-keyword");
+        assert_eq!(
+            issue.to_string(),
+            format!(
+                "condition 1.2: \"{keyword}\" is a system keyword, not a tag; a condition never matches it"
+            )
+        );
+        assert_eq!(
+            nail_config::l10n::english(&issue.localized),
+            issue.to_string()
+        );
+        // A rule with the problem does not run.
+        assert!(CompiledRule::new(r).is_err(), "{keyword}");
+    }
+    // The whole tree being one such condition says "conditions".
+    let mut root = arrival(r#"subject contains="x""#, "stop");
+    root.conditions = Condition::Tag {
+        tag: "$Junk".into(),
+    };
+    let issue = &validate(&root)[0];
+    assert_eq!(
+        nail_config::l10n::english(&issue.localized),
+        "conditions: \"$Junk\" is a system keyword, not a tag; a condition never matches it"
+    );
+    // A draft is checked the same way (saving is refused).
+    let issues = nail_rules::validate_draft(&arrival(r#"tag "$Junk""#, "stop"));
+    assert!(
+        issues
+            .iter()
+            .any(|i| i.localized.id == "rule-issue-system-keyword"),
+        "{issues:#?}"
+    );
+}
+
+#[test]
 fn accounts_and_folders() {
     let n = newsletter();
     yes(r#"account "work""#, &n);

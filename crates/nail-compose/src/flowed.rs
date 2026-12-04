@@ -4,7 +4,11 @@
 //! trailing space), so receiving clients can reflow them; quoted lines keep
 //! their `>` depth on every wrapped line; lines that start with a space,
 //! `>` (outside a quote) or `From ` are space-stuffed. The signature
-//! separator `-- ` stays as it is.
+//! separator `-- ` stays as it is. The RFC 3676 facts (separator, quote
+//! depth and prefix, stuffing) are shared with the decoder in
+//! [`nail_mime::flowed`].
+
+use nail_mime::flowed::{SIGNATURE_SEPARATOR, needs_stuffing, quote_depth, quote_prefix};
 
 const WIDTH: usize = 72;
 
@@ -16,11 +20,11 @@ pub fn encode_flowed(text: &str) -> String {
         if index > 0 {
             out.push('\n');
         }
-        if line == "-- " {
+        if line == SIGNATURE_SEPARATOR {
             out.push_str(line);
             continue;
         }
-        let depth = line.chars().take_while(|&c| c == '>').count();
+        let depth = quote_depth(line);
         let rest = &line[depth..];
         let content = if depth > 0 {
             rest.strip_prefix(' ').unwrap_or(rest)
@@ -30,11 +34,8 @@ pub fn encode_flowed(text: &str) -> String {
         // Trailing spaces would mark a soft break: a hard line has none.
         let content = content.trim_end_matches(' ');
         let prefix = if depth > 0 {
-            format!("{} ", ">".repeat(depth))
-        } else if content.starts_with(' ')
-            || content.starts_with('>')
-            || content.starts_with("From ")
-        {
+            quote_prefix(depth)
+        } else if needs_stuffing(content) {
             " ".to_owned()
         } else {
             String::new()
@@ -49,9 +50,7 @@ pub fn encode_flowed(text: &str) -> String {
                 out.push('\n');
             }
             // Continuation lines of an unquoted paragraph need stuffing too.
-            let stuff = i > 0
-                && depth == 0
-                && (piece.starts_with(' ') || piece.starts_with('>') || piece.starts_with("From "));
+            let stuff = i > 0 && depth == 0 && needs_stuffing(piece);
             if i > 0 && stuff && prefix.is_empty() {
                 out.push(' ');
             }
@@ -67,7 +66,8 @@ pub fn encode_flowed(text: &str) -> String {
 
 /// Splits `line` into pieces of at most `width` characters at spaces (the
 /// space that ends a piece is dropped; the caller adds it back as the soft
-/// break). Words longer than `width` stay whole.
+/// break). Words longer than `width` stay whole; leading and repeated
+/// spaces are kept.
 fn wrap(line: &str, width: usize) -> Vec<String> {
     if line.chars().count() <= width {
         return vec![line.to_owned()];
@@ -75,18 +75,23 @@ fn wrap(line: &str, width: usize) -> Vec<String> {
     let mut pieces = Vec::new();
     let mut current = String::new();
     let mut current_len = 0usize;
+    // No word in `current` yet (an empty word, from a leading or repeated
+    // space, counts as one).
+    let mut fresh = true;
     for word in line.split(' ') {
         let len = word.chars().count();
-        if current_len > 0 && current_len + 1 + len > width {
+        if !fresh && current_len > 0 && current_len + 1 + len > width {
             pieces.push(std::mem::take(&mut current));
             current_len = 0;
+            fresh = true;
         }
-        if current_len > 0 {
+        if !fresh {
             current.push(' ');
             current_len += 1;
         }
         current.push_str(word);
         current_len += len;
+        fresh = false;
     }
     pieces.push(current);
     pieces
@@ -95,33 +100,12 @@ fn wrap(line: &str, width: usize) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use nail_mime::flowed::{DelSp, decode_flowed};
     use pretty_assertions::assert_eq;
 
-    /// RFC 3676 decoding, for the round-trip checks.
+    /// The reader's decoder: every encoding must read back as written.
     fn decode(text: &str) -> String {
-        let mut out: Vec<String> = Vec::new();
-        let mut joining = false;
-        for line in text.split('\n') {
-            let depth = line.chars().take_while(|&c| c == '>').count();
-            let mut content = &line[depth..];
-            content = content.strip_prefix(' ').unwrap_or(content);
-            let soft = line != "-- " && content.ends_with(' ');
-            let content = if soft {
-                &content[..content.len() - 1]
-            } else {
-                content
-            };
-            let quoted = format!("{}{}", ">".repeat(depth), if depth > 0 { " " } else { "" });
-            if joining {
-                let last = out.last_mut().unwrap();
-                last.push(' ');
-                last.push_str(content);
-            } else {
-                out.push(format!("{quoted}{content}"));
-            }
-            joining = soft;
-        }
-        out.join("\n")
+        decode_flowed(text, DelSp(false))
     }
 
     #[test]
@@ -153,6 +137,33 @@ mod tests {
             decode(&encoded),
             format!("From the start\n >indented\n{long_quote}\n-- \nAda")
         );
+    }
+
+    /// Encoding then decoding gives the text back (in the form the decoder
+    /// writes: quote marks then one space, no trailing spaces).
+    #[test]
+    fn encode_then_decode_round_trips() {
+        let long = "lorem ipsum dolor ".repeat(12).trim_end().to_owned();
+        let texts = [
+            String::new(),
+            "short".to_owned(),
+            long.clone(),
+            format!("{long}\n\n{long}\nfixed line\nanother"),
+            format!("> {long}\n>> {long}\n>\n> end"),
+            format!("From here\n >space first\n{long} From the end"),
+            format!(" {long}"),
+            format!("Thanks\n-- \nAda\n{long}"),
+            format!("> {long}\n{long}"),
+        ];
+        for text in texts {
+            let encoded = encode_flowed(&text);
+            for line in encoded.lines() {
+                assert!(line.chars().count() <= WIDTH + 1, "{line:?}");
+            }
+            assert_eq!(decode(&encoded), text, "{encoded:?}");
+            // The same with CRLF line ends on the wire.
+            assert_eq!(decode(&encoded.replace('\n', "\r\n")), text);
+        }
     }
 
     #[test]

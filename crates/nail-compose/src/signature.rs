@@ -9,8 +9,9 @@ use crate::sanitize::sanitize_outgoing;
 use crate::style::MailStyle;
 use crate::text_to_html;
 
-/// The signature separator line (dash, dash, space).
-pub const SIGNATURE_SEPARATOR: &str = "-- ";
+/// The signature separator line (dash, dash, space), shared with the
+/// flowed decoder.
+pub use nail_mime::flowed::SIGNATURE_SEPARATOR;
 
 /// Splits plain text or Markdown at its last signature separator line:
 /// `(body, Some(signature))`, or `(text, None)` without one.

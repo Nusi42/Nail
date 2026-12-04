@@ -75,9 +75,9 @@ printing HTML mail as you see it.
   beside the time zone.
 - **Label windows count the list** — the label and category windows say
   how many conversations or messages they change, in the list's own units.
-- **Sign-in attempts** — wrong passwords for the remote UI are counted
-  from the last failed attempt, so the count can expire after a quiet
-  period instead of a fixed week. See
+- **Sign-in attempts** — wrong passwords for the remote UI are forgotten
+  a week after the last wrong attempt instead of a week after the first,
+  so slow guessing keeps its count and reaches the lockout. See
   [remote sign-in security](remote-sign-in-security.md).
 
 ## Nail 0.8.16 (`0.8.16`)

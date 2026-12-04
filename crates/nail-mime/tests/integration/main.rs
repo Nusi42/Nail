@@ -3,5 +3,6 @@
 #![cfg(test)]
 
 mod corpus;
+mod flowed;
 mod markdown;
 mod shown_in_body;

@@ -229,6 +229,37 @@ pub struct ThrottleRecord {
     pub locked_until: Option<i64>,
 }
 
+/// Which failure a throttle window runs from ([`Store::record_auth_failure`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ThrottleWindowFrom {
+    /// The first failure of the count: the count starts over a window after
+    /// it began, however many failures followed (the global pairing key, so
+    /// a trickle of failures cannot keep pairing paused).
+    FirstFailure,
+    /// The last failure: the count starts over only after a quiet window
+    /// (address and account keys, so waiting out a backoff or a lockout
+    /// never ages the count out).
+    LastFailure,
+}
+
+impl ThrottleWindowFrom {
+    /// The `remote_throttle` column the window runs from.
+    fn column(self) -> &'static str {
+        match self {
+            Self::FirstFailure => "first_failure_at",
+            Self::LastFailure => "last_failure_at",
+        }
+    }
+
+    /// The instant of `record` the window runs from (Unix seconds).
+    pub fn start(self, record: &ThrottleRecord) -> i64 {
+        match self {
+            Self::FirstFailure => record.first_failure_at,
+            Self::LastFailure => record.last_failure_at,
+        }
+    }
+}
+
 /// An audit entry to write ([`Store::append_remote_audit`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RemoteAuditRecord {
@@ -1401,24 +1432,28 @@ impl Store {
         })
     }
 
-    /// Counts a failed login for `key` at `at`. Failures older than
-    /// `window_secs` start a new window. Returns the new counters (the
-    /// caller decides on backoff and lockout).
+    /// Counts a failed login for `key` at `at`. When the failure the window
+    /// runs `from` is `window_secs` or more before `at`, a new count starts.
+    /// Returns the new counters (the caller decides on backoff and lockout).
     pub fn record_auth_failure(
         &self,
         key: &str,
         at: i64,
         window_secs: i64,
+        from: ThrottleWindowFrom,
     ) -> Result<ThrottleRecord> {
+        let expired = format!("{} <= ?2 - ?3", from.column());
         self.with_tx(|tx| {
             tx.execute(
-                "INSERT INTO remote_throttle (key, failures, first_failure_at, last_failure_at)
-                 VALUES (?1, 1, ?2, ?2)
-                 ON CONFLICT (key) DO UPDATE SET
-                     failures = CASE WHEN first_failure_at <= ?2 - ?3 THEN 1 ELSE failures + 1 END,
-                     first_failure_at = CASE WHEN first_failure_at <= ?2 - ?3 THEN ?2
-                                             ELSE first_failure_at END,
-                     last_failure_at = ?2",
+                &format!(
+                    "INSERT INTO remote_throttle (key, failures, first_failure_at, last_failure_at)
+                     VALUES (?1, 1, ?2, ?2)
+                     ON CONFLICT (key) DO UPDATE SET
+                         failures = CASE WHEN {expired} THEN 1 ELSE failures + 1 END,
+                         first_failure_at = CASE WHEN {expired} THEN ?2
+                                                 ELSE first_failure_at END,
+                         last_failure_at = ?2"
+                ),
                 params![key, at, window_secs],
             )?;
             Ok(tx.query_row(
