@@ -31,7 +31,9 @@
  * makes it the one the app's update address
  * `<repository>/releases/latest/download/latest.json` names (ADR 0210).
  * Every step checks first, so a re-run after a failure goes on where it
- * stopped. Needs the GitHub CLI (`gh auth login` once).
+ * stopped. Last, it removes the copies of all but the newest
+ * `KEEP_RELEASES` (5) versions from `NAIL_RELEASES_DIR`; GitHub keeps every
+ * release. Needs the GitHub CLI (`gh auth login` once).
  */
 import { cpSync, existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -59,6 +61,7 @@ import {
   releaseTag,
   releasedChangelog,
   releasesCopyDir,
+  staleReleaseFolders,
   updateBase,
   updateNotes,
 } from "./lib/release.mjs";
@@ -399,6 +402,15 @@ async function publish(argv) {
   });
   for (const args of commands) run("gh", args, { shell: false });
   console.log(`\nPublished: ${releasePage(repo, version)}`);
+
+  // 4. The releases folder keeps the newest versions only (GitHub keeps all).
+  const copies = releasesCopyDir({ root: repoRoot, master: masterOf(repoRoot) });
+  if (copies !== undefined && existsSync(copies)) {
+    for (const name of staleReleaseFolders(readdirSync(copies))) {
+      rmSync(path.join(copies, name), { recursive: true, force: true });
+      console.log(`Removed the old local copy ${path.join(copies, name)}.`);
+    }
+  }
   return 0;
 }
 

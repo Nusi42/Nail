@@ -16,7 +16,7 @@
  */
 
 import { parseJson } from "./json.mjs";
-import { MANIFEST_FILE, parseVersion } from "./update-manifest.mjs";
+import { MANIFEST_FILE, compareVersions, parseVersion } from "./update-manifest.mjs";
 import { pathSetting } from "./work-folder.mjs";
 import { releasePage, releaseTag } from "./release-links.mjs";
 
@@ -64,6 +64,44 @@ export const RELEASES_DIR_SETTING = "NAIL_RELEASES_DIR";
  */
 export function releasesCopyDir(where) {
   return pathSetting(RELEASES_DIR_SETTING, where);
+}
+
+/**
+ * How many released versions the releases folder keeps: `release:publish`
+ * removes the copies of older ones there (GitHub keeps every release).
+ */
+export const KEEP_RELEASES = 5;
+
+/** A releases-folder entry: a version, optionally followed by `_` and more (`0.8.17_<date>_<commit>`). */
+const RELEASE_FOLDER = /^(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)(?:_.*)?$/;
+
+/**
+ * The entries of a releases folder to remove: everything of a version
+ * older than the newest `keep` versions found there. Entries that do not
+ * start with a version are never removed.
+ *
+ * @param {readonly string[]} names
+ * @param {number} [keep]
+ * @returns {string[]}
+ */
+export function staleReleaseFolders(names, keep = KEEP_RELEASES) {
+  /** @type {Map<string, string[]>} */
+  const byVersion = new Map();
+  for (const name of names) {
+    const version = RELEASE_FOLDER.exec(name)?.[1];
+    if (version === undefined) continue;
+    try {
+      parseVersion(version);
+    } catch {
+      continue;
+    }
+    byVersion.set(version, [...(byVersion.get(version) ?? []), name]);
+  }
+  const newestFirst = [...byVersion.keys()].sort((a, b) => compareVersions(b, a));
+  return newestFirst
+    .slice(keep)
+    .flatMap((v) => byVersion.get(v) ?? [])
+    .sort();
 }
 
 /**

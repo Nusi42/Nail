@@ -25,6 +25,7 @@ import {
   releaseSection,
   releasedChangelog,
   releasesCopyDir,
+  staleReleaseFolders,
   unwrapped,
   updateBase,
   updateManifestUrl,
@@ -290,4 +291,25 @@ test("releases are copied where the environment, the checkout or its master says
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+test("the releases folder keeps the newest five versions and nothing else is touched", () => {
+  const names = [
+    "0.8.9",
+    "0.8.10",
+    "0.8.11",
+    "0.8.12",
+    "0.8.12_2026-11-25_bd5eb142",
+    "0.8.13",
+    "0.8.14",
+    "0.8.15",
+    "0.9.0-beta.1",
+    "notes",
+    "1.2",
+  ];
+  // Newest five: 0.9.0-beta.1, 0.8.15, 0.8.14, 0.8.13 and 0.8.12 with its test build.
+  assert.deepEqual(staleReleaseFolders(names), ["0.8.10", "0.8.11", "0.8.9"]);
+  assert.deepEqual(staleReleaseFolders(names.slice(0, 5)), []);
+  assert.deepEqual(staleReleaseFolders(["0.8.15", "0.8.16"]), []);
+  assert.deepEqual(staleReleaseFolders(["0.1.0", "0.2.0", "0.3.0"], 2), ["0.1.0"]);
 });

@@ -123,6 +123,10 @@ commands in the lead's work folder, on a clean checkout of its branch:
    installed copies find it at the update address. A `-beta` version
    becomes a pre-release that is never marked Latest, so installed copies
    are never offered it (testers install it by hand from its release page).
+   Last, it removes the local copies of all but the newest five versions
+   from `NAIL_RELEASES_DIR` (`KEEP_RELEASES`; a folder named after a version,
+   with or without a `_` suffix, counts as that version; other entries stay);
+   GitHub keeps every release.
    Needs the GitHub CLI, signed in once (`gh auth login`). A re-run goes on
    where a failure stopped.
 
