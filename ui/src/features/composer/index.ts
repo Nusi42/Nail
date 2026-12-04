@@ -105,13 +105,12 @@ export const dialogs: NonNullable<Feature["dialogs"]> = {
 
 /**
  * The window model (ADR 0116): composers are non-modal, resizable windows,
- * several at once (one per draft); the default layout's `window
- * "composer"` sets the same sizes. Only the confirmation is modal.
+ * several at once (one per draft). Only the confirmation is modal.
  */
 export const windows: NonNullable<Feature["windows"]> = {
-  // Its size and minimum size come from defaults/layout.kdl (`window
-  // "composer"`), the one source; several composers are this feature's own.
-  [COMPOSER_KIND]: { modal: false, instances: "multiple" },
+  // Its size, minimum size and `instances="multiple"` come from
+  // defaults/layout.kdl (`window "composer"`), the one source (R13, ADR 0277).
+  [COMPOSER_KIND]: {},
   [DISCARD_CONFIRM_KIND]: {
     confirmation: true,
     size: { width: 440, height: 200 },

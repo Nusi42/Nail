@@ -8,6 +8,26 @@ decisions behind each change are in [`docs/adr/`](docs/adr/).
 
 ## [Unreleased]
 
+### Fixed — small visible fixes before v1.0, contract (ADR 0277)
+
+- Rule conditions ignore system keywords (`nail_api::keywords::is_system_keyword`):
+  a `tag "$Junk"` condition no longer matches, and the rule check reports it
+  (`rule-issue-system-keyword`).
+- The remote UI's login throttle counts address and account failures from
+  the last failure (the global pairing count keeps its short window from the
+  first failure); the default window stays 7 days; no schema change.
+- `defaults/layout.kdl` alone sets the composer's `instances`; the composer
+  feature's window registration no longer repeats it.
+- `text/plain; format=flowed` bodies (with `DelSp`) are decoded in the core
+  (`nail-mime`, sharing the RFC 3676 rules with the `nail-compose` encoder),
+  so `MessageBody.text` carries paragraphs; fixed text keeps its lines.
+- UI: the free-time view lists the preferences' work days, the contact
+  card's recent mail refreshes on new mail, the palette names both Select
+  all commands apart, a picker chip of an ungranted account's folder shows
+  its name, the contact groups window guards an unsaved new group name, the
+  compact event editor's date line has no gap for short dates, and the
+  label / category windows count in the list's units.
+
 ### Added — web fonts of HTML mail (ADR 0276)
 
 - A mail's `@font-face` rules are kept with a fixed set of descriptors;

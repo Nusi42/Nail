@@ -338,6 +338,10 @@ rule-issue-date = { $condition ->
         [root] conditions
        *[other] condition { $condition }
     }: "{ $found }" is not a date (expected YYYY-MM-DD)
+rule-issue-system-keyword = { $condition ->
+        [root] conditions
+       *[other] condition { $condition }
+    }: "{ $tag }" is a system keyword, not a tag; a condition never matches it
 
 ## The `nail` command: errors and notices (stderr)
 

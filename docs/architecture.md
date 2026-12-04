@@ -2042,3 +2042,12 @@ The contract, integration and review notes of each wave, in short; the ADRs name
   extension / media-type table, used by `nail-mcp`, `nail-plugins` and `composer.rs` `unnamed_attachment`).
   UI: `features/sending/copies.ts` `sendCopyRecipients` (vectors), `features/mail-actions/tags.ts`
   `actsOnSelection`, `features/composer/inlineImages.ts` `showsInText`, quote-aware `plainReflow.ts`.
+
+### R13
+
+- Contract (ADR 0277): rule-condition keyword rule (`nail-rules` tag conditions read user tags through
+  `nail_api::keywords::is_system_keyword`; issue `rule-issue-system-keyword` in `locales/en/core.ftl`); throttle
+  window from the last failure (`nail-remote-auth` `throttle.rs`, `nail-store` `remote.rs`, no migration);
+  `defaults/layout.kdl` the one source of the composer's `instances` (`features/composer/index.ts` registers
+  nothing of its own); `format=flowed` decoded in `nail-mime` (module `flowed`, shared with `nail-compose`
+  `flowed.rs`) into `MessageBody.text`; theme block `R13 P2` in `defaults/theme.kdl`.

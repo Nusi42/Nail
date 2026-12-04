@@ -2328,6 +2328,14 @@ Gates: `tag "$Junk"` conditions no longer match and are reported; the throttle c
 composer `instances` default; flowed mail reads as paragraphs; each UI fix has an e2e or Vitest check; every suite
 green.
 
+*Status (contract):* done (ADR 0277). Conditions ignore system keywords through `keywords::is_system_keyword`;
+the rule check's issue `rule-issue-system-keyword` (no API change). The throttle counts address and account keys
+from `last_failure_at` (global pairing key from the first failure), no migration, default window 7 days with
+`window_secs > max(max_delay_secs, max_lockout_secs)`. The composer registration no longer repeats `instances`
+(done). Flowed text is decoded in `nail-mime` (new `flowed` module shared with the `nail-compose` encoder), no API
+field. Free-time days, recent mail and picker names need no core change. Theme block `R13 P2`; release notes and
+changelog items written.
+
 ## 11. Later milestones (outline; each gets a detailed section before it starts)
 
 - **M2:** detailed in section 7.

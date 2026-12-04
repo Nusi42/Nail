@@ -54,6 +54,31 @@ printing HTML mail as you see it.
   invitation no longer shows "1 attachment" in the message list.
 - **A wider remote-content bar** — the bar that offers to load a mail's
   pictures spans the mail and takes less room.
+- **Flowed plain text** — plain-text mail sent as "flowed" text reads as
+  paragraphs in the reader, in quotes and in previews; lines the sender
+  broke on purpose keep their breaks.
+- **System keywords in rules** — a rule condition that names a system
+  keyword such as `$Junk` never matches it; the rule shows a problem until
+  you change the condition. See [rules](rules.md).
+- **Free time on your work days** — the free-time view lists the work days
+  of your calendar settings instead of the weekdays of your language.
+- **Recent mail on a contact card** — the list of recent mail updates when
+  new mail arrives.
+- **Two kinds of Select all** — the command palette names the command that
+  selects the messages of a list apart from the one that selects a text
+  field's text.
+- **Folders of an account no longer shared** — a hidden folder of an
+  account that an AI agent may no longer read shows its name, not an id.
+- **Unsaved group names** — closing the contact groups window asks before
+  it drops a new group's name you typed.
+- **Event dates in a narrow editor** — short dates no longer leave a gap
+  beside the time zone.
+- **Label windows count the list** — the label and category windows say
+  how many conversations or messages they change, in the list's own units.
+- **Sign-in attempts** — wrong passwords for the remote UI are counted
+  from the last failed attempt, so the count can expire after a quiet
+  period instead of a fixed week. See
+  [remote sign-in security](remote-sign-in-security.md).
 
 ## Nail 0.8.16 (`0.8.16`)
 

@@ -18,6 +18,7 @@ import {
   CONFIRMATION_WINDOW_SPEC,
   DEFAULT_WINDOW_SPEC,
   WindowInstanceContext,
+  normalizeSpec,
   resolveWindowSpec,
   windowKind,
 } from "../../state/windows";
@@ -716,12 +717,11 @@ describe("window model", () => {
       min_size: { width: 520, height: 400 },
     });
     expect(spec.size).toEqual({ width: 820, height: 720 });
-    // Without a layout window several composers still open, at the default size.
-    expect(resolveWindowSpec("composer", null, appRegistry.windows)).toMatchObject({
-      modal: false,
-      instances: "multiple",
-      size: DEFAULT_WINDOW_SPEC.size,
-    });
+    // defaults/layout.kdl is the one source of `instances` (R13, ADR 0277):
+    // the registration adds nothing to the default window model.
+    expect(resolveWindowSpec("composer", null, appRegistry.windows)).toEqual(
+      normalizeSpec(DEFAULT_WINDOW_SPEC),
+    );
     // Its confirmation opens per composer too.
     expect(resolveWindowSpec("composer-discard:w3", null, appRegistry.windows)).toMatchObject({
       modal: true,

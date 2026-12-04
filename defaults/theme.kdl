@@ -4371,4 +4371,6 @@ theme "default" mode="system" {
     part "sending.notice.error" { margin 0; font-size "$font-size.sm"; color "$color.danger"; }
     part "sending.notice.actions" { display "flex"; flex-wrap "wrap"; gap "$space.sm"; }
     // ---- end of R12 P4 ----
+    // ---- R13 P2 (ADR 0277): small visible fixes ----
+    // ---- end of R13 P2 ----
 }
