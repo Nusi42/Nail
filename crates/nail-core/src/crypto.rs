@@ -428,7 +428,7 @@ impl Service {
                     crate::remote::remote_rewriter(service, &id, sender.as_deref());
                 let rewriting = rewriter.is_some();
                 let parsed = nail_mime::parse_message_with(display, rewriter);
-                let resources = parsed.remote_resources;
+                let (resources, fonts) = (parsed.remote_resources, parsed.remote_fonts);
                 let mut body = parsed.into_body(id.clone());
                 // Allowed content loads through the proxy; references it
                 // refuses (private or local targets) stay removed for good,
@@ -438,6 +438,7 @@ impl Service {
                 }
                 body.remote_content = crate::remote::decorate_remote_content(
                     resources,
+                    fonts,
                     allowed_by,
                     sender.as_deref(),
                 );

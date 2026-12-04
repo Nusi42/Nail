@@ -33,6 +33,11 @@ printing HTML mail as you see it.
   the reader does, with its inline images and the pictures you allowed for
   it; a note says how many images were left out. See
   [printing](printing.md).
+- **Fonts of designed mail** — a mail that brings its own fonts, such as a
+  shop's receipt, shows in them once you load its remote content, the same
+  way and through the same allowance as its pictures. Until then the bar
+  says that it blocked "images, fonts or other files". See
+  [remote content](remote-access.md#remote-content-in-messages).
 
 ### Fixed in 0.8.17
 

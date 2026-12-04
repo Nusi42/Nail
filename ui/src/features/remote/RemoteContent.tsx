@@ -1,8 +1,9 @@
 /**
  * Remote content in the reader (ADR 0036, design "Privacy"): images,
  * fonts and style sheets from the internet are blocked by default. The
- * bar says so and offers to load them for this message, always for the
- * sender or always for the sender's domain; once loaded (through the
+ * bar says so (naming fonts when the mail has web fonts, ADR 0276) and
+ * offers to load them for this message, always for the sender or always
+ * for the sender's domain; once loaded (through the
  * core's proxy, so the sender never sees your address) it says why and
  * can block them again. Mounted by the layout (`remote-content`, the
  * selected message) or by the reader itself (`RemoteContentBar`).
@@ -27,6 +28,8 @@ export interface RemoteContentView {
   blocked: boolean;
   /** Number of resources, `null` = unknown (a core before WP45). */
   resources: number | null;
+  /** Of those, the web fonts (ADR 0276; 0 when unknown). */
+  fonts: number;
   /** Why they load, `null` = blocked. */
   allowedBy: RemoteContentScope | null;
   sender: string | null;
@@ -51,6 +54,7 @@ export function remoteContentView(message: MessageBody): RemoteContentView | nul
     return {
       blocked: message.remote_content_blocked,
       resources: info.resources,
+      fonts: info.fonts,
       allowedBy: info.allowed_by,
       sender: info.sender,
       domain: info.domain,
@@ -61,6 +65,7 @@ export function remoteContentView(message: MessageBody): RemoteContentView | nul
   return {
     blocked: true,
     resources: null,
+    fonts: 0,
     allowedBy: null,
     sender,
     domain: sender === null ? null : sender.slice(sender.lastIndexOf("@") + 1),
@@ -183,7 +188,9 @@ export function RemoteContentBar({ message }: { message: MessageBody }) {
             })
           : view.resources === null
             ? t("remote-content-blocked-unknown")
-            : t("remote-content-blocked", { count: view.resources })}
+            : t(view.fonts > 0 ? "remote-content-blocked-fonts" : "remote-content-blocked", {
+                count: view.resources,
+              })}
       </p>
       <div
         data-part="remote-content.actions"

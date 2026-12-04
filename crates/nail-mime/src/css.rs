@@ -15,13 +15,24 @@
 //!   counted and removed or proxied, `cid:` resolved, no `expression`,
 //!   `behavior`, `-moz-binding`, escapes, `position: fixed`);
 //! * `@media` and `@supports` blocks are kept (three levels at most) with
-//!   their inner rules filtered the same way; every other at-rule is dropped:
-//!   `@import`, `@font-face` (fonts would load from anywhere), `@keyframes`,
-//!   `@charset`, `@namespace`, `@page`, `@layer`, …;
+//!   their inner rules filtered the same way;
+//! * `@font-face` rules (ADR 0276) keep only the descriptors in
+//!   [`FONT_DESCRIPTORS`]; their `src` keeps only `url(...)` sources (with
+//!   `format(...)` / `tech(...)` hints): remote ones are counted as remote
+//!   web fonts and removed or proxied like images, `cid:` ones resolve like
+//!   images, `data:` ones must be fonts; `local(...)` is dropped (it would
+//!   probe the installed fonts). A rule without a family or a source left is
+//!   dropped;
+//! * every other at-rule is dropped: `@import`, `@keyframes`, `@charset`,
+//!   `@namespace`, `@page`, `@layer`, …;
 //! * rules nested inside a declaration block (CSS nesting) are dropped;
 //! * the result never contains `<`, so it cannot end its `<style>` element.
 
-use crate::sanitize::{Context, filter_declarations};
+use std::borrow::Cow;
+
+use crate::sanitize::{
+    Context, UrlKind, classify_url, filter_declarations, split_outside, unsafe_declaration,
+};
 
 /// The most style sheet text read from one message (all blocks together).
 pub(crate) const MAX_STYLESHEET_BYTES: usize = 256 * 1024;
@@ -31,6 +42,29 @@ const MAX_DEPTH: usize = 3;
 
 /// At-rules whose block holds rules that are kept (filtered).
 const NESTED_AT_RULES: &[&str] = &["media", "supports"];
+
+/// The descriptors a kept `@font-face` rule may have.
+const FONT_DESCRIPTORS: &[&str] = &[
+    "font-family",
+    "src",
+    "font-weight",
+    "font-style",
+    "font-stretch",
+    "font-display",
+    "unicode-range",
+];
+
+/// `data:` URLs a font source may be (lower-cased, without whitespace).
+const DATA_FONT_PREFIXES: &[&str] = &[
+    "data:font/",
+    "data:application/font-",
+    "data:application/x-font-",
+    "data:application/vnd.ms-opentype",
+    "data:application/octet-stream",
+];
+
+/// Hints that may follow a font source's `url(...)`; they load nothing.
+const SOURCE_HINTS: &[&str] = &["format(", "tech("];
 
 /// Words that never appear in a kept selector or at-rule prelude.
 const FORBIDDEN_PRELUDE: &[&str] = &[
@@ -100,6 +134,12 @@ fn rules(css: &str, ctx: &Context, depth: usize, out: &mut String) {
         let block = &css[stop + 1..end];
         pos = end + 1;
         if let Some(at) = prelude.strip_prefix('@') {
+            if at.eq_ignore_ascii_case("font-face") {
+                if let Some(rule) = font_face(block, ctx) {
+                    out.push_str(&rule);
+                }
+                continue;
+            }
             let name = at
                 .chars()
                 .take_while(|c| c.is_ascii_alphanumeric() || *c == '-')
@@ -132,6 +172,123 @@ fn rules(css: &str, ctx: &Context, depth: usize, out: &mut String) {
         out.push_str(&declarations.join("; "));
         out.push_str(" }\n");
     }
+}
+
+/// The kept form of an `@font-face` rule's `block` (see the module docs),
+/// `None` to drop the rule.
+fn font_face(block: &str, ctx: &Context) -> Option<String> {
+    if block.contains('{') {
+        return None;
+    }
+    let descriptors: Vec<(String, &str)> = split_outside(block, b';')
+        .into_iter()
+        .filter_map(|declaration| {
+            let (name, value) = declaration.split_once(':')?;
+            let name = name.trim().to_ascii_lowercase();
+            let value = value.trim();
+            let safe = FONT_DESCRIPTORS.contains(&name.as_str())
+                && !value.is_empty()
+                && !unsafe_declaration(&value.to_ascii_lowercase())
+                && (name == "src" || !value.contains(['(', ')']));
+            safe.then_some((name, value))
+        })
+        .collect();
+    let has = |wanted: &str| descriptors.iter().any(|(name, _)| name == wanted);
+    if !has("font-family") || !has("src") {
+        return None;
+    }
+    let mut kept = Vec::with_capacity(descriptors.len());
+    let mut has_source = false;
+    for (name, value) in descriptors {
+        let value = if name == "src" {
+            let Some(sources) = font_sources(value, ctx) else {
+                continue;
+            };
+            has_source = true;
+            sources
+        } else {
+            value.to_owned()
+        };
+        kept.push(format!("{name}: {value}"));
+    }
+    has_source.then(|| format!("@font-face {{ {} }}\n", kept.join("; ")))
+}
+
+/// The kept sources of an `@font-face` `src` value, `None` when none is
+/// left: `url(...)` sources resolved (remote ones counted as web fonts and
+/// proxied or removed), with their hints; everything else dropped.
+fn font_sources(value: &str, ctx: &Context) -> Option<String> {
+    let mut kept = Vec::new();
+    for source in split_outside(value, b',') {
+        let source = source.trim();
+        if !source
+            .get(..4)
+            .is_some_and(|f| f.eq_ignore_ascii_case("url("))
+        {
+            // `local(...)` and anything else.
+            continue;
+        }
+        let Some(close) = source.find(')') else {
+            continue;
+        };
+        let hints = source[close + 1..].trim();
+        if !valid_hints(hints) {
+            continue;
+        }
+        let url = source[4..close]
+            .trim()
+            .trim_matches(|c| c == '"' || c == '\'')
+            .trim();
+        let resolved = match classify_url(url) {
+            UrlKind::Remote => ctx.replace_font(url),
+            UrlKind::Cid => ctx.cid(url).map(Cow::into_owned),
+            UrlKind::DataImage | UrlKind::Link | UrlKind::Other => data_font(url),
+        };
+        let Some(resolved) = resolved.filter(|u| !u.contains(['"', '\'', '\\', '(', ')', '<']))
+        else {
+            continue;
+        };
+        let space = if hints.is_empty() { "" } else { " " };
+        kept.push(format!("url(\"{resolved}\"){space}{hints}"));
+    }
+    (!kept.is_empty()).then(|| kept.join(", "))
+}
+
+/// Whether `hints` is a run of `format(...)` / `tech(...)` with plain
+/// arguments (names, strings, commas).
+fn valid_hints(hints: &str) -> bool {
+    let mut rest = hints.trim_start();
+    while !rest.is_empty() {
+        let lower = rest.to_ascii_lowercase();
+        let Some(hint) = SOURCE_HINTS.iter().find(|h| lower.starts_with(*h)) else {
+            return false;
+        };
+        let after = &rest[hint.len()..];
+        let Some(close) = after.find(')') else {
+            return false;
+        };
+        let plain = after[..close].chars().all(|c| {
+            c.is_ascii_alphanumeric() || matches!(c, ' ' | ',' | '"' | '\'' | '-' | '_' | '.')
+        });
+        if !plain {
+            return false;
+        }
+        rest = after[close + 1..].trim_start();
+    }
+    true
+}
+
+/// A `data:` font URL without whitespace, `None` for anything else.
+fn data_font(url: &str) -> Option<String> {
+    let compact: String = url
+        .chars()
+        .filter(|c| !c.is_whitespace() && !c.is_control())
+        .collect();
+    let lower = compact.to_ascii_lowercase();
+    DATA_FONT_PREFIXES
+        .iter()
+        .any(|prefix| lower.starts_with(prefix))
+        .then_some(compact)
 }
 
 /// Whether a selector list or at-rule prelude may be kept.
@@ -233,6 +390,15 @@ mod tests {
         (sanitize_stylesheet(css, &ctx), ctx)
     }
 
+    /// [`sheet`] of a message whose remote content is allowed: each remote
+    /// URL becomes `nail-proxy:<its length>`.
+    fn allowed_sheet(css: &str) -> (String, Arc<Context>) {
+        let rewriter: crate::ProxyRewriter =
+            Arc::new(|url: &str| Some(format!("nail-proxy:{}", url.len())));
+        let ctx = Arc::new(Context::document(Some(rewriter), InlineImages::default()));
+        (sanitize_stylesheet(css, &ctx), ctx)
+    }
+
     #[test]
     fn keeps_ordinary_rules() {
         let (out, ctx) = sheet(
@@ -273,6 +439,101 @@ mod tests {
     }
 
     #[test]
+    fn font_faces_lose_remote_sources_while_blocked() {
+        let (out, ctx) = sheet(
+            "@font-face { font-family: 'Shop Sans'; src: local('Shop Sans'), url(https://fonts.example/shop.woff2) format('woff2'), url(//fonts.example/shop.woff) format(\"woff\"); font-weight: 400; font-display: swap }\n\
+             @font-face { font-family: Inline; src: url(data:font/woff2;base64,d09GMgAB) format('woff2'); size-adjust: 90% }\n\
+             p { font-family: 'Shop Sans', Arial }",
+        );
+        assert_eq!(
+            out,
+            "@font-face { font-family: Inline; src: url(\"data:font/woff2;base64,d09GMgAB\") format('woff2') }\n\
+             p { font-family: 'Shop Sans', Arial }\n"
+        );
+        assert!(!out.contains("fonts.example"), "{out}");
+        assert_eq!(ctx.remote_count(), 2);
+        assert_eq!(ctx.font_count(), 2);
+        assert!(ctx.blocked());
+    }
+
+    #[test]
+    fn font_faces_load_through_the_proxy_when_allowed() {
+        let (out, ctx) = allowed_sheet(
+            "@media screen { @font-face { font-family: \"Shop Sans\"; src: local(Shop), url('https://fonts.example/s.woff2') format(\"woff2\") tech(variations), url(https://fonts.example/s.ttf); font-weight: 100 900; font-style: normal; font-stretch: 100%; unicode-range: U+0000-00FF, U+0131; ascent-override: 90% } }",
+        );
+        assert_eq!(
+            out,
+            "@media screen {\n@font-face { font-family: \"Shop Sans\"; src: url(\"nail-proxy:29\") format(\"woff2\") tech(variations), url(\"nail-proxy:27\"); font-weight: 100 900; font-style: normal; font-stretch: 100%; unicode-range: U+0000-00FF, U+0131 }\n}\n"
+        );
+        assert_eq!(ctx.font_count(), 2);
+        assert!(!ctx.blocked());
+    }
+
+    #[test]
+    fn font_sources_resolve_inline_parts() {
+        let mut images = InlineImages::default();
+        images.insert("font@x", "data:font/ttf;base64,AAEAAA".to_owned());
+        let ctx = Arc::new(Context::document(None, images));
+        let out = sanitize_stylesheet(
+            "@font-face { font-family: A; src: url(cid:font@x) format('truetype'), url(cid:missing@x) }",
+            &ctx,
+        );
+        assert_eq!(
+            out,
+            "@font-face { font-family: A; src: url(\"data:font/ttf;base64,AAEAAA\") format('truetype') }\n"
+        );
+        assert_eq!(ctx.remote_count(), 0);
+    }
+
+    #[test]
+    fn odd_or_malformed_font_faces_are_dropped() {
+        for css in [
+            "@font-face { src: url(data:font/woff2;base64,AA) }",
+            "@font-face { font-family: A }",
+            "@font-face { font-family: A; src: local(A) }",
+            "@font-face { font-family: A; src: url(javascript:alert(1)) }",
+            "@font-face { font-family: A; src: url(data:image/svg+xml;base64,AA) }",
+            "@font-face { font-family: A; src: url(data:text/html;base64,AA) }",
+            "@font-face { font-family: A; src: url(data:font/woff2;base64,AA) format(url(https://t.example/x)) }",
+            "@font-face { font-family: A; src: url(data:font/woff2;base64,AA) format('woff2') evil }",
+            "@font-face { font-family: A; src: url(data:font/woff2;base64,AA; }",
+            "@font-face { font-family: A; src: url(\"data:font/woff2;base64,A)A\") }",
+            "@font-face { font-family: A; src: url(data:font/woff2;base64,AA); .x { color: red } }",
+            "@font-face x { font-family: A; src: url(data:font/woff2;base64,AA) }",
+            "@font-face { font-family: expression(alert(1)); src: url(data:font/woff2;base64,AA) }",
+            "@font-face { font-family: \"A; src: url(data:font/woff2;base64,AA) }",
+            "@font-face { font-family: A; src: url(data:font/woff2;base64,A\\41) }",
+            "@font-face",
+            "@font-face {",
+            "@font-face { font-family: A; src: url(",
+        ] {
+            let (out, _) = sheet(css);
+            assert_eq!(out, "", "{css}");
+        }
+        let (out, ctx) = sheet(
+            "@font-face { font-family: A; src: url(https://t.example/a.woff2) format(url(x)), url(data:font/woff2;base64,AA) }",
+        );
+        assert_eq!(
+            out,
+            "@font-face { font-family: A; src: url(\"data:font/woff2;base64,AA\") }\n"
+        );
+        assert_eq!(
+            ctx.remote_count(),
+            0,
+            "a source with bad hints is never fetched"
+        );
+        // A `font-family` descriptor with a function or a `src` with a
+        // value it may not hold is dropped, not the whole rule.
+        let (out, _) = sheet(
+            "@font-face { font-family: A; font-weight: calc(400); src: url(data:font/woff2;base64,AA) }",
+        );
+        assert_eq!(
+            out,
+            "@font-face { font-family: A; src: url(\"data:font/woff2;base64,AA\") }\n"
+        );
+    }
+
+    #[test]
     fn remote_urls_are_counted_and_removed() {
         let (out, ctx) = sheet(
             ".a { background: url(https://t.example/bg.png); color: red } .b { background-image: url('//t.example/x.gif') }",
@@ -284,10 +545,7 @@ mod tests {
 
     #[test]
     fn remote_urls_are_proxied_when_allowed() {
-        let rewriter: crate::ProxyRewriter =
-            Arc::new(|url: &str| Some(format!("nail-proxy:{}", url.len())));
-        let ctx = Arc::new(Context::document(Some(rewriter), InlineImages::default()));
-        let out = sanitize_stylesheet(".a { background: url(https://t.example/bg.png) }", &ctx);
+        let (out, ctx) = allowed_sheet(".a { background: url(https://t.example/bg.png) }");
         assert_eq!(out, ".a { background: url(\"nail-proxy:24\") }\n");
         assert!(!ctx.blocked());
     }

@@ -11,6 +11,11 @@ export type RemoteContentInfo = {
  */
 resources: number, 
 /**
+ * Of `resources`, the web fonts a style sheet's `@font-face` rules
+ * load (ADR 0276): the reader names fonts when there are any.
+ */
+fonts: number, 
+/**
  * Why they are loaded, `null` = blocked.
  */
 allowed_by: RemoteContentScope | null, 

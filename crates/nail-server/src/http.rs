@@ -207,12 +207,6 @@ async fn proxy_resource(
                         HeaderValue::from_str(&resource.cache_control)
                             .unwrap_or(HeaderValue::from_static("no-store")),
                     ),
-                    // Fonts are CORS requests from opaque-origin documents;
-                    // the bytes are public and the token is the capability.
-                    (
-                        header::ACCESS_CONTROL_ALLOW_ORIGIN,
-                        HeaderValue::from_static("*"),
-                    ),
                 ],
                 resource.body,
             )

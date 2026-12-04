@@ -317,14 +317,16 @@ pub(crate) fn remote_rewriter(
 }
 
 /// `MessageBody::remote_content` for a message with `resources` remote
-/// references (`None` when it has none).
+/// references, `fonts` of them web fonts (`None` when it has none).
 pub(crate) fn decorate_remote_content(
     resources: u32,
+    fonts: u32,
     allowed_by: Option<RemoteContentScope>,
     sender: Option<&str>,
 ) -> Option<RemoteContentInfo> {
     (resources > 0).then(|| RemoteContentInfo {
         resources,
+        fonts,
         allowed_by,
         sender: sender.and_then(|s| normalize_allow_value(RemoteContentScope::Sender, s)),
         domain: sender.and_then(sender_domain),

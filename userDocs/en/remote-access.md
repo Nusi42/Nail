@@ -155,6 +155,13 @@ shows a bar above the message:
 - **Always load from** *domain* — every message from this domain (for
   example `shop.example`; `news.shop.example` is a separate domain).
 
+Designed mail, such as a shop's receipt, often uses fonts of its own from
+the internet. They count as remote content too: while the pictures are
+blocked the message shows in your usual fonts, and the bar says that it
+blocked "images, fonts or other files". Allowing remote content loads the
+fonts together with the pictures. A message never learns which fonts are
+installed on your computer.
+
 Allowed content is fetched **by Nail**, not by your browser, so the sender
 never sees your address. In a remote browser, Nail fetches at most 300
 files a minute for one session; more wait. The bar then says why the content is shown and

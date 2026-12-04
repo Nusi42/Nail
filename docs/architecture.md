@@ -283,8 +283,10 @@ crates/nail-mime       MIME parsing, HTML sanitizing, top-level header list (rul
                        markdown.rs: text/markdown alternatives as bodies (comrak; ADR 0046);
                        P1 (ADR 0140): sanitize_mail_html for mail bodies (keeps class / id and `<style>` blocks;
                        sanitize_html unchanged for plug-ins / quoting), document.rs (html5ever tokenizer: style blocks,
-                       body attributes → `body` rules), css.rs (style-sheet filter: only @media / @supports, remote url()
-                       counted / proxied, no position fixed / content text), cid: images → capped data: URLs (2 / 8 MiB)
+                       body attributes → `body` rules), css.rs (style-sheet filter: only @media / @supports / @font-face, remote url()
+                       counted / proxied, no position fixed / content text; @font-face (ADR 0276): fixed
+                       descriptors, src = url() + format / tech only, remote sources counted as web fonts
+                       (`SanitizedHtml::remote_fonts` → `RemoteContentInfo::fonts`), no local()), cid: images → capped data: URLs (2 / 8 MiB)
                        only in ParsedMessage / MessageBody.reader_html (sanitized_html keeps cid: for quotes, MCP,
                        plug-ins; sanitize_mail_html_portable); no `{` / `}` in kept declarations (ADR 0145)
 crates/nail-proto-imap IMAP client (IDLE/watcher, CONDSTORE/QRESYNC, writes, OAuth2, COMPRESS; ADR 0018);
@@ -307,6 +309,7 @@ crates/nail-search     Tantivy index + query language parser (ADR 0016); open_wi
                        pim.rs: PimIndex (events, tasks, contacts, groups; the core keeps it in memory)
                        (ADRs 0061, 0063)
 crates/nail-testkit    mock IMAP server (SEARCH incl. TEXT / BODY / OR / NOT), .eml corpus, demo seed;
+                       font.rs: a tiny TrueType font made in code (web-font tests, ADR 0276);
                        corpus/crypto/{pgp,smime}: end-to-end
                        test vectors (not demo mail; `crypto_fixture`; each has generate.sh + README;
                        smime/ada-{work,home}.p12 are the demo-multi certificates);

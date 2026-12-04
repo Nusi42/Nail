@@ -7,7 +7,8 @@ import { openSettingsTab, showView, viewRegion, messageRows } from "../support/v
  * reaches only `images.nail.example` (the mock HTTP server) and resolves
  * `private.nail.example` to a private address. Images are blocked until
  * the user allows the sender; then they load through the core's proxy,
- * never from the reader, and private targets stay refused.
+ * never from the reader, and private targets stay refused. Web fonts of a
+ * mail's `@font-face` rules follow the same rule (ADR 0276).
  */
 
 const server = nailPerTest({ seed: "demo-multi" });
@@ -15,6 +16,8 @@ const server = nailPerTest({ seed: "demo-multi" });
 interface RemoteHosts {
   images: string;
   private: string;
+  /** A web font on the image host and the family it declares. */
+  font: { url: string; family: string };
   requests: string[];
 }
 
@@ -130,6 +133,59 @@ test("when the reader is narrower than a label, the bar's buttons stay inside it
   const label = button.locator('[data-part="form.button.label"]');
   expect(await label.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
   expect(await label.evaluate((el) => getComputedStyle(el).textOverflow)).toBe("ellipsis");
+});
+
+test("web fonts of a mail are blocked like images and load only through the proxy", async ({
+  page,
+}) => {
+  const hosts = await control<RemoteHosts>(server, "remote-content");
+  const family = hosts.font.family;
+  const bar = await openNewsletter(page, {
+    from: "Corner Shop <receipts@corner-shop.example>",
+    subject: "Your receipt",
+    id: "receipt@corner-shop.example",
+    body:
+      `<style>@font-face { font-family: "${family}"; src: local("${family}"), ` +
+      `url(${hosts.font.url}) format("truetype"); size-adjust: 90% } ` +
+      `p { font-family: "${family}", serif }</style><p>A receipt</p>`,
+  });
+
+  // Blocked: the bar names fonts; the document has no font address at all.
+  await expect(bar).toContainText(
+    "Nail blocked 2 images, fonts or other files from the internet in this message.",
+  );
+  const frame = page.locator('iframe[data-part="message-view.body"]');
+  await expect(frame).toHaveAttribute("srcdoc", /A receipt/);
+  const blocked = (await frame.getAttribute("srcdoc")) ?? "";
+  expect(blocked).not.toContain("@font-face");
+  expect(blocked).not.toContain(new URL(hosts.font.url).pathname);
+  expect(blocked).not.toContain("images.nail.example");
+  expect(blocked).not.toContain("/api/proxy/");
+
+  await bar.getByRole("button", { name: "Load for this message" }).click();
+  await expect(bar).toContainText("Remote content is loaded for this message.");
+  await expect(frame).toHaveAttribute("srcdoc", /@font-face/);
+  const srcdoc = (await frame.getAttribute("srcdoc")) ?? "";
+  // The source points at the proxy; `local()` and odd descriptors are gone.
+  expect(srcdoc).toMatch(/src: url\("[^"]*\/api\/proxy\/[^"]+"\) format\("truetype"\)/);
+  expect(srcdoc).not.toContain(hosts.images);
+  expect(srcdoc).not.toContain("local(");
+  expect(srcdoc).not.toContain("size-adjust");
+
+  // The font loads in the reader (through the proxy, the only allowed origin).
+  const text = page.frameLocator('iframe[data-part="message-view.body"]').getByText("A receipt");
+  await expect
+    .poll(
+      () =>
+        text.evaluate(async (_el, name) => {
+          const faces = await document.fonts.load(`16px "${name}"`, "A");
+          return faces.map((face) => face.status).join();
+        }, family),
+      { timeout: 15_000 },
+    )
+    .toBe("loaded");
+  const requested = await control<RemoteHosts>(server, "remote-content");
+  expect(requested.requests).toContain(new URL(hosts.font.url).pathname);
 });
 
 /** Delivers an HTML newsletter with the remote logo, opens it and answers its remote-content bar. */

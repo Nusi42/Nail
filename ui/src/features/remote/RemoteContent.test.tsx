@@ -29,11 +29,13 @@ function blockedMessage(env: Env): MessageSummary {
   return found;
 }
 
-async function open(options: { decorated?: boolean } = {}) {
+async function open(options: { decorated?: boolean; fonts?: number } = {}) {
   const env = createEnv();
   wireEvents(env, handleRemoteEvent);
   if (!(options.decorated ?? true)) undecorate(env);
   const message = blockedMessage(env);
+  if (options.fonts !== undefined)
+    env.transport.data.features.remote.fonts[message.id] = options.fonts;
   env.store.getState().selectMessage(message.id);
   renderNode(widget("remote-content"), env);
   const bar = await screen.findByRole("region", { name: "Remote content" });
@@ -103,6 +105,24 @@ describe("remote content bar", () => {
     expect(requestsOf(env, "RemoveRemoteContentAllow")).toEqual([
       { type: "RemoveRemoteContentAllow", scope: "once", value: message.id },
     ]);
+  });
+
+  it("names fonts when the blocked files include web fonts", async () => {
+    const { bar } = await open({ fonts: 2 });
+    expect(bar).toHaveTextContent(
+      "Nail blocked 3 images, fonts or other files from the internet in this message.",
+    );
+  });
+
+  it("names the font when it is the only blocked file", async () => {
+    const env = createEnv();
+    const message = blockedMessage(env);
+    env.transport.data.features.remote.resources[message.id] = 1;
+    env.transport.data.features.remote.fonts[message.id] = 1;
+    env.store.getState().selectMessage(message.id);
+    renderNode(widget("remote-content"), env);
+    const bar = await screen.findByRole("region", { name: "Remote content" });
+    expect(bar).toHaveTextContent("Nail blocked 1 font from the internet in this message.");
   });
 
   it("works with a core that only says content was blocked", async () => {

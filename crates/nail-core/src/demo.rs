@@ -77,6 +77,9 @@ const DEMO_EMAIL: &str = "sam@nail.example";
 /// A made-up image host of demo-multi: the proxy reaches it on the mock
 /// HTTP server (loopback, allowed only for that port in seeded runs).
 pub const MULTI_IMAGES_HOST: &str = "images.nail.example";
+/// The path of a web font on [`MULTI_IMAGES_HOST`] (`font/ttf`, family
+/// [`nail_testkit::font::TINY_FONT_FAMILY`]).
+pub const MULTI_FONT_PATH: &str = "/font.ttf";
 /// A made-up host of demo-multi that resolves to a private address (the
 /// proxy refuses it).
 pub const MULTI_PRIVATE_HOST: &str = "private.nail.example";
@@ -674,6 +677,18 @@ pub async fn start_demo_multi_with(mail: DemoMail) -> Result<DemoMulti> {
             },
         );
     }
+    // A web font for `@font-face` rules of test mail (ADR 0276).
+    http.get(
+        Some(MULTI_IMAGES_HOST),
+        MULTI_FONT_PATH,
+        MockResponse {
+            status: 200,
+            content_type: "font/ttf".to_owned(),
+            body: nail_testkit::font::tiny_ttf(),
+            headers: Vec::new(),
+            delay: None,
+        },
+    );
     http.get(
         Some("autoconfig.new.example"),
         "/mail/config-v1.1.xml",
@@ -1222,8 +1237,9 @@ account "{MULTI_EWS_ID}" email="{MULTI_EWS_EMAIL}" name="Corp" enabled=#false {{
     /// * `smtp-reject {address, code?, text?}`: `RCPT TO` of this address is
     ///   refused (default `550 5.1.1 No such user`); `smtp-accept {address}`
     ///   accepts it again (R12 partial sends)
-    /// * `remote-content` → `{images, private, requests}`: base URLs of the
-    ///   made-up image hosts and the paths the image host was asked for
+    /// * `remote-content` → `{images, private, font: {url, family},
+    ///   requests}`: base URLs of the made-up image hosts, the web font on
+    ///   the image host and the paths the image host was asked for
     /// * `sieve-scripts` → `{active, scripts: [{name, active, content}],
     ///   uploads}` of the ManageSieve server (M2c)
     /// * `dav-objects {collection?}` → `[{name, etag, data}]` of the mock
@@ -1409,6 +1425,10 @@ account "{MULTI_EWS_ID}" email="{MULTI_EWS_EMAIL}" name="Corp" enabled=#false {{
                 Ok(json!({
                     "images": format!("http://{MULTI_IMAGES_HOST}:{port}"),
                     "private": format!("http://{MULTI_PRIVATE_HOST}:{port}"),
+                    "font": {
+                        "url": format!("http://{MULTI_IMAGES_HOST}:{port}{MULTI_FONT_PATH}"),
+                        "family": nail_testkit::font::TINY_FONT_FAMILY,
+                    },
                     "requests": requests,
                 }))
             }

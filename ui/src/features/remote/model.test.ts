@@ -264,6 +264,7 @@ describe("remoteContentView", () => {
     expect(view).toEqual({
       blocked: true,
       resources: null,
+      fonts: 0,
       allowedBy: null,
       sender: "news@shop.example",
       domain: "shop.example",
@@ -280,16 +281,17 @@ describe("remoteContentView", () => {
       remote_content_blocked: false,
       remote_content: {
         resources: 4,
+        fonts: 1,
         allowed_by: "sender",
         sender: "a@b.example",
         domain: "b.example",
       },
     });
-    expect(view).toMatchObject({ blocked: false, resources: 4, allowedBy: "sender" });
+    expect(view).toMatchObject({ blocked: false, resources: 4, fonts: 1, allowedBy: "sender" });
     expect(
       remoteContentView({
         ...body,
-        remote_content: { resources: 0, allowed_by: null, sender: null, domain: null },
+        remote_content: { resources: 0, fonts: 0, allowed_by: null, sender: null, domain: null },
       }),
     ).toBeNull();
   });

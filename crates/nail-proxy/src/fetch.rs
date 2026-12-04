@@ -506,6 +506,16 @@ mod tests {
             allowed_content_type("application/font-woff"),
             Some("font/woff")
         );
+        // Web fonts of `@font-face` rules (ADR 0276).
+        for (from, to) in [
+            ("font/woff2", "font/woff2"),
+            ("font/woff", "font/woff"),
+            ("FONT/TTF", "font/ttf"),
+            ("font/otf", "font/otf"),
+            ("application/x-font-ttf", "font/ttf"),
+        ] {
+            assert_eq!(allowed_content_type(from), Some(to), "{from}");
+        }
         for refused in [
             "",
             "text/html",

@@ -6,6 +6,8 @@
 //!   `INBOX` / `Sent` / `Archive`, embedded at build time ([`demo_corpus`]),
 //!   and the P2 demo conversations the seeds of `nail serve` add to them
 //!   ([`demo_corpus_with_conversations`], [`DEMO_CONVERSATIONS`]).
+//! * [`font`]: a tiny TrueType font made in code ([`font::tiny_ttf`]), for
+//!   web-font tests.
 //! * [`MailStore`]: the mailbox state a mock server serves. Tests change it
 //!   while clients are connected ([`MailStore::add_message`],
 //!   [`MailStore::remove_message`], [`MailStore::set_flags`], ...); every
@@ -31,6 +33,7 @@ pub mod bytes;
 pub mod catalog;
 pub mod corpus;
 pub mod exchange;
+pub mod font;
 pub mod imap;
 pub mod mailstore;
 pub mod tls;

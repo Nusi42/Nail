@@ -378,6 +378,11 @@ remote-content-blocked = { $count ->
     [one] Nail blocked 1 image or other file from the internet in this message.
    *[other] Nail blocked { $count } images or other files from the internet in this message.
 }
+# A message whose blocked files include web fonts (ADR 0276).
+remote-content-blocked-fonts = { $count ->
+    [one] Nail blocked 1 font from the internet in this message.
+   *[other] Nail blocked { $count } images, fonts or other files from the internet in this message.
+}
 remote-content-blocked-unknown = Nail blocked images and other files from the internet in this message.
 remote-content-privacy = Loading them tells nobody your address: Nail fetches them for you.
 remote-content-allow-message = Load for this message

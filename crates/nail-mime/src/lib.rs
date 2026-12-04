@@ -90,6 +90,8 @@ pub struct ParsedMessage {
     /// Remote references in the HTML body (removed, or rewritten by the
     /// [`ProxyRewriter`] of [`parse_message_with`]).
     pub remote_resources: u32,
+    /// Of [`Self::remote_resources`], the web fonts (`@font-face` sources).
+    pub remote_fonts: u32,
     /// Attachments (including inline parts) in MIME order.
     pub attachments: Vec<AttachmentInfo>,
     /// List preview (see [`preview_text`]).
@@ -507,6 +509,7 @@ fn build(message: &Message<'_>, rewriter: Option<ProxyRewriter>) -> ParsedMessag
         text,
         remote_content_blocked: html.as_ref().is_some_and(|h| h.remote_content_blocked),
         remote_resources: html.as_ref().map_or(0, |h| h.remote_resources),
+        remote_fonts: html.as_ref().map_or(0, |h| h.remote_fonts),
         sanitized_html: html.map(|h| h.html),
         reader_html,
         attachments,

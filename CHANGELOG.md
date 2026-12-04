@@ -8,6 +8,18 @@ decisions behind each change are in [`docs/adr/`](docs/adr/).
 
 ## [Unreleased]
 
+### Added — web fonts of HTML mail (ADR 0276)
+
+- A mail's `@font-face` rules are kept with a fixed set of descriptors;
+  `src` keeps only `url()` sources with `format()` / `tech()` hints.
+  Remote sources count as remote content and are removed while it is
+  blocked, or load through the remote-content proxy once allowed; `data:`
+  fonts are kept, `cid:` sources resolve like images, `local()` is dropped.
+- `RemoteContentInfo.fonts` says how many of a message's remote resources
+  are web fonts; the remote-content bar then names fonts.
+- Proxied responses carry `Access-Control-Allow-Origin: *` in the desktop
+  app as in web mode (font loads are CORS requests).
+
 ### Fixed — reader layout
 
 - The mail frame wraps with `overflow-wrap: break-word` instead of

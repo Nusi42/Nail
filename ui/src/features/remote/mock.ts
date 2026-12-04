@@ -114,6 +114,8 @@ export interface RemoteMockState {
   lockedIps: Record<string, string>;
   /** Remote resources per message id (default: 3 for blocked messages). */
   resources: Record<string, number>;
+  /** Of those, the web fonts per message id (default: none). */
+  fonts: Record<string, number>;
   /** Behaviour switches: requests answered `unsupported` (as before WP45). */
   unsupported: RemoteRequest["type"][];
 }
@@ -182,6 +184,7 @@ export function createRemoteMockState(): RemoteMockState {
     failures: {},
     lockedIps: {},
     resources: {},
+    fonts: {},
     unsupported: [],
   };
 }
@@ -336,6 +339,7 @@ export function decorateRemoteContent(core: MockCore, body: MessageBody): Messag
   const allowedBy = remoteContentAllowedBy(s, body.id, sender);
   const info: RemoteContentInfo = {
     resources,
+    fonts: s.fonts[body.id] ?? 0,
     allowed_by: allowedBy,
     sender,
     domain: sender === null ? null : sender.slice(sender.lastIndexOf("@") + 1),

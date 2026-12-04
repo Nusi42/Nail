@@ -23,6 +23,9 @@ pub const RESPONSE_HEADERS: &[(&str, &str)] = &[
     // Loaded by the sandboxed (opaque-origin) mail document under COEP.
     ("cross-origin-resource-policy", "cross-origin"),
     ("content-disposition", "inline"),
+    // Web fonts are CORS requests from that opaque-origin document (ADR
+    // 0276); the bytes are public and the token is the capability.
+    ("access-control-allow-origin", "*"),
 ];
 
 /// Longest time a browser may cache a proxied resource.
@@ -186,6 +189,7 @@ mod tests {
                 .map(|(_, v)| *v)
         };
         assert_eq!(get("x-content-type-options"), Some("nosniff"));
+        assert_eq!(get("access-control-allow-origin"), Some("*"));
         assert!(get("content-security-policy").unwrap().contains("sandbox"));
         assert!(
             get("content-security-policy")

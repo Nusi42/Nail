@@ -57,6 +57,7 @@ fpr = "fpr"
 EDE = "EDE"                       # 3DES-EDE (encrypt-decrypt-encrypt)
 cose = "cose"                     # COSE keys (WebAuthn, RFC 9052)
 paeth = "paeth"                   # PNG Paeth filter
+loca = "loca"                     # OpenType glyph-location table (test font)
 FLE = "FLE"                       # Windows time zone "FLE Standard Time"
 SEH = "SEH"                       # Windows structured exception handling
 THRID = "THRID"                   # Gmail IMAP attribute X-GM-THRID

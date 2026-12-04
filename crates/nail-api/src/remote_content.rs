@@ -106,6 +106,9 @@ pub struct RemoteContentInfo {
     /// Number of remote resources found (images, backgrounds, fonts, style
     /// sheets).
     pub resources: u32,
+    /// Of `resources`, the web fonts a style sheet's `@font-face` rules
+    /// load (ADR 0276): the reader names fonts when there are any.
+    pub fonts: u32,
     /// Why they are loaded, `null` = blocked.
     pub allowed_by: Option<RemoteContentScope>,
     /// The sender address an allow per sender would use (lowercase),
@@ -194,6 +197,7 @@ mod tests {
         assert_eq!(RemoteContentScope::ALL[0], RemoteContentScope::Message);
         let info = RemoteContentInfo {
             resources: 3,
+            fonts: 1,
             allowed_by: None,
             sender: Some("news@shop.example".into()),
             domain: Some("shop.example".into()),

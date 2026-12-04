@@ -424,3 +424,18 @@ Bcc: Bob <bob@example.com>, carol@example.com\r\nSubject: Draft\r\n\r\nHi\r\n";
     assert_eq!(bcc[0].name.as_deref(), Some("Bob"));
     assert_eq!(bcc_addresses(b"Subject: none\r\n\r\nHi\r\n"), []);
 }
+
+#[test]
+fn web_fonts_are_counted_apart_and_removed_while_blocked() {
+    let raw = "From: Shop <receipts@shop.example>\r\nTo: sam@nail.example\r\nSubject: Receipt\r\n\
+        MIME-Version: 1.0\r\nContent-Type: text/html; charset=utf-8\r\n\r\n\
+        <style>@font-face { font-family: Shop; src: local(Shop), url(https://fonts.shop.example/shop.woff2) format(\"woff2\") } \
+        p { font-family: Shop, sans-serif }</style><p>Thank you<img src=\"https://shop.example/logo.png\"></p>\r\n";
+    let parsed = parse_message(raw.as_bytes());
+    assert_eq!((parsed.remote_resources, parsed.remote_fonts), (2, 1));
+    assert!(parsed.remote_content_blocked);
+    let html = parsed.sanitized_html.as_deref().unwrap();
+    assert!(!html.contains("fonts.shop.example"), "{html}");
+    assert!(!html.contains("local("), "{html}");
+    assert!(html.contains("font-family: Shop, sans-serif"), "{html}");
+}

@@ -41,11 +41,15 @@ use crate::remote_content::{ProxyRewriter, remote_target};
 pub struct SanitizedHtml {
     /// The sanitized HTML fragment.
     pub html: String,
-    /// `true` when remote content (images, backgrounds) was removed.
+    /// `true` when remote content (images, backgrounds, web fonts) was
+    /// removed.
     pub remote_content_blocked: bool,
     /// Remote references found (`src` / `background` attributes and CSS
     /// `url(...)` in `style`), whether removed or rewritten.
     pub remote_resources: u32,
+    /// Of [`Self::remote_resources`], the web fonts (`@font-face` sources
+    /// in a mail's style sheets, ADR 0276).
+    pub remote_fonts: u32,
     /// Normalized Content-IDs (see [`InlineImages`]) of the inline images
     /// the sanitized document refers to (ADR 0162): references that were
     /// kept or embedded, never removed ones. Empty for fragments.
@@ -125,6 +129,8 @@ fn percent_decode(value: &str) -> Cow<'_, str> {
 pub(crate) struct Context {
     blocked: AtomicBool,
     count: AtomicU32,
+    /// Of `count`, the web fonts.
+    fonts: AtomicU32,
     rewriter: Option<ProxyRewriter>,
     /// A whole mail document (P1): classes, ids and style sheets are kept,
     /// `cid:` references to parts in `inline` are kept (or, with `embed`,
@@ -141,6 +147,7 @@ impl Context {
         Self {
             blocked: AtomicBool::new(false),
             count: AtomicU32::new(0),
+            fonts: AtomicU32::new(0),
             rewriter,
             document: false,
             inline: InlineImages::default(),
@@ -170,6 +177,11 @@ impl Context {
         self.count.load(Ordering::Relaxed)
     }
 
+    /// Remote web fonts seen so far (counted in [`Self::remote_count`] too).
+    pub(crate) fn font_count(&self) -> u32 {
+        self.fonts.load(Ordering::Relaxed)
+    }
+
     /// Whether a remote reference was removed.
     pub(crate) fn blocked(&self) -> bool {
         self.blocked.load(Ordering::Relaxed)
@@ -185,7 +197,7 @@ impl Context {
 
     /// Counts one remote reference and returns its replacement, or marks
     /// the content blocked and returns `None`.
-    fn replace(&self, value: &str) -> Option<String> {
+    pub(crate) fn replace(&self, value: &str) -> Option<String> {
         self.count.fetch_add(1, Ordering::Relaxed);
         let replaced = self
             .rewriter
@@ -197,11 +209,18 @@ impl Context {
         replaced
     }
 
+    /// [`Self::replace`] for the source of a web font: counted as a font
+    /// as well.
+    pub(crate) fn replace_font(&self, value: &str) -> Option<String> {
+        self.fonts.fetch_add(1, Ordering::Relaxed);
+        self.replace(value)
+    }
+
     /// What a `cid:` reference becomes: kept as written in a fragment; in a
     /// document the inline image's `data:` URL (`embed`) or the reference
     /// itself (`None` = remove it: the part is missing or too large, and the
     /// reader shows a placeholder).
-    fn cid<'u>(&self, value: &'u str) -> Option<Cow<'u, str>> {
+    pub(crate) fn cid<'u>(&self, value: &'u str) -> Option<Cow<'u, str>> {
         if !self.document {
             return Some(Cow::Borrowed(value));
         }
@@ -308,6 +327,7 @@ pub fn sanitize_html_with(html: &str, rewriter: Option<ProxyRewriter>) -> Saniti
         html,
         remote_content_blocked: ctx.blocked(),
         remote_resources: ctx.remote_count(),
+        remote_fonts: ctx.font_count(),
         inline_shown: ctx.shown(),
     }
 }
@@ -361,6 +381,7 @@ fn sanitize_document(html: &str, ctx: Context) -> SanitizedHtml {
         html,
         remote_content_blocked: ctx.blocked(),
         remote_resources: ctx.remote_count(),
+        remote_fonts: ctx.font_count(),
         inline_shown: ctx.shown(),
     }
 }
@@ -489,7 +510,7 @@ fn filter_attribute<'u>(
 }
 
 #[derive(Debug, PartialEq, Eq)]
-enum UrlKind {
+pub(crate) enum UrlKind {
     /// `cid:` reference to an inline MIME part.
     Cid,
     /// An allowed `data:image/...` URL.
@@ -502,7 +523,7 @@ enum UrlKind {
     Other,
 }
 
-fn classify_url(value: &str) -> UrlKind {
+pub(crate) fn classify_url(value: &str) -> UrlKind {
     // Browsers ignore embedded whitespace/control characters in schemes.
     let normalized: String = value
         .trim()
@@ -574,12 +595,7 @@ pub(crate) fn filter_declarations(block: &str, ctx: &Context) -> Vec<String> {
             continue;
         }
         let lower = declaration.to_ascii_lowercase();
-        if FORBIDDEN_IN_DECLARATIONS.iter().any(|f| lower.contains(f)) {
-            continue;
-        }
-        // An unclosed string would swallow the end of the rule it lands in
-        // (escapes are refused above, so counting quotes is enough).
-        if lower.matches('"').count() % 2 != 0 || lower.matches('\'').count() % 2 != 0 {
+        if unsafe_declaration(&lower) {
             continue;
         }
         let compact: String = lower.chars().filter(|c| !c.is_whitespace()).collect();
@@ -616,8 +632,23 @@ pub(crate) fn filter_declarations(block: &str, ctx: &Context) -> Vec<String> {
     kept
 }
 
+/// Whether a (lower-cased) declaration holds forbidden text
+/// ([`FORBIDDEN_IN_DECLARATIONS`]) or an unclosed string, which would
+/// swallow the end of the rule it lands in (escapes are forbidden, so
+/// counting quotes is enough).
+pub(crate) fn unsafe_declaration(lower: &str) -> bool {
+    FORBIDDEN_IN_DECLARATIONS.iter().any(|f| lower.contains(f))
+        || !lower.matches('"').count().is_multiple_of(2)
+        || !lower.matches('\'').count().is_multiple_of(2)
+}
+
 /// `block` split at `;` outside strings and parentheses.
 fn split_declarations(block: &str) -> Vec<&str> {
+    split_outside(block, b';')
+}
+
+/// `block` split at `separator` outside strings and parentheses.
+pub(crate) fn split_outside(block: &str, separator: u8) -> Vec<&str> {
     let mut parts = Vec::new();
     let mut parens = 0usize;
     let mut start = 0;
@@ -625,7 +656,7 @@ fn split_declarations(block: &str) -> Vec<&str> {
         match b {
             b'(' => parens += 1,
             b')' => parens = parens.saturating_sub(1),
-            b';' if parens == 0 => {
+            _ if b == separator && parens == 0 => {
                 parts.push(&block[start..i]);
                 start = i + 1;
             }
@@ -956,6 +987,32 @@ mod tests {
         assert_eq!(out.remote_resources, 2);
         assert!(!out.remote_content_blocked);
         assert!(out.html.starts_with("<style>\nbody { background-image: url(\"nail-proxy:24\") }\n.a { background: url(\"nail-proxy:23\") }\n</style>"), "{}", out.html);
+    }
+
+    #[test]
+    fn mail_documents_count_web_fonts_and_proxy_them_only_when_allowed() {
+        let html = r#"<style>@font-face { font-family: Shop; src: url(https://fonts.example/shop.woff2) format("woff2") } p { font-family: Shop, Arial }</style><p>x<img src="https://t.example/p.gif"></p>"#;
+        let blocked = mail(html);
+        assert_eq!(blocked.remote_resources, 2);
+        assert_eq!(blocked.remote_fonts, 1);
+        assert!(blocked.remote_content_blocked);
+        assert!(!blocked.html.contains("fonts.example"), "{}", blocked.html);
+        assert!(!blocked.html.contains("@font-face"), "{}", blocked.html);
+        let rewriter: ProxyRewriter =
+            Arc::new(|url: &str| Some(format!("nail-proxy:{}", url.len())));
+        let allowed = sanitize_mail_html(html, Some(rewriter), InlineImages::default());
+        assert_eq!((allowed.remote_resources, allowed.remote_fonts), (2, 1));
+        assert!(!allowed.remote_content_blocked);
+        assert!(
+            allowed.html.contains(
+                r#"@font-face { font-family: Shop; src: url("nail-proxy:32") format("woff2") }"#
+            ),
+            "{}",
+            allowed.html
+        );
+        assert!(!allowed.html.contains("https://"), "{}", allowed.html);
+        // Fragments never keep style sheets, so they have no fonts.
+        assert_eq!(sanitize_html(html).remote_fonts, 0);
     }
 
     #[test]

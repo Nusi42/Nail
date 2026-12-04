@@ -199,7 +199,7 @@ once instead of alternating long and short lines; quotes, lists and
 indented lines keep their breaks.
 
 HTML mail shows the way its sender designed it: its own style sheet,
-colours, backgrounds and pictures sent inside the message. Such a
+colours, backgrounds, fonts and pictures sent inside the message. Such a
 newsletter keeps its colours on a white page, also in a dark theme, and
 gets a wider column; a mail wider than the reader scrolls sideways inside
 the message. Pictures from the internet stay blocked until you allow them

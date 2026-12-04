@@ -131,7 +131,7 @@ describe("printing HTML mail", () => {
   it("says how many images were left out", async () => {
     const env = createEnv();
     const id = htmlMessage(env, {
-      remote_content: { resources: 3, allowed_by: null, sender: null, domain: null },
+      remote_content: { resources: 3, fonts: 0, allowed_by: null, sender: null, domain: null },
     });
     const view = await openView(env, id);
     expect(
