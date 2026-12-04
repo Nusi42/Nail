@@ -70,6 +70,12 @@ for (const [width, height] of [
         ],
       ),
     });
+    // Today is in the shown week whatever the weekday, so the week has cards to check.
+    await control(server, "dav-put", {
+      collection: "personal",
+      name: "planning-today.ics",
+      data: icsEvent("planning-today@other.example", "Planning", icalTime(0, 9), icalTime(0, 10)),
+    });
     await openMail(page, server.url);
     const calendar = await openCalendar(page);
     await calendar.getByRole("button", { name: "Week", exact: true }).click();

@@ -157,8 +157,12 @@ test("scheduling: a suggestion moves the meeting frame, the arrow keys nudge it"
   await editor.getByLabel("Address").fill("bob@example.org");
   await editor.getByRole("button", { name: "Add", exact: true }).click();
   const availability = editor.locator('[data-part="freebusy"]');
-  // Tomorrow always has working hours left, whatever the time of day now.
-  await availability.getByRole("button", { name: "Next day" }).click();
+  // The next working day (Monday to Friday) has working hours left, whatever the day and time now.
+  const day = new Date().getDay();
+  const ahead = day === 5 ? 3 : day === 6 ? 2 : 1;
+  for (let i = 0; i < ahead; i += 1) {
+    await availability.getByRole("button", { name: "Next day" }).click();
+  }
   const frame = availability.getByRole("slider", { name: /^Meeting time: / });
   const pick = availability.getByRole("button", { name: /^Move the meeting to / }).first();
   await expect(pick).toBeVisible({ timeout: 20_000 });

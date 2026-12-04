@@ -475,6 +475,7 @@ ${p("message-view.text-link")} { color: ${T.accent}; text-decoration: underline;
 ${p("message-view.text-link")}:focus-visible { ${FOCUS_RING} }
 ${p("message-view.body")} { display: block; flex: 0 0 auto; box-sizing: border-box; width: 100%; height: calc(12 * ${T.lg}); border: none; background-color: ${T.bg}; }
 ${p("message-view.column")}:has(> ${p("message-view.body")}) { max-width: none; }
+${p("stack")}:has(> ${p("message-view")} ${p("message-view.body")}) :is(${ps(...READER_SLOTS)}) { width: calc(100% - 2 * ${T.xxl}); }
 ${p("message-view.link-dock")} { position: sticky; bottom: 0; z-index: 1; flex: 0 0 auto; height: 0; overflow: visible; pointer-events: none; }
 ${p("message-view.link-status")} {
   position: absolute; inset-inline-start: 0; bottom: 0; box-sizing: border-box; display: grid; gap: ${T.xxs};
@@ -488,7 +489,7 @@ ${p("message-view.link-status.full")} { ${VISUALLY_HIDDEN} }
 ${p("message-view.link-status.warning")} { font-weight: ${T.medium}; overflow-wrap: anywhere; }
 @container nail-reader (max-width: ${READER_NARROW}) {
   ${p("message-view.column")} { padding: ${T.lg} ${T.pane} 0; }
-  ${ps(...READER_SLOTS)} { width: calc(100% - 2 * ${T.pane}); }
+  ${ps(...READER_SLOTS)}, ${p("stack")}:has(> ${p("message-view")} ${p("message-view.body")}) :is(${ps(...READER_SLOTS)}) { width: calc(100% - 2 * ${T.pane}); }
 }
 ${p("message-view.attachments")} { display: flex; flex-wrap: wrap; gap: ${T.sm}; margin: 0; padding: 0; list-style: none; }
 ${p("message-view.attachment-list")} { display: grid; justify-items: start; gap: ${T.sm}; min-width: 0; }

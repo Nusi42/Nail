@@ -176,7 +176,7 @@ ${p("thread-view.card.body")} {
   display: flex; flex: 1 0 auto; flex-direction: column; gap: ${T.sm}; min-width: 0;
   padding: 0 ${T.md} ${T.md} calc(${T.md} + ${T.avatarSm} + ${T.md});
 }
-${p("thread-view.card.body")} > :is(${CARD_SLOTS}) { width: 100%; margin: 0; }
+${p("thread-view.card.body")} :is(${CARD_SLOTS}) { width: 100%; margin: 0; }
 ${p("thread-view.card.body")} > ${p("message-view")} {
   flex: 1 0 auto; height: auto; overflow: visible; scrollbar-gutter: auto; background-color: transparent;
 }

@@ -231,7 +231,7 @@ export function RemoteContentBar({ message }: { message: MessageBody }) {
           </>
         )}
       </div>
-      {!allowed && <p data-part="form.hint">{t("remote-content-privacy")}</p>}
+      {!allowed && <p data-part="remote-content.hint">{t("remote-content-privacy")}</p>}
       {error && (
         <p data-part="remote-content.error" role="alert">
           {t(error)}

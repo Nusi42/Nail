@@ -8,6 +8,17 @@ decisions behind each change are in [`docs/adr/`](docs/adr/).
 
 ## [Unreleased]
 
+### Fixed — reader layout
+
+- The mail frame wraps with `overflow-wrap: break-word` instead of
+  `anywhere`, so layout table cells no longer shrink below their words
+  (a receipt's amount stood one character per line).
+- The remote-content bar spans the mail in conversation cards and next to
+  an HTML body; its text and buttons share a row.
+- The tag line no longer counts an unnamed `text/calendar` part (the
+  invitation itself) as an attachment.
+- Two calendar e2e tests no longer depend on the weekday they run on.
+
 ### Added — mail and sending gaps before v1.0, contract (ADR 0272)
 
 - Outgoing messages record each copy (`SendCopy`: the visible copy and, for

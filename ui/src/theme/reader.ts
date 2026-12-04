@@ -122,7 +122,9 @@ export function readerCss(theme: ResolvedTheme, mode: string, designed = false):
   const paper = designed && mode === "dark" && m.html_dark_mode === "smart";
   const rules = [
     `:root { color-scheme: ${dark && !paper ? "dark" : "light"}; }`,
-    `body { margin: 0; padding: 0 0 ${BOTTOM_ROOM}; font-family: ${r(m.font_family, "sans-serif")}; font-size: ${r(m.font_size, "14px")}; line-height: ${r(m.line_height, "1.5")}; overflow-wrap: anywhere; }`,
+    // `break-word`, not `anywhere`: both break a word too long for its line, but `anywhere` also
+    // lets table cells shrink below their words, so a designed mail's amounts stand one character per line.
+    `body { margin: 0; padding: 0 0 ${BOTTOM_ROOM}; font-family: ${r(m.font_family, "sans-serif")}; font-size: ${r(m.font_size, "14px")}; line-height: ${r(m.line_height, "1.5")}; overflow-wrap: break-word; }`,
     ...colours(fg, bg, accent),
     // The reading width only for mail without its own layout.
     `body:not(${DESIGNED}) > * { max-width: ${r(m.max_width, "none")}; }`,

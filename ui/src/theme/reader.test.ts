@@ -26,6 +26,12 @@ describe("reader stylesheet (P1 WP190)", () => {
     expect(readerCsp("https://nail.local:4780")).not.toContain("cid:");
   });
 
+  it("breaks only words too long for their line, never table cells below their words", () => {
+    const css = readerCss(defaultTheme(), "light");
+    expect(css).toMatch(/(^|\n)body \{[^}]*overflow-wrap: break-word;/);
+    expect(css).not.toContain("overflow-wrap: anywhere");
+  });
+
   it("gives way to the mail's own design", () => {
     const css = readerCss(defaultTheme(), "light");
     // Colours at zero specificity, so the mail's `body { … }` wins.

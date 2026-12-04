@@ -42,6 +42,13 @@ printing HTML mail as you see it.
 - **Plain text in High contrast** — long lines of plain-text mail no longer
   wrap twice in a narrow reader; the sender's line breaks are rejoined
   where a line does not fit.
+- **Designed mail keeps its layout** — amounts and short words in a
+  mail's layout tables, such as a receipt's total, no longer stand one
+  character per line.
+- **Invitations are not attachments** — a mail that only carries an
+  invitation no longer shows "1 attachment" in the message list.
+- **A wider remote-content bar** — the bar that offers to load a mail's
+  pictures spans the mail and takes less room.
 
 ## Nail 0.8.16 (`0.8.16`)
 
