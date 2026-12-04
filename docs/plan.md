@@ -2285,6 +2285,49 @@ left without a source; the tag windows name a selection; quoted plain text reflo
 plain-text forward no longer marks its copied images "in text" and names them with an extension. The copy-recipient
 rule is pinned by vectors.
 
+### Wave R13 (small visible fixes before v1.0)
+
+The "Small visible fixes" of `docs/backlog.md` "Before v1.0" (all but the MAPI registry values, which need a real
+`mapi32.dll`), plus two R12 follow-ups. Contract ADR 0277 (next free number).
+
+#### Scope decisions for R13
+
+- **System keywords in rule conditions:** conditions ignore system keywords (`$Junk`, `$NotJunk`, the snooze
+  wake-time keyword, …) like the pickers and the tag line do (ADR 0270); a hand-written `tag "$Junk"` condition no
+  longer matches, and the rule check reports it.
+- **Login throttle window:** counts from the last failure, so a short window (hours) is possible; the default stays
+  as it is unless the ADR finds a reason to change it.
+- **Composer instances:** `defaults/layout.kdl` alone gives the composer's `instances`; no second default in code.
+- **Free-time days:** the free-time view lists the days the core cuts (the preferences' work days), not the locale's
+  weekend.
+- **Recent mail on the contact card:** refreshes when new mail arrives.
+- **Palette:** the two "Select all" commands get names that tell them apart.
+- **Ungranted account in a picker:** a folder of an account that is no longer granted shows a readable name, never
+  its id.
+- **Settings drafts:** the contact groups window guards the unsaved "New group" name on close.
+- **Event editor date line:** no gap beside the time-zone select for short dates; the responsive check covers a
+  short and a long date.
+- **Label window units:** the window names what it changes in the list's own units (conversations or messages);
+  check what R12's review fixes already cover.
+- **`format=flowed` in the reader:** plain text sent as `format=flowed` (with `DelSp`) is joined at soft breaks
+  before the reader's reflow; fixed text keeps its lines.
+
+#### Packages of R13
+
+- **Contract:** ADR 0277; the rule-condition keyword rule and the rule check's warning; the throttle record (last
+  failure) and any migration number; how the plain body carries its flowed state to the UI (API field, generated TS,
+  mock); release slots "Nail 0.8.17" stay.
+- **P1 — core (parallel):** rule conditions, the throttle window, the composer instances default, `format=flowed`
+  decoding, any core part of the free-time days and recent mail events; Rust tests.
+- **P2 — UI (parallel):** free-time days, recent mail refresh, palette names, picker chips, the contact groups close
+  guard, the event editor date line, label window units, the reader's flowed text; Vitest, e2e `r13-p2-*.spec.ts`.
+- **Integration:** rebase, renumber ADRs, API and snapshots once, release notes, backlog rows removed, memory
+  `r13-status`, the full suite incl. `npm run e2e` and `npm run visual`.
+
+Gates: `tag "$Junk"` conditions no longer match and are reported; the throttle counts from the last failure; one
+composer `instances` default; flowed mail reads as paragraphs; each UI fix has an e2e or Vitest check; every suite
+green.
+
 ## 11. Later milestones (outline; each gets a detailed section before it starts)
 
 - **M2:** detailed in section 7.
