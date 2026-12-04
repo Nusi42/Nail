@@ -96,6 +96,29 @@ through `crates/nail-api/fixtures/default-layout.json`.
   entries of `CHANGELOG.md` are written by this contract; packages adjust their wording only if behaviour differs.
 - No new crates, features or locale files are needed.
 
+## Integration notes
+
+- **Throttle:** the store enum is `nail_store::ThrottleWindowFrom::{FirstFailure, LastFailure}` (with
+  `start(&ThrottleRecord)`); `ThrottlePolicy::window_of(key)` chooses it for `record_failure` and `check` alike.
+- **Rules:** the issue is raised when a condition is compiled, so `validate`, `validate_draft` and
+  `CompiledRule::new` refuse it; the legacy keyword `Junk` (no `$`) counts as a system keyword too.
+- **Flowed text:** decoded text has LF line ends, while fixed `text/plain` keeps the source's (often CRLF); the UI
+  reflow treats both the same (Vitest pins that decoded paragraphs, quoted runs, fixed lines and the signature pass
+  `reflowPlainText` unchanged). The corpus snapshot `Archive/03-mailing-list` changed from CRLF to LF for that
+  reason. The round-trip test found an encoder bug, fixed: a wrapped long line that started with a space lost it.
+- **Event editor date line:** the fix is in `ui/src/features/pim/lookStyle.ts` `LOOK_BASE_CSS` (the time-zone chip
+  `flex: 1 1 16em`, its select `flex: 1 1 auto; max-width: none`), not in `defaults/theme.kdl`: the PIM skin owns
+  `pim.compact.chip`, and `skin.test.ts` forbids `theme.kdl` rules for the parts it styles. The empty theme block
+  `R13 P2` was removed; `default-theme.json` is unchanged.
+- **Label window units:** the Gmail / Exchange intros take `$selection` instead of `$messages`
+  (`gmail-apply-intro-selection`, `exchange-apply-intro-selection`), filled from the shared Fluent texts
+  `tag-selection-name` / `tag-selection-name-counting` (`locales/en/mail-actions.ftl`); the close prompt names the
+  same. An error line for a failed `GetTagStates` stays open (`docs/backlog.md`).
+- **Pickers:** new texts `pickers-folder-of-account` (refers to `notification-override-folder`) and
+  `pickers-unknown-folder`.
+- **Palette:** the list command is `message-list-action-select-all` = "Select all in list"; the text-field command
+  stays "Select all".
+
 ## Consequences
 
 - A hand-written `tag "$Junk"` condition no longer matches and the rule shows a problem until it is changed.

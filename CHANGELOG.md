@@ -27,6 +27,12 @@ decisions behind each change are in [`docs/adr/`](docs/adr/).
   its name, the contact groups window guards an unsaved new group name, the
   compact event editor's date line has no gap for short dates, and the
   label / category windows count in the list's units.
+- The plain-text (`format=flowed`) encoder keeps the leading space of a long
+  line it wraps; it was lost at the wrap (found by the new encode / decode
+  round-trip test).
+- The palette's list command is called "Select all in list"; the label and
+  category window intros and close prompts name the selection in the list's
+  units (`tag-selection-name`).
 
 ### Added — web fonts of HTML mail (ADR 0276)
 

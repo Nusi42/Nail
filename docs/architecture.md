@@ -2051,3 +2051,20 @@ The contract, integration and review notes of each wave, in short; the ADRs name
   `defaults/layout.kdl` the one source of the composer's `instances` (`features/composer/index.ts` registers
   nothing of its own); `format=flowed` decoded in `nail-mime` (module `flowed`, shared with `nail-compose`
   `flowed.rs`) into `MessageBody.text`; theme block `R13 P2` in `defaults/theme.kdl`.
+- Core (integrated): `nail_mime::flowed` is public: `SIGNATURE_SEPARATOR`, `quote_depth`, `quote_prefix`,
+  `needs_stuffing`, `flowed_params` (case-insensitive `format` / `delsp`), `decode_flowed(text, DelSp)`; `body_text`
+  decodes every flowed `text/plain` part (decoded text has LF line ends; fixed text keeps the source's). The
+  `nail-compose` encoder imports these rules; `nail_compose::SIGNATURE_SEPARATOR` re-exports
+  `nail_mime::flowed::SIGNATURE_SEPARATOR`. `nail_store::ThrottleWindowFrom` (`FirstFailure` | `LastFailure`,
+  `start(&ThrottleRecord)`) is the 4th argument of `Store::record_auth_failure`; `ThrottlePolicy::window_of(key)`
+  picks it (address / account keys from the last failure, the global pairing key from the first within
+  `global_window_secs`). `nail-rules` `condition.rs` refuses a system-keyword `tag` condition at compile time.
+- UI (integrated): `features/pim/time.ts` holds the one `weekdayOf`; `ViewOptions.workDays` (from
+  `CalendarPreferences.work_days`) drives `workingDaysFrom` / `workingDaysOf`. `features/pim/queries.ts`
+  `RECENT_MAIL_EVENTS` invalidate `pimKeys.allRecentMail`. Pickers: `useFolderPlaces` / `folderIdName`
+  (`widgets/pickers/sources.ts`) name a folder from every real account ("path (account)", or "Folder no longer
+  available"). `ContactDialogs.tsx`: the groups window's one close guard also covers a typed new group name.
+  `features/mail-actions/tags.ts` `tagSelection` / `tagSelectionName` (Fluent `tag-selection-name`) name the label
+  windows' selection in list units. The compact event editor's time-zone chip grows in
+  `features/pim/lookStyle.ts` `LOOK_BASE_CSS` (the PIM skin owns `pim.compact.chip`, so `skin.test.ts` forbids a
+  `theme.kdl` rule for it); the empty `R13 P2` theme block was removed.

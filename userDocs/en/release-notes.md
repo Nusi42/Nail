@@ -24,7 +24,7 @@ printing HTML mail as you see it.
 - **More in the message list** — a row shows how many attachments a message
   has, whether it is an invitation, a cancellation or an answer, and a
   warning for suspicious links, senders or attachments, without opening it.
-- **Labels for a whole list** — after **Select all**, the label and
+- **Labels for a whole list** — after **Select all in list**, the label and
   category window shows which labels all, some or none of the messages
   carry.
 - **Plug-in actions on links** — the menu of a link or an address in a
@@ -64,9 +64,9 @@ printing HTML mail as you see it.
   of your calendar settings instead of the weekdays of your language.
 - **Recent mail on a contact card** — the list of recent mail updates when
   new mail arrives.
-- **Two kinds of Select all** — the command palette names the command that
-  selects the messages of a list apart from the one that selects a text
-  field's text.
+- **Two kinds of Select all** — the command that selects the messages of a
+  list is now called **Select all in list**, apart from **Select all**,
+  which selects a text field's text.
 - **Folders of an account no longer shared** — a hidden folder of an
   account that an AI agent may no longer read shows its name, not an id.
 - **Unsaved group names** — closing the contact groups window asks before

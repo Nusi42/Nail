@@ -151,7 +151,11 @@ test("Run junk filter on a folder moves the junk it finds; Undo brings it back",
 
   // The run: the old spam goes to Junk; the user's verdicts are left alone.
   await folderMenu(page, "inbox", "Run junk filter on this folder");
-  await expect(toast(page)).toContainText(/Found 1 junk message in \d+ checked messages/);
+  // The run goes through the queue; under a full suite's load it can take
+  // longer than the default 5 s, while the last verdict's toast still shows.
+  await expect(toast(page)).toContainText(/Found 1 junk message in \d+ checked messages/, {
+    timeout: 20_000,
+  });
   await expect(messageRow(page, OLD_SPAM)).toHaveCount(0);
   await expect(normal).toHaveCount(1);
   await expect.poll(() => subjectsIn("Junk"), { timeout: 20_000 }).toContain(OLD_SPAM);

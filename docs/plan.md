@@ -2336,6 +2336,24 @@ from `last_failure_at` (global pairing key from the first failure), no migration
 field. Free-time days, recent mail and picker names need no core change. Theme block `R13 P2`; release notes and
 changelog items written.
 
+*Status (P1):* done (ADR 0277). A system-keyword `tag` condition (also the legacy `Junk`) is refused when the rule is
+compiled (`rule-issue-system-keyword`); `nail_store::ThrottleWindowFrom` picked by `ThrottlePolicy::window_of`;
+`nail_mime::flowed` decodes flowed parts in `body_text` and gives the encoder its rules (the round-trip test found
+and fixed a lost leading space when a long line was wrapped). The composer default and the free-time / recent-mail
+items needed no core change.
+
+*Status (P2):* done (ADR 0277). Free time lists the preferences' work days (one `weekdayOf`); recent mail refreshes
+on `MailChanged` / `NewMail`; the list command is "Select all in list"; picker chips name folders of every account;
+the groups window guards a typed new group name; the time-zone chip of the compact editor fills its line
+(`lookStyle.ts`, not `theme.kdl`: the PIM skin owns the part); label windows name the selection in list units;
+Vitest pins that decoded flowed text passes the reflow unchanged. e2e `r13-p2-fixes`, `r13-p2-event-dates`.
+
+*Status (integration):* done. Both branches rebased cleanly; no package ADRs (the integration notes are in ADR
+0277); the empty theme block was removed; backlog rows of "Small visible fixes" and the flowed / label-wording
+follow-ups removed. Follow-ups (in `docs/backlog.md`): the Busy / Free select at narrow widths, previews of flowed
+mail ingested before R13, an error line for a failed `GetTagStates`, shared PIM e2e helpers, the flaky MCP mail
+search total and own-draft-copy tests.
+
 ## 11. Later milestones (outline; each gets a detailed section before it starts)
 
 - **M2:** detailed in section 7.

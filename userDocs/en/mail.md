@@ -308,8 +308,8 @@ action acts on all of them.
 has the focus selects every row of the list — the whole folder, the unified
 inbox, the search or the filter you are looking at — also the rows further
 down that are not loaded yet; they show as selected when you scroll to
-them. **Select all** in the row's menu and in the command palette does the
-same. The top of the list says how many are selected ("All 1,200
+them. **Select all in list** in the row's menu and in the command palette
+does the same. The top of the list says how many are selected ("All 1,200
 selected"), counted by Nail over the whole list. While everything is
 selected, **Ctrl+click** (or **Ctrl+Space** on the selected row) leaves a
 row out (and takes it back), **Shift+click** (or **Shift+↑** / **Shift+↓**)
