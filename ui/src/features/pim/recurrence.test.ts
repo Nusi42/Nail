@@ -9,9 +9,9 @@ import {
   ruleOf,
   simpleOf,
   untilFor,
-  weekdayOf,
   weekdayOrdinal,
 } from "./recurrence";
+import { weekdayOf } from "./time";
 import { objectContaining } from "../../test/matchers";
 
 const START: PimTime = { type: "zoned", local: "2026-10-01T09:00:00", tz: "Europe/Berlin" };

@@ -21,7 +21,6 @@ import type {
   RecurrenceRule,
   Weekday,
 } from "../../api/generated";
-import { weekdayOf } from "./recurrence";
 import {
   WEEKDAYS,
   instantMs,
@@ -31,6 +30,7 @@ import {
   parseLocal,
   pimTimeIn,
   utcString,
+  weekdayOf,
 } from "./time";
 import { DAY_MS } from "../../state/clock";
 

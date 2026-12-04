@@ -1027,6 +1027,18 @@ describe("pim events", () => {
     invalidate.mockClear();
     handlePimEvent({ type: "AccountsChanged" }, ctx);
     expect(invalidate).not.toHaveBeenCalled();
+    // R13: new or changed mail refetches only the contact cards' recent mail.
+    handlePimEvent(
+      { type: "NewMail", account_id: "a1", folder_id: "f1", message_ids: ["m1"] },
+      ctx,
+    );
+    handlePimEvent({ type: "MailChanged", folder_ids: ["f1"] }, ctx);
+    expect(invalidate.mock.calls).toEqual([
+      [{ queryKey: pimKeys.allRecentMail }],
+      [{ queryKey: pimKeys.allRecentMail }],
+    ]);
+    expect(pimKeys.recentMail("ada@example.org").slice(0, 2)).toEqual(pimKeys.allRecentMail);
+    invalidate.mockClear();
     expect(PIM_EVENTS).toContain("ReminderDue");
     const reminder = must(new MockTransport().data.features.pim.reminders[0]);
     handlePimEvent({ type: "ReminderDue", reminder }, ctx);

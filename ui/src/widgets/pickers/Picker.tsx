@@ -46,6 +46,7 @@
  */
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useT } from "../../i18n/I18nProvider";
+import { useAccounts } from "../../state/queries";
 import { useGeometry } from "../../theme/ThemeProvider";
 import { folderIcon, Icon } from "../Icon";
 import {
@@ -56,7 +57,15 @@ import {
   withValues,
   withoutValue,
 } from "./multiple";
-import { optionKey, usePickerOptions } from "./sources";
+import type { AccountId } from "../../api/generated";
+import type { MessageArgs } from "../../i18n/localizer";
+import {
+  folderAccounts,
+  optionKey,
+  useFolderPlaces,
+  usePickerOptions,
+  type FolderPlace,
+} from "./sources";
 import {
   initialActive,
   moveActive,
@@ -154,11 +163,38 @@ export function optionNamed(options: readonly PickerOption[], text: string): Pic
   return named.length === 1 ? (named[0] ?? null) : null;
 }
 
-/** What a chip shows for a value: a folder's path, another option's name, else the value. */
-export function chipLabel(options: readonly PickerOption[], value: string): string {
+/**
+ * What a chip shows for a value: a folder's path, another option's name,
+ * else what `elsewhere` names it (a folder outside the offered accounts,
+ * R13), else the value.
+ */
+export function chipLabel(
+  options: readonly PickerOption[],
+  value: string,
+  elsewhere?: (value: string) => string | null,
+): string {
   const option = options.find((o) => pickable(o) && o.variant !== "create" && o.value === value);
-  if (!option) return value;
+  if (!option) return elsewhere?.(value) ?? value;
   return option.folder ? option.folder.path : option.label;
+}
+
+/**
+ * The name of a folder id the picker does not offer (R13): its path with
+ * its account's name when the account is not one the picker offers, its
+ * path alone when it is (its options are still loading), a loading text
+ * while the folders load, else that the folder is gone — never the id.
+ */
+export function folderIdName(
+  id: string,
+  found: { places: ReadonlyMap<string, FolderPlace>; loading: boolean },
+  offered: ReadonlySet<AccountId>,
+  t: (id: string, args?: MessageArgs) => string,
+): string {
+  const place = found.places.get(id);
+  if (place === undefined) return t(found.loading ? "pickers-loading" : "pickers-unknown-folder");
+  return offered.has(place.account.id)
+    ? place.path
+    : t("pickers-folder-of-account", { folder: place.path, account: place.account.name });
 }
 
 /** Whether an option's name or value starts with the typed text (Enter then picks it). */
@@ -204,6 +240,7 @@ export function Picker({
   part,
 }: PickerProps) {
   const t = useT();
+  const accountList = useAccounts().data ?? [];
   const ids = useId();
   const listId = `${ids}-list`;
   const summaryId = `${ids}-chosen`;
@@ -243,6 +280,11 @@ export function Picker({
     scope,
     enabled: open && filtering,
   });
+  // Chosen folders outside the offered accounts are named from every account's folders (R13).
+  const folderIds = named && kind === "folder";
+  const places = useFolderPlaces(folderIds && (value !== "" || values.length > 0));
+  const offered = new Set(folderAccounts(accountList, scope).map((a) => a.id));
+  const elsewhere = folderIds ? (id: string) => folderIdName(id, places, offered, t) : undefined;
   const listed = filtering ? filtered : all;
   const rows = visibleRows(listed.options, collapsed, filtering);
   const parents = parentKeys(listed.options);
@@ -254,7 +296,8 @@ export function Picker({
         : initialActive(rows, value);
   const shownValue =
     named && !multiple
-      ? (all.options.find((o) => pickable(o) && o.value === value)?.label ?? value)
+      ? (all.options.find((o) => pickable(o) && o.value === value)?.label ??
+        (value === "" ? value : (elsewhere?.(value) ?? value)))
       : value;
   const display = typed ?? shownValue;
   const tree = kind === "folder";
@@ -266,7 +309,8 @@ export function Picker({
   };
 
   /** The name a chosen value shows (a chip, an announcement). */
-  const valueName = (chosen: string) => (named ? chipLabel(all.options, chosen) : chosen);
+  const valueName = (chosen: string) =>
+    named ? chipLabel(all.options, chosen, elsewhere) : chosen;
 
   /** Multi-value mode: sets the values and announces what was added or removed. */
   const setValues = (next: string[]) => {

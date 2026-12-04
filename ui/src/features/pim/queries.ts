@@ -30,6 +30,8 @@ import { useClient } from "../../state/queries";
 import type { UiStore } from "../../state/uiStore";
 import { offerPimUndo } from "./undoNotice";
 
+const RECENT_MAIL_KEY = ["pim", "recent-mail"] as const;
+
 export const pimKeys = {
   all: ["pim"] as const,
   sources: ["pim", "sources"] as const,
@@ -38,7 +40,9 @@ export const pimKeys = {
     ["pim", "instances", from, to, ids, tz] as const,
   overlaps: (eventId: string, from: string, to: string, tz: string) =>
     ["pim", "overlaps", eventId, from, to, tz] as const,
-  recentMail: (email: string) => ["pim", "recent-mail", email] as const,
+  /** Every contact card's recent mail (refetched on the core's mail events, R13). */
+  allRecentMail: RECENT_MAIL_KEY,
+  recentMail: (email: string) => [...RECENT_MAIL_KEY, email] as const,
   freeTime: (from: string, to: string, minutes: number, tz: string, hours: FreeTimeHours) =>
     ["pim", "free-time", from, to, minutes, tz, hours] as const,
   event: (id: string | null) => ["pim", "event", id] as const,

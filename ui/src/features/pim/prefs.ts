@@ -26,7 +26,7 @@ import type { NailClient } from "../../api/client";
 import { useClient } from "../../state/queries";
 import { MINUTES_PER_HOUR } from "./eventLook";
 import { pimWrite, type PimWriteContext } from "./queries";
-import { WEEKDAYS, isKnownZone, localZone, wallClockAt, type CalendarDate } from "./time";
+import { isKnownZone, localZone, wallClockAt, weekdayOf, type CalendarDate } from "./time";
 
 /** Query keys of the R7 reads (under `pimKeys.all`, so PIM events refetch them). */
 export const prefsKeys = {
@@ -58,13 +58,6 @@ export async function saveCalendarPreferences(
 
 // ---------------------------------------------------------------------------
 // Working time, week start, week numbers
-
-/** The weekday of a date (`mon` … `sun`). */
-export function weekdayOf(day: CalendarDate): Weekday {
-  // `toDate` at noon UTC: the weekday of the calendar date in any zone.
-  const index = (day.toDate("UTC").getUTCDay() + 6) % 7;
-  return WEEKDAYS[index] ?? "mon";
-}
 
 /** Whether working hours are usable: the core's `WorkHours::is_valid` (pinned by `calendar.json`). */
 export function workHoursValid(hours: WorkHours): boolean {

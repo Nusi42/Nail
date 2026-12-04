@@ -19,7 +19,9 @@ message-list-selection-cleared = Selection cleared
 
 ## Command palette and the row's menu
 
-message-list-action-select-all = { edit-action-select-all }
+# Apart from a text field's "Select all" (edit-action-select-all): the
+# command palette lists both (R13).
+message-list-action-select-all = Select all in list
 message-list-action-select-all-keywords = select all every whole list conversations messages ctrl+a
 message-list-action-clear-selection = Clear selection
 message-list-action-clear-selection-keywords = deselect unselect none escape

@@ -100,6 +100,15 @@ export const PIM_EVENTS = [
   "CalendarPreferencesChanged",
 ] as const satisfies readonly NailEvent["type"][];
 
+/**
+ * The core's mail events that change a contact card's recent mail (R13, ADR
+ * 0277): new mail, and mail moved, deleted or changed elsewhere.
+ */
+export const RECENT_MAIL_EVENTS = [
+  "MailChanged",
+  "NewMail",
+] as const satisfies readonly NailEvent["type"][];
+
 /** Layout widget kinds → components. */
 export const widgets: Feature["widgets"] = {
   calendar: CalendarWidget,
@@ -315,8 +324,15 @@ export const windows: NonNullable<Feature["windows"]> = {
   ...Object.fromEntries(PIM_CONFIRMS.map((kind) => [kind, { confirmation: true }])),
 };
 
-/** PIM data changed: refetch what shows it; reminders and failed writes become toasts. */
+/**
+ * PIM data changed: refetch what shows it; reminders and failed writes
+ * become toasts. Mail events refetch the contact cards' recent mail.
+ */
 export const handlePimEvent: FeatureEventHandler = (event, { queryClient, store }) => {
+  if ((RECENT_MAIL_EVENTS as readonly string[]).includes(event.type)) {
+    void queryClient.invalidateQueries({ queryKey: pimKeys.allRecentMail });
+    return;
+  }
   if (!(PIM_EVENTS as readonly string[]).includes(event.type)) return;
   void queryClient.invalidateQueries({ queryKey: pimKeys.all });
   const pim = pimStoreFor(store).getState();

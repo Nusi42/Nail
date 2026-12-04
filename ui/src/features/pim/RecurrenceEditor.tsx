@@ -23,13 +23,12 @@ import {
   defaultRule,
   describe,
   sortWeekdays,
-  weekdayOf,
   weekdayOrdinal,
   type RecurrenceChoice,
   type SimpleFrequency,
   type SimpleRule,
 } from "./recurrence";
-import { WEEKDAYS, splitPimTime } from "./time";
+import { WEEKDAYS, splitPimTime, weekdayOf } from "./time";
 
 export interface RecurrenceEditorProps {
   value: RecurrenceChoice;

@@ -109,10 +109,13 @@ describe("action descriptions", () => {
       t,
     });
     const titles = entries.map((e) => e.title);
-    // Two different commands still share a name: the list's and a text
-    // field's Select all (docs/backlog.md "Palette: two Select all").
-    const shared = [t("edit-action-select-all")];
-    expect(titles.filter((title, i) => titles.indexOf(title) !== i)).toEqual(shared);
+    expect(titles.filter((title, i) => titles.indexOf(title) !== i)).toEqual([]);
+    // The list's and a text field's Select all are told apart (R13).
+    const selectAll = ["list.select-all", "edit.select-all"].map(
+      (id) => entries.find((e) => e.id === id)?.title,
+    );
+    expect(selectAll).toEqual([t("message-list-action-select-all"), t("edit-action-select-all")]);
+    expect(new Set(selectAll).size).toBe(2);
     // The rail's view and its older `pim.*.open` alias are one row with
     // every key; so are the two ways to the sources window.
     const calendar = entries.filter((e) => e.title === t("common-calendar"));

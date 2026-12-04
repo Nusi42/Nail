@@ -12,11 +12,21 @@
  *
  * R6 (ADR 0239): Contact groups is a tool window — each group saves on its
  * own, "Delete group…" asks first, and there is no footer Close (× is
- * enough). Merge contacts is a wizard: Cancel on every step, then
- * "Merge N contacts" and Back.
+ * enough). Its one close guard covers the shown group's edits and (R13,
+ * ADR 0277) a typed "New group" name; choosing another group or creating
+ * one asks only about the group's edits. Merge contacts is a wizard:
+ * Cancel on every step, then "Merge N contacts" and Back.
  */
 import { useQueries } from "@tanstack/react-query";
-import { useId, useMemo, useState, type SubmitEvent } from "react";
+import {
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+  type SubmitEvent,
+} from "react";
 import {
   askToLeave,
   DialogFooter,
@@ -24,6 +34,7 @@ import {
   useCloseGuard,
   useGuardKey,
 } from "../../widgets/dialog";
+import { unsavedQuestionOf, type UnsavedQuestion } from "../../layout/closeGuard";
 import { sameJson } from "../../text/json";
 import { askPim } from "./Confirm";
 import { DELETE_GROUP_DIALOG } from "./names";
@@ -77,6 +88,26 @@ function bookLabel(
 // ---------------------------------------------------------------------------
 // Groups
 
+/** What the shown group's editor tells the window's one close guard. */
+interface EditorGuard {
+  name: () => string;
+  isDirty: () => boolean;
+  save: () => Promise<boolean>;
+}
+
+/**
+ * What the groups window's close guard covers (R13): the group editor's
+ * edits always; the typed "New group" name only when the window closes —
+ * choosing another group or creating one keeps that name, so the question
+ * asked then (`within`) is about the editor alone.
+ */
+export function groupsGuardParts(input: { editor: boolean; newName: string; within: boolean }): {
+  editor: boolean;
+  newGroup: boolean;
+} {
+  return { editor: input.editor, newGroup: !input.within && input.newName.trim() !== "" };
+}
+
 export function GroupsDialog() {
   const t = useT();
   const ctx = useChangeContext();
@@ -92,16 +123,56 @@ export function GroupsDialog() {
   const group = groups.data?.find((g) => g.id === selected) ?? null;
   const ui = ctx.store;
   const guardKey = useGuardKey();
+  const editor = useRef<EditorGuard | null>(null);
+  /** The question asked before a move inside the window (about the editor alone). */
+  const within = useRef<UnsavedQuestion | null>(null);
+  const parts = () =>
+    groupsGuardParts({
+      editor: editor.current?.isDirty() === true,
+      newName,
+      within: within.current !== null && unsavedQuestionOf(ui, guardKey) === within.current,
+    });
+  // R6 (ADR 0239) and R13 (ADR 0277): one guard for the window.
+  useCloseGuard({
+    name: () => (parts().editor ? (editor.current?.name() ?? "") : newName.trim()),
+    isDirty: () => {
+      const { editor: edited, newGroup } = parts();
+      return edited || newGroup;
+    },
+    save: async () => {
+      const { editor: edited, newGroup } = parts();
+      if (edited && !(await (editor.current?.save() ?? true))) return false;
+      return !newGroup || (await createNow());
+    },
+    canSave: () => !parts().newGroup || newBook !== "",
+    discard: () => {
+      if (parts().newGroup) setNewName("");
+    },
+    saveLabel: () => (parts().editor ? "" : t("pim-group-create")),
+  });
+  /** Moves on inside the window: asks first while the shown group has unsaved edits. */
+  const leaveEditor = (proceed: () => void) => {
+    if (editor.current?.isDirty() !== true) {
+      proceed();
+      return;
+    }
+    askToLeave(ui, guardKey, () => {
+      within.current = null;
+      proceed();
+    });
+    within.current = unsavedQuestionOf(ui, guardKey);
+  };
 
   /** Creates the group and shows it (after the prompt when the shown one has unsaved edits). */
   const create = (event: SubmitEvent) => {
     event.preventDefault();
-    askToLeave(ui, guardKey, () => void createNow());
+    leaveEditor(() => void createNow());
   };
-  const createNow = async () => {
+  /** Creates the typed group; `true` when created. */
+  const createNow = async (): Promise<boolean> => {
     if (!newName.trim()) {
       setProblem({ id: "pim-issue-missing-name" });
-      return;
+      return false;
     }
     setProblem(null);
     try {
@@ -118,8 +189,10 @@ export function GroupsDialog() {
       );
       setNewName("");
       setSelected(saved.group.id);
+      return true;
     } catch (error) {
       setProblem(problemOf(error));
+      return false;
     }
   };
 
@@ -147,7 +220,7 @@ export function GroupsDialog() {
                       data-state={g.id === selected ? "selected" : undefined}
                       onClick={() => {
                         if (g.id === selected) return;
-                        askToLeave(ui, guardKey, () => {
+                        leaveEditor(() => {
                           setSelected(g.id);
                         });
                       }}
@@ -171,6 +244,7 @@ export function GroupsDialog() {
         <GroupEditor
           key={group.id}
           group={group}
+          guardRef={editor}
           onDeleted={() => {
             setSelected(null);
           }}
@@ -227,7 +301,16 @@ function emailList(text: string): string[] {
     .filter(Boolean);
 }
 
-function GroupEditor({ group, onDeleted }: { group: ContactGroup; onDeleted: () => void }) {
+function GroupEditor({
+  group,
+  guardRef,
+  onDeleted,
+}: {
+  group: ContactGroup;
+  /** The window's close guard reads the editor through this. */
+  guardRef: RefObject<EditorGuard | null>;
+  onDeleted: () => void;
+}) {
   const t = useT();
   const ctx = useChangeContext();
   const ids = { name: useId(), emails: useId() };
@@ -265,12 +348,16 @@ function GroupEditor({ group, onDeleted }: { group: ContactGroup; onDeleted: () 
     }
   };
   // R6 (ADR 0239): closing the window or picking another group asks while
-  // the group has unsaved edits.
-  useCloseGuard({
-    name: () => name,
-    isDirty: () => dirty,
-    save: persist,
+  // the group has unsaved edits (through the window's one guard, R13).
+  useLayoutEffect(() => {
+    guardRef.current = { name: () => name, isDirty: () => dirty, save: persist };
   });
+  useLayoutEffect(
+    () => () => {
+      guardRef.current = null;
+    },
+    [guardRef],
+  );
   const save = async (event: SubmitEvent) => {
     event.preventDefault();
     await persist();

@@ -18,6 +18,7 @@ import { CONVERSATION_ACTIONS } from "../features/conversation-reader/actions";
 import {
   inAll,
   listSelectionFor,
+  listShowsMessages,
   listTargetOf,
   mailListOf,
   refetchedSince,
@@ -585,10 +586,7 @@ function useAllSelectedText(total: number | null): string | null {
   const target = all === null ? null : listTargetOf(all, scope);
   const counted = useListCount(target, total).data;
   if (all === null) return null;
-  const rows =
-    all.list.source === "messages" || (all.list.source === "search" && !all.list.conversations)
-      ? counted?.messages
-      : counted?.conversations;
+  const rows = listShowsMessages(all.list) ? counted?.messages : counted?.conversations;
   return rows === undefined
     ? t("message-list-all-selected-counting")
     : t("message-list-all-selected", { count: rows });

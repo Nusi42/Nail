@@ -1,4 +1,5 @@
 import { CalendarDate, fromAbsolute } from "@internationalized/date";
+import { DEFAULT_CALENDAR_PREFERENCES } from "../../api/generated";
 import type { EventInstance, PimTime } from "../../api/generated";
 import {
   CASCADE_EXPOSED_REM,
@@ -20,6 +21,7 @@ import {
   busyDays,
   dateString,
   slotsOfDay,
+  workDaysOf,
   workingDaysFrom,
   workingDaysOf,
   instancesOfDay,
@@ -357,8 +359,8 @@ describe("placing events", () => {
 });
 
 describe("free time (M5b review)", () => {
-  it("starts at the anchor's first working day and skips weekends", () => {
-    // Saturday 3 October 2026, en-US: Monday 5 – Friday 9.
+  it("starts at the anchor's first work day and skips the other days", () => {
+    // Saturday 3 October 2026, default work days: Monday 5 – Friday 9.
     const saturday = new CalendarDate(2026, 10, 3);
     expect(viewRange("free-time", saturday, "en-US", { ...DEFAULT_VIEW_OPTIONS, days: 5 })).toEqual(
       {
@@ -367,19 +369,37 @@ describe("free time (M5b review)", () => {
       },
     );
     // Wednesday: Wed, Thu, Fri, (Sat, Sun), Mon, Tue.
-    const range = workingDaysFrom(new CalendarDate(2026, 10, 7), "en-US", 5);
+    const weekdays = DEFAULT_CALENDAR_PREFERENCES.work_days;
+    const range = workingDaysFrom(new CalendarDate(2026, 10, 7), weekdays, 5);
     expect(range).toEqual({ start: new CalendarDate(2026, 10, 7), count: 7 });
-    expect(workingDaysOf(range, "en-US").map(dateString)).toEqual([
+    expect(workingDaysOf(range, weekdays).map(dateString)).toEqual([
       "2026-10-07",
       "2026-10-08",
       "2026-10-09",
       "2026-10-12",
       "2026-10-13",
     ]);
-    // The weekend is the locale's: Friday and Saturday in Israel.
-    expect(workingDaysFrom(new CalendarDate(2026, 10, 2), "he-IL", 1).start).toEqual(
-      new CalendarDate(2026, 10, 4),
-    );
+  });
+
+  it("lists the preferences' work days, not the locale's weekend (R13)", () => {
+    // Sunday to Thursday: an Israeli locale's week, but the preferences decide.
+    const workDays = ["sun", "mon", "tue", "wed", "thu"] as const;
+    const friday = new CalendarDate(2026, 10, 2);
+    const options = { ...DEFAULT_VIEW_OPTIONS, days: 3, workDays };
+    const range = viewRange("free-time", friday, "en-US", options);
+    expect(range).toEqual({ start: new CalendarDate(2026, 10, 4), count: 3 });
+    // A Saturday work day is listed even where the locale calls it weekend.
+    const six = workingDaysFrom(friday, ["fri", "sat"], 2);
+    expect(workingDaysOf(six, ["fri", "sat"]).map(dateString)).toEqual([
+      "2026-10-02",
+      "2026-10-03",
+    ]);
+    // The default preferences decide without `workDays`.
+    expect(workDaysOf(DEFAULT_VIEW_OPTIONS)).toEqual(DEFAULT_CALENDAR_PREFERENCES.work_days);
+    // No work day at all: the plain days from the anchor.
+    const none = workingDaysFrom(friday, [], 2);
+    expect(none).toEqual({ start: friday, count: 2 });
+    expect(workingDaysOf(none, []).map(dateString)).toEqual(["2026-10-02", "2026-10-03"]);
   });
 
   it("sorts the free slots by the day they start on, without cutting them", () => {

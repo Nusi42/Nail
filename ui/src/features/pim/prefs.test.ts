@@ -9,13 +9,12 @@ import {
   setTaskDrag,
   taskOfDrag,
   viewZonesOf,
-  weekdayOf,
   workHourRange,
   workWindow,
   freeTimeHours,
   workHoursValid,
 } from "./prefs";
-import { WEEKDAYS, localZone, parseDay } from "./time";
+import { WEEKDAYS, localZone, parseDay, weekdayOf } from "./time";
 import { must } from "../../test/must";
 import { describeVectors } from "../../test/vectors";
 import calendarVectors from "../../../../crates/nail-api/fixtures/ts-vectors/calendar.json";

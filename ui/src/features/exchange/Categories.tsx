@@ -18,6 +18,7 @@ import { useLabel, useT } from "../../i18n/I18nProvider";
 import type { DialogProps } from "../../layout/dialogRegistry";
 import { optionBool, type WidgetProps } from "../../layout/widgetRegistry";
 import { TagCheckbox } from "../mail-actions/TagCheckbox";
+import { tagSelectionName } from "../mail-actions/tags";
 import { Icon } from "../../widgets/Icon";
 import { CategorySwatch, Problem, useProblemText, useWriteContext } from "./common";
 import { CATEGORY_COLORS } from "./messages";
@@ -430,7 +431,9 @@ export function ApplyCategoriesDialog({ close }: DialogProps) {
       <p data-part="exchange.intro">
         {tags.selection === null
           ? t("exchange-apply-intro", { subject: summary.subject })
-          : t("exchange-apply-intro-selection", { messages: tags.selection })}
+          : t("exchange-apply-intro-selection", {
+              selection: tagSelectionName(t, tags.selection),
+            })}
       </p>
       <fieldset data-part="exchange.colors">
         <legend data-part="form.section.title">{t("exchange-categories-title")}</legend>

@@ -7,11 +7,24 @@
  */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
-import { currentTargets, withAsOf, type ActionTargets } from "../../actions/mailTargets";
-import type { MailActionResult, TagMark, TagState, TagStateCounts } from "../../api/generated";
+import {
+  currentTargets,
+  listShowsMessages,
+  withAsOf,
+  type ActionTargets,
+} from "../../actions/mailTargets";
+import type {
+  MailActionResult,
+  MailTargetResolution,
+  MessageTarget,
+  TagMark,
+  TagState,
+  TagStateCounts,
+} from "../../api/generated";
+import type { MessageArgs } from "../../i18n/localizer";
 import { findSummary, type WriteContext } from "../../state/mailOps";
 import { useBusyAction } from "../../state/busyAction";
-import { useClient } from "../../state/queries";
+import { useClient, useListCount } from "../../state/queries";
 import { useUiStoreApi, type UiStore, UiStoreMap } from "../../state/uiStore";
 import { runMailAction, type TagNoun } from "./run";
 
@@ -111,6 +124,64 @@ export function actsOnSelection({ targets }: ActionTargets): boolean {
   return targets.length > 1 || targets.some((t) => t.kind === "list");
 }
 
+/** What a selection's rows are: the list's own units (R13). */
+export type SelectionUnit = "conversations" | "messages";
+
+/**
+ * How much a label / category window changes when it acts on more than
+ * one row (R13, ADR 0277): in the list's own units — picked conversation
+ * rows or a whole conversation list count conversations, message rows and
+ * message lists messages. `count` is `null` while the core still counts a
+ * whole list.
+ */
+export interface TagSelection {
+  count: number | null;
+  unit: SelectionUnit;
+}
+
+/** The one whole-list target among `targets`, if they are exactly that. */
+function onlyList(targets: readonly MessageTarget[]) {
+  const [first] = targets;
+  return targets.length === 1 && first?.kind === "list" ? first : null;
+}
+
+/**
+ * The selection a tag window names: `null` for one conversation or message
+ * (the window names its subject); picked rows of one kind by their number;
+ * a whole list by the core's count of its rows (`listCount`,
+ * `ResolveMailTargets`); anything mixed by the messages the tag states
+ * counted.
+ */
+export function tagSelection(
+  targets: readonly MessageTarget[],
+  listCount: MailTargetResolution | undefined,
+  counts: TagStateCounts | undefined,
+): TagSelection | null {
+  if (!actsOnSelection({ targets: [...targets], source: "list" })) return null;
+  const list = onlyList(targets);
+  if (list !== null) {
+    const unit = listShowsMessages(list.list) ? "messages" : "conversations";
+    return { unit, count: listCount?.[unit] ?? null };
+  }
+  if (targets.every((t) => t.kind === "conversation")) {
+    return { unit: "conversations", count: targets.length };
+  }
+  if (targets.every((t) => t.kind === "message")) {
+    return { unit: "messages", count: targets.length };
+  }
+  return { unit: "messages", count: counts?.messages ?? null };
+}
+
+/** A selection's name ("3 selected conversations"; `tag-selection-name`, `-counting`). */
+export function tagSelectionName(
+  t: (id: string, args?: MessageArgs) => string,
+  selection: TagSelection,
+): string {
+  return selection.count === null
+    ? t("tag-selection-name-counting", { unit: selection.unit })
+    : t("tag-selection-name", { unit: selection.unit, count: selection.count });
+}
+
 /**
  * A label / category window's state: the message it opened for (a selection
  * change behind it changes nothing), the user's decision per tag, and
@@ -127,17 +198,19 @@ export function useTagWindow(noun: TagNoun, close: () => void) {
     [messageId, queryClient],
   );
   const { targets, counts } = useTargetTags();
+  const listCount = useListCount(onlyList(targets.targets), null).data;
   const [decided, setDecided] = useState<ReadonlyMap<string, boolean>>(new Map());
   const { busy, problem, run } = useBusyAction();
   return {
     store,
     summary,
     /**
-     * How many messages the window acts on when that is more than the one
-     * conversation or message it shows the subject of (picked rows, a whole
-     * list); `null` otherwise. The window's intro names the selection then.
+     * What the window acts on when that is more than the one conversation
+     * or message it shows the subject of (picked rows, a whole list), in
+     * the list's units; `null` otherwise. The window's intro names the
+     * selection then.
      */
-    selection: actsOnSelection(targets) ? (counts?.messages ?? targets.targets.length) : null,
+    selection: tagSelection(targets.targets, listCount, counts),
     busy,
     problem,
     /** Whether all, some or none of the targets carry `tag`. */

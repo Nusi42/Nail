@@ -167,6 +167,53 @@ export function folderTreeOptions(input: FolderTreeInput): PickerOption[] {
   return out;
 }
 
+/** Where a folder lives: its path and its account. */
+export interface FolderPlace {
+  path: string;
+  account: Account;
+}
+
+/** Every loaded folder by id, with its path and account. */
+export function folderPlaces(
+  accounts: readonly Account[],
+  folders: ReadonlyMap<AccountId, readonly Folder[]>,
+): Map<string, FolderPlace> {
+  const out = new Map<string, FolderPlace>();
+  for (const account of accounts) {
+    for (const folder of folders.get(account.id) ?? []) {
+      out.set(folder.id, { path: folder.path, account });
+    }
+  }
+  return out;
+}
+
+/**
+ * The folders of every real account by id (R13): a folder picker names a
+ * chosen folder of an account it no longer offers (an MCP grant's hidden
+ * folder of an account that is no longer granted) from here, never by id.
+ */
+export function useFolderPlaces(enabled: boolean): {
+  places: ReadonlyMap<string, FolderPlace>;
+  loading: boolean;
+} {
+  const client = useClient();
+  const accounts = useAccounts();
+  const real = (accounts.data ?? []).filter((a) => a.kind !== "virtual");
+  const queries = useQueries({
+    queries: real.map((account) => ({ ...foldersQueryOptions(client, account.id), enabled })),
+  });
+  if (!enabled) return { places: new Map(), loading: false };
+  const folders = new Map<AccountId, readonly Folder[]>();
+  real.forEach((account, i) => {
+    const data = queries[i]?.data;
+    if (data) folders.set(account.id, data);
+  });
+  return {
+    places: folderPlaces(real, folders),
+    loading: accounts.isLoading || queries.some((q) => q.isLoading),
+  };
+}
+
 /** Accounts whose name or address contains the query. */
 export function accountOptions(accounts: readonly Account[], query: string): PickerOption[] {
   const needle = query.trim().toLowerCase();

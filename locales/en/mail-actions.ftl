@@ -241,3 +241,23 @@ mail-bulk-confirm = { $action ->
     }
    *[other] Apply to all
 }
+
+## The label and category windows over several rows (R13)
+
+# What the window changes, in the list's own units; $unit is
+# "conversations" or "messages", $count how many.
+tag-selection-name = { $unit ->
+    [conversations] { $count ->
+        [one] 1 selected conversation
+       *[other] { $count } selected conversations
+    }
+   *[messages] { $count ->
+        [one] 1 selected message
+       *[other] { $count } selected messages
+    }
+}
+# The same while the whole list is still being counted.
+tag-selection-name-counting = { $unit ->
+    [conversations] the selected conversations
+   *[messages] the selected messages
+}

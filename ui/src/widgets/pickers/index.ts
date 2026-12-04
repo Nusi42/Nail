@@ -11,6 +11,7 @@
 export {
   Picker,
   chipLabel,
+  folderIdName,
   PICKER_PARTS,
   optionNamed,
   popupGeometry,
@@ -52,6 +53,7 @@ export {
   addressOptions,
   ownAddressOptions,
   identityAddresses,
+  folderPlaces,
   folderTreeOptions,
   optionKey,
   suggestKindOf,

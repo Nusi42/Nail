@@ -10,7 +10,7 @@
  */
 import { useCallback, useRef } from "react";
 import type { TagNoun } from "../features/mail-actions/run";
-import { useTagWindow } from "../features/mail-actions/tags";
+import { tagSelectionName, useTagWindow } from "../features/mail-actions/tags";
 import { useT } from "../i18n/I18nProvider";
 import { useUiStoreApi } from "../state/uiStore";
 import { MAIN_GUARD } from "../layout/closeGuard";
@@ -98,8 +98,11 @@ export function useTagDialogGuard(
   tags: ReturnType<typeof useTagDialog>,
   all: readonly string[],
 ): void {
+  const t = useT();
   useCloseGuard({
-    name: () => tags.summary?.subject ?? "",
+    // What the window names: the selection (R13), else the message's subject.
+    name: () =>
+      tags.selection === null ? (tags.summary?.subject ?? "") : tagSelectionName(t, tags.selection),
     isDirty: () =>
       !tags.done.current &&
       all.some((tag) => {

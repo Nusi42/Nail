@@ -23,10 +23,9 @@ import {
   prefsKeys,
   saveCalendarPreferences,
   useCalendarPreferences,
-  weekdayOf,
   workHoursValid,
 } from "./prefs";
-import { WEEKDAYS, localZone, startOfWeekFor, todayIn } from "./time";
+import { WEEKDAYS, localZone, startOfWeekFor, todayIn, weekdayOf } from "./time";
 
 /** The steps the working hours are chosen in (minutes). */
 export const WORK_HOUR_STEP = 30;

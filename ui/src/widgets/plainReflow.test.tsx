@@ -91,6 +91,27 @@ describe("rejoining hard-wrapped lines", () => {
   it("leaves text that is not wrapped at a mail column alone", () => {
     expect(reflowPlainText("one\r\ntwo")).toBe("one\ntwo");
   });
+
+  it("leaves decoded format=flowed text as the paragraphs it is (R13, ADR 0277)", () => {
+    // The core joins flowed text at its soft breaks: each paragraph arrives
+    // as one long line, quoted paragraphs with one `> ` run, while lines the
+    // sender broke on purpose (a greeting, a list, the signature) stay.
+    const lines = [
+      "Hi Ann,",
+      "",
+      PARAGRAPH,
+      "",
+      `> ${PARAGRAPH}`,
+      `>> ${SECOND} ${SECOND}`,
+      "",
+      "- first point",
+      "- second point",
+      "-- ",
+      "Ann Example",
+    ];
+    expect(hardWrapColumn(lines)).toBeNull();
+    expect(reflowPlainText(lines.join("\r\n"))).toBe(lines.join("\n"));
+  });
 });
 
 /** Makes every measured range report `lines` line boxes. */
@@ -141,5 +162,18 @@ describe("measuring a second wrap", () => {
       createEnv(),
     );
     expect(screen.getByText(PARAGRAPH)).toHaveAttribute("data-reflowed", "true");
+  });
+
+  it("shows decoded flowed paragraphs as sent, even where a line wraps (R13)", () => {
+    const text = `${PARAGRAPH}\n\n${SECOND}`;
+    stubLineBoxes(3);
+    const { container } = renderWithProviders(
+      <ReflowedText part="message-view.text" text={text} onLink={vi.fn()} />,
+      createEnv(),
+    );
+    const pre = container.querySelector('[data-part="message-view.text"]');
+    // The browser wraps each paragraph once; nothing is rejoined.
+    expect(pre).not.toHaveAttribute("data-reflowed");
+    expect(pre?.textContent).toBe(text);
   });
 });

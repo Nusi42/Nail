@@ -107,10 +107,8 @@ gmail-delete-confirm = Delete label
 
 gmail-apply-nothing = Select a Gmail message first.
 gmail-apply-intro = Labels of “{ $subject }”
-gmail-apply-intro-selection = { $messages ->
-    [one] Labels of 1 selected message
-   *[other] Labels of { $messages } selected messages
-}
+# $selection names the rows ("3 selected conversations", tag-selection-name).
+gmail-apply-intro-selection = Labels of { $selection }
 gmail-apply-filter = Find a label
 gmail-apply-legend = Labels
 gmail-apply-none = No matching labels.

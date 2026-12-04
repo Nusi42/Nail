@@ -28,6 +28,7 @@ import type {
 import { useT } from "../../i18n/I18nProvider";
 import type { DialogProps } from "../../layout/dialogRegistry";
 import { TagCheckbox } from "../mail-actions/TagCheckbox";
+import { tagSelectionName } from "../mail-actions/tags";
 import { useClient } from "../../state/queries";
 import { useUiStoreApi } from "../../state/uiStore";
 import { useGeometry } from "../../theme/ThemeProvider";
@@ -391,7 +392,7 @@ export function ApplyLabelsDialog({ close }: DialogProps) {
       <p data-part="gmail.dialog.intro">
         {tags.selection === null
           ? t("gmail-apply-intro", { subject: summary.subject || t("gmail-no-subject") })
-          : t("gmail-apply-intro-selection", { messages: tags.selection })}
+          : t("gmail-apply-intro-selection", { selection: tagSelectionName(t, tags.selection) })}
       </p>
       <div data-part="form.field" data-field="filter">
         <label data-part="form.label" htmlFor={ids.filter}>

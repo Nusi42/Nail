@@ -34,3 +34,9 @@ pickers-chosen-none = Nothing chosen yet
 pickers-added = Added { $values }
 # Multi-value fields, announced to screen readers when values are removed; $values are their names.
 pickers-removed = Removed { $values }
+# A chosen folder of an account the field no longer offers (an AI agent's
+# hidden folder of an account it may no longer read); $folder is the folder's
+# path, $account the account's name.
+pickers-folder-of-account = { notification-override-folder }
+# A chosen folder that no longer exists in any account.
+pickers-unknown-folder = Folder no longer available

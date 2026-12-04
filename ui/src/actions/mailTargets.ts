@@ -373,6 +373,11 @@ export function listTargetOf(all: AllSelection, scope: ListScope): MessageTarget
   };
 }
 
+/** Whether a list's rows are messages (else conversations): what its counts name. */
+export function listShowsMessages(list: MailList): boolean {
+  return list.source === "messages" || (list.source === "search" && !list.conversations);
+}
+
 /** Whether a target names a whole list. */
 export function hasListTarget(targets: readonly MessageTarget[]): boolean {
   return targets.some((t) => t.kind === "list");

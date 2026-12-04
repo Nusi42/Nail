@@ -25,7 +25,7 @@
  */
 import type { CalendarDate } from "@internationalized/date";
 import { useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
-import type { Calendar, EventInstance, FreeTimeHours } from "../../api/generated";
+import type { Calendar, EventInstance, FreeTimeHours, Weekday } from "../../api/generated";
 import { useDateFormat } from "../../i18n/format";
 import { useLocale, useT } from "../../i18n/I18nProvider";
 import { useNow } from "../../state/clock";
@@ -586,12 +586,15 @@ export function FreeTimeView({
   dayStartHour,
   dayEndHour,
   hours,
+  workDays,
 }: Omit<DayViewProps, "anchor" | "onDay" | "calendars"> & {
   minutes: number;
   dayStartHour: number;
   dayEndHour: number;
   /** Which hours count (R8, ADR 0251): the core cuts the free time to them. */
   hours: FreeTimeHours;
+  /** The days to list: the preferences' work days, the days the core cuts to (R13, ADR 0277). */
+  workDays: readonly Weekday[];
 }) {
   const t = useT();
   const format = useDateFormat();
@@ -613,7 +616,7 @@ export function FreeTimeView({
           </Tick>
         ))}
       </div>
-      {workingDaysOf(range, locale).map((day) => {
+      {workingDaysOf(range, workDays).map((day) => {
         const midnight = toZoned(day, tz);
         const dayStart = midnight.add({ hours: dayStartHour }).toDate().getTime();
         const dayEnd = midnight.add({ hours: dayEndHour }).toDate().getTime();

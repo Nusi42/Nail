@@ -18,7 +18,7 @@ import {
   settleQueries,
 } from "../../test/harness";
 import { NodeView } from "../../layout/LayoutRenderer";
-import { GroupsDialog, MergeDialog } from "./ContactDialogs";
+import { GroupsDialog, MergeDialog, groupsGuardParts } from "./ContactDialogs";
 import { ContactEditorDialog } from "./ContactEditor";
 import { DateTimeInput } from "./DateTimeInput";
 import { EventEditorDialog } from "./EventEditor";
@@ -322,6 +322,17 @@ describe("event editor", () => {
     expect(pimStoreFor(env.store).getState().pendingChange).toBeNull();
   });
 });
+
+/** A group of the groups window that is not the one shown. */
+function otherGroup() {
+  return screen
+    .getAllByRole("button")
+    .find(
+      (b) =>
+        b.getAttribute("data-part") === "pim.groups.choose" &&
+        b.getAttribute("aria-pressed") === "false",
+    );
+}
 
 /** Contact groups with "Family" chosen. */
 async function openFamilyGroup() {
@@ -898,18 +909,53 @@ describe("R6 review: deleting contacts asks, group edits are guarded", () => {
     expect(must(guard()).isDirty()).toBe(true);
     expect(must(guard()).name()).toBe("Family");
     // Another group: the shared prompt asks, the edits stay meanwhile.
-    const other = screen
-      .getAllByRole("button")
-      .find(
-        (b) =>
-          b.getAttribute("data-part") === "pim.groups.choose" &&
-          b.getAttribute("aria-pressed") === "false",
-      );
+    const other = otherGroup();
     await user.click(must(other));
     expect(env.store.getState().windows.some((w) => w.startsWith("unsaved-changes"))).toBe(true);
     expect(screen.getByRole("checkbox", { name: "Ada Lovelace" })).toBeChecked();
     // Its Save writes the group.
     await saveThroughGuard(() => must(guard()));
     expect(pimOf(env).groups.find((g) => g.id === "grp-family")?.member_ids).toContain("ct-ada");
+  });
+
+  it("guards a typed New group name on close, not when another group shows (R13)", async () => {
+    const { user, env } = await openFamilyGroup();
+    const guard = () => must(closeGuardOf(env.store, MAIN_GUARD));
+    const newName = must(screen.getAllByLabelText("Group name").at(-1));
+    await user.type(newName, "Book club");
+    expect(guard().isDirty()).toBe(true);
+    expect(guard().name()).toBe("Book club");
+    expect(guard().saveLabel?.()).toBe("Create group");
+    // Choosing another group keeps the name and does not ask.
+    const other = otherGroup();
+    await user.click(must(other));
+    expect(env.store.getState().windows.some((w) => w.startsWith("unsaved-changes"))).toBe(false);
+    expect(other).toHaveAttribute("aria-pressed", "true");
+    expect(newName).toHaveValue("Book club");
+    // Don't save drops the name; Save creates the group.
+    act(() => {
+      guard().discard?.();
+    });
+    expect(newName).toHaveValue("");
+    expect(guard().isDirty()).toBe(false);
+    await user.type(newName, "Choir");
+    await saveThroughGuard(guard);
+    expect(pimOf(env).groups.some((g) => g.name === "Choir")).toBe(true);
+    expect(newName).toHaveValue("");
+  });
+
+  it("asks about the group's edits alone when another group shows (R13)", () => {
+    expect(groupsGuardParts({ editor: false, newName: " ", within: false })).toEqual({
+      editor: false,
+      newGroup: false,
+    });
+    expect(groupsGuardParts({ editor: true, newName: "Choir", within: false })).toEqual({
+      editor: true,
+      newGroup: true,
+    });
+    expect(groupsGuardParts({ editor: true, newName: "Choir", within: true })).toEqual({
+      editor: true,
+      newGroup: false,
+    });
   });
 });

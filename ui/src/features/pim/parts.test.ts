@@ -13,3 +13,14 @@ describe("PIM base CSS", () => {
     );
   });
 });
+
+describe("the compact event editor's date line (R13, ADR 0277)", () => {
+  it("lets the time zone fill what its line leaves, so no date leaves a gap beside it", () => {
+    const chip =
+      '[data-part="pim.compact.when"] > [data-part="pim.compact.chip"][data-field="time-zone"]';
+    expect(PIM_BASE_CSS).toContain(`${chip} { flex: 1 1 16em; }`);
+    expect(PIM_BASE_CSS).toContain(
+      `${chip} > [data-part="pim.compact.select"] { flex: 1 1 auto; max-width: none; }`,
+    );
+  });
+});

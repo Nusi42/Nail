@@ -16,11 +16,13 @@ import { actions, dialogs } from "../gmail";
 import { GMAIL_ACCOUNT, GMAIL_FOLDERS, seedGmailDemo } from "../gmail/mockSeed";
 import { APPLY_LABELS_DIALOG } from "../gmail/names";
 import { answerBulk, BULK_CONFIRM_DIALOG } from "./bulk";
+import { closeGuardOf, MAIN_GUARD } from "../../layout/closeGuard";
+import { tagSelection } from "./tags";
 
 const INBOX = GMAIL_FOLDERS.inbox;
 
-/** The Gmail demo with its whole Inbox selected ("select all"). */
-function selectWholeInbox(): Env {
+/** The Gmail demo with its whole Inbox selected ("select all"), as messages or conversations. */
+function selectWholeInbox(conversations = false): Env {
   const env = createEnv();
   seedGmailDemo(env.transport.data);
   env.transport.data.behaviour.workMs = 0;
@@ -29,8 +31,10 @@ function selectWholeInbox(): Env {
   selectCached(env, must(env.transport.data.messages.find((m) => m.folder_id === INBOX)));
   const selection = listSelectionFor(env.store);
   act(() => {
-    selection.getState().setScope({ conversations: false, folderId: INBOX });
-    selection.getState().setList({ source: "messages", folder_id: INBOX });
+    selection.getState().setScope({ conversations, folderId: INBOX });
+    selection
+      .getState()
+      .setList({ source: conversations ? "conversations" : "messages", folder_id: INBOX });
     selection.getState().selectAll();
   });
   return env;
@@ -119,6 +123,23 @@ describe("label window over a whole list", () => {
     expect(screen.queryByText(`Labels of “${focused.subject}”`)).toBeNull();
   });
 
+  it("names a conversation list's selection in conversations (R13)", async () => {
+    const env = selectWholeInbox(true);
+    await openApplyLabels(env);
+    await waitFor(() => {
+      expect(requestsOf(env, "ResolveMailTargets")).not.toHaveLength(0);
+    });
+    const inbox = env.transport.data.messages.filter((m) => m.folder_id === INBOX);
+    const conversations = new Set(inbox.map((m) => m.thread_id)).size;
+    expect(
+      await screen.findByText(`Labels of ${String(conversations)} selected conversations`),
+    ).toBeVisible();
+    // The close guard names the same selection.
+    expect(must(closeGuardOf(env.store, MAIN_GUARD)).name()).toBe(
+      `${String(conversations)} selected conversations`,
+    );
+  });
+
   it("closes without a change when nothing was decided", async () => {
     const user = userEvent.setup();
     const env = selectWholeInbox();
@@ -131,5 +152,59 @@ describe("label window over a whole list", () => {
       expect(close).toHaveBeenCalled();
     });
     expect(requestsOf(env, "ApplyMailAction")).toHaveLength(0);
+  });
+});
+
+describe("tag window selection units (R13)", () => {
+  const conversation = (id: string): MessageTarget => ({
+    kind: "conversation",
+    thread_id: id,
+    folder_id: null,
+  });
+  const message = (id: string): MessageTarget => ({ kind: "message", message_id: id });
+  const list = (source: "messages" | "conversations"): MessageTarget => ({
+    kind: "list",
+    list: { source, folder_id: "f" },
+    except: [],
+    as_of: null,
+  });
+  const resolution = {
+    message_ids: [],
+    messages: 7,
+    account_ids: [],
+    conversations: 3,
+    as_of: null,
+  };
+  const counts = { messages: 5, tags: [], as_of: null };
+
+  it("counts picked rows and whole lists in the list's own units", () => {
+    expect(tagSelection([message("m1")], resolution, counts)).toBeNull();
+    expect(tagSelection([conversation("t1")], resolution, counts)).toBeNull();
+    expect(tagSelection([conversation("t1"), conversation("t2")], undefined, counts)).toEqual({
+      unit: "conversations",
+      count: 2,
+    });
+    expect(tagSelection([message("m1"), message("m2")], undefined, counts)).toEqual({
+      unit: "messages",
+      count: 2,
+    });
+    expect(tagSelection([list("conversations")], resolution, counts)).toEqual({
+      unit: "conversations",
+      count: 3,
+    });
+    expect(tagSelection([list("messages")], resolution, counts)).toEqual({
+      unit: "messages",
+      count: 7,
+    });
+    // Still counting: no number yet.
+    expect(tagSelection([list("conversations")], undefined, counts)).toEqual({
+      unit: "conversations",
+      count: null,
+    });
+    // Mixed rows (a conversation and a message row): the messages the states counted.
+    expect(tagSelection([conversation("t1"), message("m2")], undefined, counts)).toEqual({
+      unit: "messages",
+      count: 5,
+    });
   });
 });

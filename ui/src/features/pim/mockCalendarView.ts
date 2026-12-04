@@ -26,8 +26,9 @@ import {
   pimTimeIn,
   todayIn,
   toZoned,
+  weekdayOf,
 } from "./time";
-import { weekdayOf, workHoursValid } from "./prefs";
+import { workHoursValid } from "./prefs";
 import type { CalendarDate, ZonedDateTime } from "@internationalized/date";
 
 /**

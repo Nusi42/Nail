@@ -7,7 +7,7 @@
  * "custom" unless the user replaces them. Exceptions and extra dates of
  * the series are always kept.
  */
-import { CalendarDate, CalendarDateTime, toZoned } from "@internationalized/date";
+import { CalendarDateTime, toZoned, type CalendarDate } from "@internationalized/date";
 import type {
   Frequency,
   PimTime,
@@ -17,7 +17,15 @@ import type {
   WeekdayNum,
 } from "../../api/generated";
 import type { MessageArgs } from "../../i18n/localizer";
-import { WEEKDAYS, dateString, localString, parseDay, splitPimTime, utcString } from "./time";
+import {
+  WEEKDAYS,
+  dateString,
+  localString,
+  parseDay,
+  splitPimTime,
+  utcString,
+  weekdayOf,
+} from "./time";
 
 export const SIMPLE_FREQUENCIES = ["daily", "weekly", "monthly", "yearly"] as const;
 export type SimpleFrequency = (typeof SIMPLE_FREQUENCIES)[number];
@@ -43,14 +51,6 @@ export type RecurrenceChoice =
   | { type: "none" }
   | { type: "simple"; rule: SimpleRule }
   | { type: "custom"; recurrence: Recurrence };
-
-/** The weekday of a date (`mon` … `sun`). */
-export function weekdayOf(day: CalendarDate): Weekday {
-  // 1970-01-05 was a Monday.
-  const monday = new CalendarDate(1970, 1, 5);
-  const index = (((day.compare(monday) % 7) + 7) % 7) as 0 | 1 | 2 | 3 | 4 | 5 | 6;
-  return WEEKDAYS[index];
-}
 
 /** Which occurrence of its weekday in the month a day is (1–5, or -1 for the last). */
 export function weekdayOrdinal(day: CalendarDate): { ordinal: number; last: boolean } {

@@ -33,7 +33,7 @@
  * toolbar's.
  */
 import type { CalendarDate } from "@internationalized/date";
-import type { Weekday } from "../../api/generated";
+import type { CalendarPreferences } from "../../api/generated";
 import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import type { ViewKind } from "./time";
 import { useDateFormat } from "../../i18n/format";
@@ -83,6 +83,7 @@ import {
   viewRange,
   dateString,
   visibleInstances,
+  workDaysOf,
   type ViewOptions,
   type ViewRange,
 } from "./time";
@@ -124,14 +125,15 @@ export function rangeTitle(
 function viewOptions(
   node: WidgetProps["node"],
   view: ViewKind,
-  weekStart: Weekday | null,
+  prefs: CalendarPreferences,
 ): ViewOptions {
   const fallbackDays =
     view === "agenda" ? 14 : view === "free-time" ? 5 : DEFAULT_VIEW_OPTIONS.days;
   return {
     ...DEFAULT_VIEW_OPTIONS,
     days: Math.min(62, Math.max(1, Math.trunc(optionNumber(node, "days", fallbackDays)))),
-    weekStart,
+    weekStart: weekStartOf(prefs),
+    workDays: prefs.work_days,
   };
 }
 
@@ -295,7 +297,7 @@ export function CalendarWidget({ node, nodeKey }: WidgetProps) {
   const sectionRef = useRef<HTMLElement>(null);
   const width = useElementWidth(sectionRef);
   // Narrow panes: a week whose day columns would get too narrow shows three days, then one.
-  const chosenOptions = viewOptions(node, chosen, weekStartOf(prefs));
+  const chosenOptions = viewOptions(node, chosen, prefs);
   const fallback = narrowFallback(
     chosen,
     viewRange(chosen, anchor, locale, chosenOptions).count,
@@ -415,6 +417,7 @@ export function CalendarWidget({ node, nodeKey }: WidgetProps) {
         dayStartHour={workStart}
         dayEndHour={Math.max(workStart + 1, workEnd)}
         hours={hours}
+        workDays={workDaysOf(options)}
       />
     );
   }

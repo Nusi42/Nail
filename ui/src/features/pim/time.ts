@@ -10,7 +10,7 @@
  * (`startOfWeek(date, locale)`), so
  * a German UI starts weeks on Monday even in an English browser.
  */
-import { MINUTES_PER_DAY, WEEKDAY_VALUES } from "../../api/generated";
+import { DEFAULT_CALENDAR_PREFERENCES, MINUTES_PER_DAY, WEEKDAY_VALUES } from "../../api/generated";
 import {
   CalendarDate,
   CalendarDateTime,
@@ -19,7 +19,6 @@ import {
   endOfMonth,
   fromAbsolute,
   getLocalTimeZone,
-  isWeekend,
   parseAbsolute,
   parseDate,
   parseDateTime,
@@ -53,6 +52,14 @@ export function isViewKind(value: unknown): value is ViewKind {
 
 /** Weekdays in RFC 5545 order starting Monday, as the contract names them. */
 export const WEEKDAYS = WEEKDAY_VALUES;
+
+/** The weekday of a date (`mon` … `sun`). */
+export function weekdayOf(day: CalendarDate): Weekday {
+  // 1970-01-05 was a Monday.
+  const monday = new CalendarDate(1970, 1, 5);
+  const index = (((day.compare(monday) % 7) + 7) % 7) as 0 | 1 | 2 | 3 | 4 | 5 | 6;
+  return WEEKDAYS[index];
+}
 
 /** `@internationalized/date` names of the weekdays (`firstDayOfWeek`). */
 const DAY_OF_WEEK: Record<Weekday, DayOfWeek> = {
@@ -280,6 +287,12 @@ export interface ViewOptions {
    * R7); `null` or absent = the UI locale's.
    */
   weekStart?: Weekday | null;
+  /**
+   * The days the free-time view lists: the preferences' `work_days`, the
+   * days `FindFreeTime` cuts the free time to (R13, ADR 0277); absent = the
+   * default preferences'.
+   */
+  workDays?: readonly Weekday[];
 }
 
 export const DEFAULT_VIEW_OPTIONS: ViewOptions = {
@@ -315,7 +328,7 @@ export function viewRange(
         count: Math.min(7, Math.max(1, options.workWeekDays)),
       };
     case "free-time":
-      return workingDaysFrom(anchor, locale, Math.max(1, options.days));
+      return workingDaysFrom(anchor, workDaysOf(options), Math.max(1, options.days));
     case "month": {
       const first = startOfWeekFor(startOfMonth(anchor), locale, options.weekStart);
       const last = endOfMonth(anchor);
@@ -353,27 +366,43 @@ export function stepAnchor(
   }
 }
 
+/** The work days of view options ({@link ViewOptions.workDays}). */
+export function workDaysOf(options: ViewOptions): readonly Weekday[] {
+  return options.workDays ?? DEFAULT_CALENDAR_PREFERENCES.work_days;
+}
+
+function isWorkingDay(day: CalendarDate, workDays: readonly Weekday[]): boolean {
+  return workDays.includes(weekdayOf(day));
+}
+
 /**
  * `count` working days from `anchor` (the free-time view): the range starts
- * at the first day on or after the anchor that is no weekend day in the
- * locale and spans as many calendar days as it takes to cover `count`
- * working days; {@link workingDaysOf} leaves the weekend days out again.
+ * at the first day on or after the anchor that is one of `workDays` (the
+ * preferences' work days, the days the core cuts the free time to) and
+ * spans as many calendar days as it takes to cover `count` of them;
+ * {@link workingDaysOf} leaves the other days out again. Without any work
+ * day the range is `count` days from the anchor.
  */
-export function workingDaysFrom(anchor: CalendarDate, locale: string, count: number): ViewRange {
+export function workingDaysFrom(
+  anchor: CalendarDate,
+  workDays: readonly Weekday[],
+  count: number,
+): ViewRange {
+  if (workDays.length === 0) return { start: anchor, count: Math.max(1, count) };
   let start = anchor;
-  for (let i = 0; i < 7 && isWeekend(start, locale); i++) start = start.add({ days: 1 });
+  for (let i = 0; i < 7 && !isWorkingDay(start, workDays); i++) start = start.add({ days: 1 });
   let days = 0;
   let working = 0;
   while (working < count && days < 7 * count) {
-    if (!isWeekend(start.add({ days }), locale)) working++;
+    if (isWorkingDay(start.add({ days }), workDays)) working++;
     days++;
   }
   return { start, count: Math.max(1, days) };
 }
 
-/** The days of a range that are no weekend days in the locale. */
-export function workingDaysOf(range: ViewRange, locale: string): CalendarDate[] {
-  const days = daysOf(range).filter((day) => !isWeekend(day, locale));
+/** The days of a range that are one of `workDays` (all of them when none is). */
+export function workingDaysOf(range: ViewRange, workDays: readonly Weekday[]): CalendarDate[] {
+  const days = daysOf(range).filter((day) => isWorkingDay(day, workDays));
   return days.length > 0 ? days : daysOf(range);
 }
 

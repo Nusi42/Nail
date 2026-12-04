@@ -23,6 +23,9 @@ import {
 import { p, ps } from "../../theme/selectors";
 import { T } from "../../theme/tokens";
 
+/** The date line's time-zone chip (the compact event editor). */
+const TIME_ZONE_CHIP = `${p("pim.compact.when")} > ${p("pim.compact.chip")}[data-field="time-zone"]`;
+
 /** One line of text in the strip and the lanes (their rows must not collapse). */
 const ROW = "1.6em";
 
@@ -52,6 +55,9 @@ export const LOOK_BASE_CSS = [
   `${p("pim.compact.when")} > ${p("pim.datetime")} { flex-direction: row; align-items: center; }`,
   `${p("pim.compact.chip")} { display: inline-flex; align-items: center; gap: ${T.xxs}; min-width: 0; max-width: 100%; box-sizing: border-box; }`,
   `${p("pim.compact.select")} { min-width: 0; max-width: 16em; }`,
+  // R13 (ADR 0277): the time zone fills what its line leaves, so no date (short or long) leaves a gap beside it.
+  `${TIME_ZONE_CHIP} { flex: 1 1 16em; }`,
+  `${TIME_ZONE_CHIP} > ${p("pim.compact.select")} { flex: 1 1 auto; max-width: none; }`,
   // The place icon sits inside the field, so the field shares the column's edges (ADR 0160).
   `${p("pim.compact.place")} { position: relative; display: flex; align-items: center; min-width: 0; }`,
   `${p("pim.compact.place.icon")} { position: absolute; inset-inline-start: ${T.sm}; pointer-events: none; }`,

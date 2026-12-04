@@ -33,6 +33,8 @@ import {
   PickerListField,
   COMMON_HEADER_NAMES,
   folderTreeOptions,
+  folderIdName,
+  folderPlaces,
   initialActive,
   moveActive,
   optionKey,
@@ -580,6 +582,27 @@ describe("picker scope and multi-value rules", () => {
     expect(chipLabel(options, "a/Lists/Rust")).toBe("Lists/Rust");
     expect(chipLabel(accountOptions([A], ""), "a")).toBe("Home");
     expect(chipLabel(options, "unknown")).toBe("unknown");
+    expect(chipLabel(options, "unknown", (id) => `named ${id}`)).toBe("named unknown");
+  });
+
+  it("names a folder id outside the offered accounts, never by its id (R13)", () => {
+    const work = account("w", "Work");
+    const places = folderPlaces(
+      [A, work],
+      new Map([
+        ["a", [folder("a", "Lists/Rust")]],
+        ["w", [folder("w", "Archive")]],
+      ]),
+    );
+    const t = (id: string, args?: Record<string, unknown>) => `${id} ${JSON.stringify(args ?? {})}`;
+    const found = { places, loading: false };
+    const offered = new Set(["a"]);
+    expect(folderIdName("a/Lists/Rust", found, offered, t)).toBe("Lists/Rust");
+    expect(folderIdName("w/Archive", found, offered, t)).toBe(
+      'pickers-folder-of-account {"folder":"Archive","account":"Work"}',
+    );
+    expect(folderIdName("gone", found, offered, t)).toBe("pickers-unknown-folder {}");
+    expect(folderIdName("gone", { places, loading: true }, offered, t)).toBe("pickers-loading {}");
   });
 });
 
@@ -699,6 +722,27 @@ describe("Picker: multi-value mode", () => {
     renderMulti("folder", ["acc-work/Archive"], "id");
     await waitFor(() => {
       expect(chipsOf(document.body, MULTI)).toEqual(["Archive"]);
+    });
+  });
+
+  it("names a chosen folder of an account it no longer offers (R13)", async () => {
+    renderWithProviders(
+      <PickerListField
+        kind="folder"
+        folderValue="id"
+        labelId="vacation-addresses"
+        name="multi"
+        accounts={["acc-personal"]}
+        values={["acc-work/Archive", "acc-gone/Old"]}
+        onChange={() => undefined}
+      />,
+      createEnv(),
+    );
+    await waitFor(() => {
+      expect(chipsOf(document.body, MULTI)).toEqual([
+        "Archive (Work)",
+        "Folder no longer available",
+      ]);
     });
   });
 });
