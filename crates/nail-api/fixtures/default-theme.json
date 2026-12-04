@@ -7544,6 +7544,31 @@
       "source": null
     },
     {
+      "selector": "remote-content.text",
+      "states": [],
+      "conditions": [],
+      "ancestors": [],
+      "declarations": {
+        "flex": "1 1 20rem",
+        "min-width": "0",
+        "margin": "0"
+      },
+      "source": null
+    },
+    {
+      "selector": "remote-content.hint",
+      "states": [],
+      "conditions": [],
+      "ancestors": [],
+      "declarations": {
+        "flex": "1 1 100%",
+        "margin": "0",
+        "font-size": "var(--nail-font-size-sm)",
+        "color": "var(--nail-color-fg-muted)"
+      },
+      "source": null
+    },
+    {
       "selector": "remote-content.error",
       "states": [],
       "conditions": [],
