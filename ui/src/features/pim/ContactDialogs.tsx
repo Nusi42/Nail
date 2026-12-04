@@ -149,6 +149,11 @@ export function GroupsDialog() {
       if (parts().newGroup) setNewName("");
     },
     saveLabel: () => (parts().editor ? "" : t("pim-group-create")),
+    // The question names the edited group; the typed new group is named here.
+    detail: () => {
+      const { editor: edited, newGroup } = parts();
+      return edited && newGroup ? t("pim-group-close-also-new", { name: newName.trim() }) : "";
+    },
   });
   /** Moves on inside the window: asks first while the shown group has unsaved edits. */
   const leaveEditor = (proceed: () => void) => {

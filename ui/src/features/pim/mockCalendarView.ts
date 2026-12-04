@@ -22,11 +22,11 @@ import {
   dateString,
   instantMs,
   isKnownZone,
+  isWorkingDay,
   localString,
   pimTimeIn,
   todayIn,
   toZoned,
-  weekdayOf,
 } from "./time";
 import { workHoursValid } from "./prefs";
 import type { CalendarDate, ZonedDateTime } from "@internationalized/date";
@@ -54,7 +54,7 @@ export function freeTimeWindows(
   let day = todayIn(tz, fromMs);
   for (let guard = 0; guard < 400; guard++) {
     if (toZoned(day, tz).toDate().getTime() >= toMs) break;
-    if (work_days.includes(weekdayOf(day))) {
+    if (isWorkingDay(day, work_days)) {
       const open = Math.max(fromMs, at(day, work_hours.start_minute).toDate().getTime());
       const close = Math.min(toMs, at(day, work_hours.end_minute).toDate().getTime());
       if (close > open) out.push([open, close]);

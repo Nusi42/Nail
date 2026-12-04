@@ -66,8 +66,8 @@ pub fn encode_flowed(text: &str) -> String {
 
 /// Splits `line` into pieces of at most `width` characters at spaces (the
 /// space that ends a piece is dropped; the caller adds it back as the soft
-/// break). Words longer than `width` stay whole; leading and repeated
-/// spaces are kept.
+/// break). Words longer than `width` stay whole, and a lone `--` keeps the
+/// next word; leading and repeated spaces are kept.
 fn wrap(line: &str, width: usize) -> Vec<String> {
     if line.chars().count() <= width {
         return vec![line.to_owned()];
@@ -80,7 +80,11 @@ fn wrap(line: &str, width: usize) -> Vec<String> {
     let mut fresh = true;
     for word in line.split(' ') {
         let len = word.chars().count();
-        if !fresh && current_len > 0 && current_len + 1 + len > width {
+        // A piece that is only `--` would go out as `-- ` with its soft
+        // break: the signature separator, which RFC 3676 forbids as a
+        // flowed line. So the dashes keep the next word.
+        let lone_dashes = SIGNATURE_SEPARATOR.strip_suffix(' ') == Some(current.as_str());
+        if !fresh && !lone_dashes && current_len > 0 && current_len + 1 + len > width {
             pieces.push(std::mem::take(&mut current));
             current_len = 0;
             fresh = true;
@@ -100,7 +104,7 @@ fn wrap(line: &str, width: usize) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nail_mime::flowed::{DelSp, decode_flowed};
+    use nail_mime::flowed::{DelSp, decode_flowed, is_signature_separator};
     use pretty_assertions::assert_eq;
 
     /// The reader's decoder: every encoding must read back as written.
@@ -160,10 +164,39 @@ mod tests {
             for line in encoded.lines() {
                 assert!(line.chars().count() <= WIDTH + 1, "{line:?}");
             }
-            assert_eq!(decode(&encoded), text, "{encoded:?}");
-            // The same with CRLF line ends on the wire.
-            assert_eq!(decode(&encoded.replace('\n', "\r\n")), text);
+            assert_round_trip(&text);
         }
+    }
+
+    /// Encodes `text`, checks that wrapping made no signature separator
+    /// line and that it reads back as written (LF and CRLF on the wire).
+    fn assert_round_trip(text: &str) {
+        let encoded = encode_flowed(text);
+        let separators = |t: &str| t.lines().filter(|l| is_signature_separator(l)).count();
+        assert_eq!(separators(&encoded), separators(text), "{encoded:?}");
+        assert_eq!(decode(&encoded), text, "{encoded:?}");
+        assert_eq!(decode(&encoded.replace('\n', "\r\n")), text);
+    }
+
+    /// A lone `--` at a wrap point never becomes a `-- ` line, quoted or not.
+    #[test]
+    fn a_lone_double_dash_never_becomes_a_signature_separator() {
+        let text = format!("{} -- {}", "a".repeat(70), "b".repeat(70));
+        for text in [
+            text.clone(),
+            format!("> {text}"),
+            format!(">> {text}"),
+            format!("-- {}", "b".repeat(80)),
+            format!("{} --", "a".repeat(80)),
+            format!("{} --  {}", "a".repeat(70), "b".repeat(70)),
+        ] {
+            assert_round_trip(&text);
+        }
+        // The dashes keep the next word.
+        assert_eq!(
+            encode_flowed(&text),
+            format!("{} \n-- {}", "a".repeat(70), "b".repeat(70))
+        );
     }
 
     #[test]

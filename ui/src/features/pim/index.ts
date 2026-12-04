@@ -58,6 +58,7 @@ import { CALENDAR_LIST_INFO, PIM_SETTINGS_INFO, PimSettings } from "./PimSetting
 import { SourcesDialog } from "./Sources";
 import { pimStoreFor } from "./store";
 import { TaskList } from "./TaskList";
+import { cachedCalendarPreferences, calendarViewOptions } from "./prefs";
 import { DEFAULT_NEW_EVENT_TIME } from "./viewsModel";
 import {
   isViewKind,
@@ -142,10 +143,8 @@ function step(ctx: ActionContext, direction: 1 | -1): void {
   const anchor = (pim.anchor ? parseDay(pim.anchor) : null) ?? todayIn(tz);
   // The view on screen: a narrow window may show fewer days than the chosen view (R7).
   const shown = pim.shown ?? { view: pim.view ?? "week", days: DEFAULT_VIEW_OPTIONS.days };
-  const next = stepAnchor(shown.view, anchor, direction, {
-    ...DEFAULT_VIEW_OPTIONS,
-    days: shown.days,
-  });
+  const options = calendarViewOptions(cachedCalendarPreferences(ctx.queryClient), shown.days);
+  const next = stepAnchor(shown.view, anchor, direction, options);
   pim.setAnchor(dateString(next));
 }
 

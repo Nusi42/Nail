@@ -33,6 +33,13 @@ decisions behind each change are in [`docs/adr/`](docs/adr/).
 - The palette's list command is called "Select all in list"; the label and
   category window intros and close prompts name the selection in the list's
   units (`tag-selection-name`).
+- A `query` condition with a `tag:` term naming a system keyword is refused
+  like the `tag` condition. The flowed encoder never writes a lone `--` as a
+  soft line (other clients read it as the signature separator, dash dash space).
+- UI: free-time paging follows the shown range with any work days, and the
+  mini month's band uses the same work days (one `calendarViewOptions`); the
+  groups close question names a typed new group when a group is edited too;
+  the palette shows Meta (Win) keys only on macOS.
 
 ### Added — web fonts of HTML mail (ADR 0276)
 

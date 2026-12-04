@@ -10,7 +10,7 @@
  * Packages use these pieces and do not change them; a needed change goes
  * to the integrator.
  */
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, type QueryClient } from "@tanstack/react-query";
 import type {
   CalendarId,
   CalendarPreferences,
@@ -26,7 +26,15 @@ import type { NailClient } from "../../api/client";
 import { useClient } from "../../state/queries";
 import { MINUTES_PER_HOUR } from "./eventLook";
 import { pimWrite, type PimWriteContext } from "./queries";
-import { isKnownZone, localZone, wallClockAt, weekdayOf, type CalendarDate } from "./time";
+import {
+  DEFAULT_VIEW_OPTIONS,
+  isKnownZone,
+  isWorkingDay,
+  localZone,
+  wallClockAt,
+  type CalendarDate,
+  type ViewOptions,
+} from "./time";
 
 /** Query keys of the R7 reads (under `pimKeys.all`, so PIM events refetch them). */
 export const prefsKeys = {
@@ -44,6 +52,28 @@ export function useCalendarPreferences(): CalendarPreferences {
       (await client.request({ type: "GetCalendarPreferences" }, "CalendarPreferences")).preferences,
   });
   return query.data ?? DEFAULT_CALENDAR_PREFERENCES;
+}
+
+/** The calendar preferences a query client holds (outside React: actions); the defaults until loaded. */
+export function cachedCalendarPreferences(queryClient: QueryClient): CalendarPreferences {
+  return (
+    queryClient.getQueryData<CalendarPreferences>(prefsKeys.preferences) ??
+    DEFAULT_CALENDAR_PREFERENCES
+  );
+}
+
+/**
+ * The view options of the calendar views for `days` days: the one place
+ * they take the preferences' first day of the week and work days, for the
+ * main view, the mini month's band and the paging actions alike.
+ */
+export function calendarViewOptions(prefs: CalendarPreferences, days: number): ViewOptions {
+  return {
+    ...DEFAULT_VIEW_OPTIONS,
+    days,
+    weekStart: weekStartOf(prefs),
+    workDays: prefs.work_days,
+  };
 }
 
 /** Saves the calendar preferences (the core checks them and announces the change). */
@@ -76,7 +106,7 @@ export function workHourRange(prefs: CalendarPreferences): { start: number; end:
 
 /** Whether `day` is a working day. */
 export function isWorkDay(prefs: CalendarPreferences, day: CalendarDate): boolean {
-  return prefs.work_days.includes(weekdayOf(day));
+  return isWorkingDay(day, prefs.work_days);
 }
 
 /**

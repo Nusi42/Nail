@@ -8,7 +8,8 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeAll, describe, expect, it } from "vitest";
 import { buildPalette, type PaletteEntry } from "../../actions/palette";
-import type { ResolvedLayout } from "../../api/generated";
+import type { Os, ResolvedLayout } from "../../api/generated";
+import { DialogOsContext } from "../../widgets/dialog";
 import { WindowLayer } from "../../layout/WindowLayer";
 import { useActions } from "../../actions/ActionsProvider";
 import { createEnv, renderWithProviders, type Env } from "../../test/harness";
@@ -166,13 +167,13 @@ function OpenButton() {
   );
 }
 
-function render(env: Env, layout?: ResolvedLayout) {
+function render(env: Env, layout?: ResolvedLayout, os: Os = "windows") {
   const resolved = layout ?? env.transport.data.layout;
   return renderWithProviders(
-    <>
+    <DialogOsContext.Provider value={os}>
       <OpenButton />
       <WindowLayer layout={resolved} />
-    </>,
+    </DialogOsContext.Provider>,
     env,
     { layout: resolved },
   );
@@ -250,6 +251,30 @@ describe("command palette", () => {
     await waitFor(() =>
       expect(within(list).getAllByRole("option")[0]).not.toHaveTextContent("Recent"),
     );
+  });
+
+  it("shows Meta (Win) keys only where they reach Nail (R13 review)", async () => {
+    // The Meta key's text is the catalog's (`context-menu-key-meta`).
+    for (const [os, keys] of [
+      ["windows", ["Ctrl+A"]],
+      ["linux", ["Ctrl+A"]],
+      ["macos", ["Win+A", "Ctrl+A"]],
+    ] as const) {
+      const env = createEnv();
+      const user = userEvent.setup({ delay: null });
+      const view = render(env, undefined, os);
+      const input = await openPalette(user);
+      await user.type(input, "select all in list");
+      const option = await screen.findByRole("option", { name: /Select all in list/ });
+      expect(option).toHaveAttribute("data-action", "list.select-all");
+      const chips = option.querySelectorAll('[data-part="palette.shortcut"]');
+      expect(
+        [...chips].map((c) => c.textContent),
+        os,
+      ).toEqual(keys);
+      expect(option).toHaveAttribute("aria-keyshortcuts", os === "macos" ? "Meta+A" : "Control+A");
+      view.unmount();
+    }
   });
 
   it("lists unavailable actions last and explains instead of running them", async () => {

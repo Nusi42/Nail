@@ -257,7 +257,7 @@ default.
 | Header | `header "List-Id" exists=#true`, `header "X-Spam" exists=#false`, `header "X-Priority" equals="1"` |
 | Addresses | `from contains="@example.com"`; also `to`, `cc`, `recipients` (To or Cc), `reply-to`, `sender` |
 | Subject, text | `subject starts-with="[invoice]"`, `body contains="unsubscribe"` |
-| Search query | `query "from:*@substack.com has:attachment"` (the search language, see [Search](search.md)) |
+| Search query | `query "from:*@substack.com has:attachment"` (the search language, see [Search](search.md); as in the tag condition, a `tag:` term with a system keyword such as `$Junk` is a problem and the rule does not run) |
 | Attachment | `attachment` (any), or `attachment { name ends-with=".pdf"; type starts-with="application/"; }` |
 | Size | `size larger="5MB"`, `size smaller=10000` (bytes, or `k`, `m`, `g`) |
 | Date | `date before="2026-01-01"`, `date after="2025-12-31"` (local days) |

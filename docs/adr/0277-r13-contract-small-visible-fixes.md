@@ -118,6 +118,15 @@ through `crates/nail-api/fixtures/default-layout.json`.
   `pickers-unknown-folder`.
 - **Palette:** the list command is `message-list-action-select-all` = "Select all in list"; the text-field command
   stays "Select all".
+- **Review fixes:** a `query` condition with a `tag:` term naming a system keyword is refused like the `tag`
+  condition (one helper in `condition.rs`, same issue id), so both condition paths compare user tags only. The
+  flowed encoder never ends a wrapped piece with a lone `--` (it would go out as the signature separator; the
+  dashes keep the next word), pinned by the round-trip test. The free-time view pages by the range it shows (the
+  next page starts the day after it ends, the previous one ends the day before it starts), and its view options
+  come from one helper, `prefs.ts` `calendarViewOptions` (main view, mini month band, due tasks, the paging
+  actions through `cachedCalendarPreferences`); `time.ts` `isWorkingDay` is the one work-day rule. The groups
+  window's close question names a typed new group in its detail line when a group has unsaved edits too. The
+  palette hides Meta (Win) chords except on macOS (`keyLabels.ts` `shownOn`, the viewer's system).
 
 ## Consequences
 

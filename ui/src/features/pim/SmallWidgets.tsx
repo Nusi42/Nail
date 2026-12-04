@@ -22,7 +22,7 @@ import { Problem, problemOf, useFollowingDay } from "./common";
 import { EmptyState } from "./EmptyState";
 import { dayDate } from "./fmt";
 import { MonthGrid } from "./MonthGrid";
-import { useCalendarPreferences, weekStartOf } from "./prefs";
+import { calendarViewOptions, useCalendarPreferences, weekStartOf } from "./prefs";
 import { useCalendars, useInstances } from "./queries";
 import { usePim, usePimStore } from "./store";
 import {
@@ -82,8 +82,12 @@ export function MiniMonthView({
   const today = todayIn(tz, useNow());
   const [focused, setFocused] = useFollowingDay(anchor);
   const month = startOfMonth(focused);
-  const weekStart = weekStartOf(prefs);
-  const range = viewRange("month", month, locale, { ...DEFAULT_VIEW_OPTIONS, weekStart });
+  const range = viewRange(
+    "month",
+    month,
+    locale,
+    calendarViewOptions(prefs, DEFAULT_VIEW_OPTIONS.days),
+  );
   const instances = useInstances(rangeInstants(range, tz), calendarIds, tz);
   const calendars = useCalendars();
   const list = visibleInstances(instances.data ?? [], prefs.show_declined);
@@ -91,11 +95,7 @@ export function MiniMonthView({
   const dots = dayDots(list, calendars.data, daysOf(range), tz);
   const band =
     shown && BAND_VIEWS.includes(shown.view)
-      ? viewRange(shown.view, anchor, locale, {
-          ...DEFAULT_VIEW_OPTIONS,
-          days: shown.days,
-          weekStart,
-        })
+      ? viewRange(shown.view, anchor, locale, calendarViewOptions(prefs, shown.days))
       : null;
   const monthName = format.dateTime(dayDate(month), {
     month: "long",
@@ -143,7 +143,7 @@ export function MiniMonthView({
         today={today}
         busy={busy}
         dots={dots}
-        weekStart={weekStart}
+        weekStart={weekStartOf(prefs)}
         band={band}
         weekNumbers={prefs.show_week_numbers}
         label={monthName}

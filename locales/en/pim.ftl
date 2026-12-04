@@ -510,6 +510,8 @@ pim-group-entry =
 pim-group-new = New group
 pim-group-name = Group name
 pim-group-create = Create group
+# Under the close question about a group's edits when a New group name is typed too.
+pim-group-close-also-new = Save also creates the new group “{ $name }”; Don't save drops it.
 pim-group-edit = Edit the group { $name }
 pim-group-members = Members
 pim-group-member-emails = Other addresses (one per line)

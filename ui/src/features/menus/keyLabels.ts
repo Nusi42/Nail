@@ -5,6 +5,7 @@
  * are shown as typed, upper-cased.
  */
 import { normalizeCombo } from "../../actions/keys";
+import type { Os } from "../../api/generated";
 
 /** Keys with a catalog text (`context-menu-key-<name>`). */
 export const NAMED_KEYS = [
@@ -62,6 +63,19 @@ export function keyLabel(binding: string, t: T): string {
   return t("context-menu-key-sequence", {
     keys: steps.map((s) => chordText(s, t)).join(" "),
   });
+}
+
+/**
+ * Whether a binding is worth showing on `os` (the viewer's system): a
+ * chord with the Meta key (Cmd on macOS) only on macOS — elsewhere the
+ * system keeps Win+… for itself, so the key never reaches Nail.
+ */
+export function shownOn(binding: string, os: Os): boolean {
+  if (os === "macos") return true;
+  return !binding
+    .trim()
+    .split(/\s+/)
+    .some((chord) => chordPieces(chord).slice(0, -1).includes("meta"));
 }
 
 const ARIA_NAMES: Record<string, string> = {

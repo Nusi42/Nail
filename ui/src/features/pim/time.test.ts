@@ -1,6 +1,6 @@
 import { CalendarDate, fromAbsolute } from "@internationalized/date";
-import { DEFAULT_CALENDAR_PREFERENCES } from "../../api/generated";
-import type { EventInstance, PimTime } from "../../api/generated";
+import { DEFAULT_CALENDAR_PREFERENCES, WEEKDAY_VALUES } from "../../api/generated";
+import type { EventInstance, PimTime, Weekday } from "../../api/generated";
 import {
   CASCADE_EXPOSED_REM,
   CASCADE_INDENT,
@@ -42,6 +42,7 @@ import {
   weeksOf,
 } from "./time";
 import { BERLIN } from "../../test/mockIds";
+import { must } from "../../test/must";
 
 function instance(
   id: string,
@@ -400,6 +401,48 @@ describe("free time (M5b review)", () => {
     const none = workingDaysFrom(friday, [], 2);
     expect(none).toEqual({ start: friday, count: 2 });
     expect(workingDaysOf(none, []).map(dateString)).toEqual(["2026-10-02", "2026-10-03"]);
+  });
+
+  /** The days of four pages forward from `anchor`, and of the page three steps back from the last. */
+  function pageThrough(anchor: CalendarDate, workDays: readonly Weekday[], days: number) {
+    const options = { ...DEFAULT_VIEW_OPTIONS, days, workDays };
+    const shown = (at: CalendarDate) =>
+      workingDaysOf(viewRange("free-time", at, "en-US", options), workDays).map(dateString);
+    const anchors = [anchor];
+    for (let i = 0; i < 3; i++) anchors.push(stepAnchor("free-time", must(anchors[i]), 1, options));
+    let back = must(anchors[3]);
+    for (let i = 0; i < 3; i++) back = stepAnchor("free-time", back, -1, options);
+    return { pages: anchors.map(shown), back: shown(back) };
+  }
+
+  it("pages by the range it shows, whatever the work days (R13 review)", () => {
+    // Friday 4 December 2026, 5 days a page.
+    const friday = new CalendarDate(2026, 12, 4);
+    const all = pageThrough(friday, WEEKDAY_VALUES, 5);
+    expect(all.pages.flat()).toEqual(
+      Array.from({ length: 20 }, (_, i) => dateString(friday.add({ days: i }))),
+    );
+    expect(all.back).toEqual(all.pages[0]);
+    // Tuesday and Saturday: each page starts after the last one, no day twice.
+    const two = pageThrough(new CalendarDate(2026, 12, 26), ["tue", "sat"], 5);
+    expect(two.pages.slice(0, 2)).toEqual([
+      ["2026-12-26", "2026-12-29", "2027-01-02", "2027-01-05", "2027-01-09"],
+      ["2027-01-12", "2027-01-16", "2027-01-19", "2027-01-23", "2027-01-26"],
+    ]);
+    expect(new Set(two.pages.flat()).size).toBe(20);
+    expect(two.back).toEqual(two.pages[0]);
+    // Monday to Friday: a page a week, as before.
+    const weekdays = pageThrough(friday, DEFAULT_CALENDAR_PREFERENCES.work_days, 5);
+    expect(weekdays.pages.map((p) => p[0])).toEqual([
+      "2026-12-04",
+      "2026-12-11",
+      "2026-12-18",
+      "2026-12-25",
+    ]);
+    // No work day: plain days.
+    const none = pageThrough(friday, [], 2);
+    expect(none.pages[1]).toEqual(["2026-12-06", "2026-12-07"]);
+    expect(none.back).toEqual(["2026-12-04", "2026-12-05"]);
   });
 
   it("sorts the free slots by the day they start on, without cutting them", () => {

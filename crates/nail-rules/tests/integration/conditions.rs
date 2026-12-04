@@ -178,6 +178,32 @@ fn tag_conditions_ignore_system_keywords() {
 }
 
 #[test]
+fn a_query_with_a_system_keyword_tag_is_reported_like_the_tag_condition() {
+    for (query, keyword) in [
+        ("tag:$Junk", "$Junk"),
+        (
+            "from:ada@example.com OR NOT tag:$NailSnoozeUntil-1700000000",
+            "$NailSnoozeUntil-1700000000",
+        ),
+    ] {
+        let r = arrival(&format!("query \"{query}\""), "stop");
+        let issues = validate(&r);
+        assert_eq!(issues.len(), 1, "{query}: {issues:#?}");
+        assert_eq!(issues[0].localized.id, "rule-issue-system-keyword");
+        assert!(
+            issues[0].to_string().contains(&format!("{keyword:?}")),
+            "{}",
+            issues[0]
+        );
+        assert!(CompiledRule::new(r).is_err(), "{query}");
+    }
+    // A user tag in a query is fine.
+    let r = arrival(r#"query "tag:newsletter""#, "stop");
+    let issues = validate(&r);
+    assert!(issues.is_empty(), "{issues:#?}");
+}
+
+#[test]
 fn a_hand_written_system_keyword_condition_is_reported() {
     // `Junk` is the legacy junk verdict of older clients, also a system keyword.
     for keyword in ["$Junk", "$notjunk", "Junk", "$NailSnoozeUntil-1700000000"] {

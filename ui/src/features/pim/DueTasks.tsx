@@ -21,7 +21,7 @@ import { emptyTaskFields } from "./defaults";
 import { formatPimTime } from "./fmt";
 import { DueTaskItem, type DueTaskParts } from "./DueTaskItem";
 import { writableTaskLists } from "./newEvent";
-import { useCalendarPreferences, useTasksDue, weekStartOf } from "./prefs";
+import { calendarViewOptions, useCalendarPreferences, useTasksDue } from "./prefs";
 import { pimWrite, useCalendars } from "./queries";
 import { AddTaskForm, dueMs } from "./TaskList";
 import { DEFAULT_VIEW_OPTIONS, dateString, rangeInstants, todayIn, viewRange } from "./time";
@@ -49,8 +49,13 @@ export function DueTasks({
   const titleId = useId();
   const now = useNow();
   const today = todayIn(tz, now);
-  const weekStart = weekStartOf(useCalendarPreferences());
-  const week = viewRange("week", today, locale, { ...DEFAULT_VIEW_OPTIONS, weekStart });
+  const prefs = useCalendarPreferences();
+  const week = viewRange(
+    "week",
+    today,
+    locale,
+    calendarViewOptions(prefs, DEFAULT_VIEW_OPTIONS.days),
+  );
   const tasks = useTasksDue(rangeInstants(week, tz), lists, tz);
   const calendars = useCalendars();
   const target = writableTaskLists(calendars.data ?? []).find(

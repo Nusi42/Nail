@@ -2354,6 +2354,11 @@ follow-ups removed. Follow-ups (in `docs/backlog.md`): the Busy / Free select at
 mail ingested before R13, an error line for a failed `GetTagStates`, shared PIM e2e helpers, the flaky MCP mail
 search total and own-draft-copy tests.
 
+*Status (review fixes):* done (ADR 0277 integration notes). `query "tag:$Junk"` is refused like `tag "$Junk"`;
+the flowed encoder never writes a lone `--` as a soft line; free-time paging follows the shown range with any
+work days, and the calendar views share `calendarViewOptions`; one `isWorkingDay`; the groups close question
+names a typed new group; the palette shows Meta chords only on macOS.
+
 ## 11. Later milestones (outline; each gets a detailed section before it starts)
 
 - **M2:** detailed in section 7.

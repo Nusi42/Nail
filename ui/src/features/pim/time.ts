@@ -357,8 +357,9 @@ export function stepAnchor(
       return anchor.add({ days: direction * Math.max(1, options.days) });
     case "week":
     case "work-week":
-    case "free-time":
       return anchor.add({ weeks: direction });
+    case "free-time":
+      return stepWorkingDays(anchor, workDaysOf(options), Math.max(1, options.days), direction);
     case "month":
       return anchor.add({ months: direction });
     case "year":
@@ -371,8 +372,32 @@ export function workDaysOf(options: ViewOptions): readonly Weekday[] {
   return options.workDays ?? DEFAULT_CALENDAR_PREFERENCES.work_days;
 }
 
-function isWorkingDay(day: CalendarDate, workDays: readonly Weekday[]): boolean {
+/** Whether `day` is one of `workDays` (the preferences' `work_days`). */
+export function isWorkingDay(day: CalendarDate, workDays: readonly Weekday[]): boolean {
   return workDays.includes(weekdayOf(day));
+}
+
+/**
+ * The anchor of the free-time page after (`1`) or before (`-1`) the one at
+ * `anchor`: the next page starts the day after the shown range ends, the
+ * previous one ends the day before it starts, so paging neither skips nor
+ * repeats a work day whatever the work days are.
+ */
+function stepWorkingDays(
+  anchor: CalendarDate,
+  workDays: readonly Weekday[],
+  count: number,
+  direction: 1 | -1,
+): CalendarDate {
+  const range = workingDaysFrom(anchor, workDays, count);
+  if (direction === 1) return range.start.add({ days: range.count });
+  if (workDays.length === 0) return range.start.add({ days: -range.count });
+  let day = range.start;
+  for (let working = 0, guard = 0; working < count && guard < 7 * count; guard++) {
+    day = day.add({ days: -1 });
+    if (isWorkingDay(day, workDays)) working++;
+  }
+  return day;
 }
 
 /**

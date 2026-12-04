@@ -1,8 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_CALENDAR_PREFERENCES } from "../../api/generated";
 import type { CalendarPreferences } from "../../api/generated";
+import { QueryClient } from "@tanstack/react-query";
 import {
   TASK_DRAG_TYPE,
+  cachedCalendarPreferences,
+  calendarViewOptions,
+  isWorkDay,
+  prefsKeys,
   isWorkingTime,
   isoWeekNumber,
   offHours,
@@ -14,7 +19,7 @@ import {
   freeTimeHours,
   workHoursValid,
 } from "./prefs";
-import { WEEKDAYS, localZone, parseDay, weekdayOf } from "./time";
+import { DEFAULT_VIEW_OPTIONS, WEEKDAYS, localZone, parseDay, viewRange, weekdayOf } from "./time";
 import { must } from "../../test/must";
 import { describeVectors } from "../../test/vectors";
 import calendarVectors from "../../../../crates/nail-api/fixtures/ts-vectors/calendar.json";
@@ -49,6 +54,41 @@ describe("working time", () => {
     expect(offHours(prefs, day("2026-11-29"))).toEqual([[0, 1440]]);
     const allDay = { ...prefs, work_hours: { start_minute: 0, end_minute: 1440 } };
     expect(offHours(allDay, day("2026-11-25"))).toEqual([]);
+  });
+});
+
+describe("calendar view options (R13 review)", () => {
+  const custom: CalendarPreferences = {
+    ...DEFAULT_CALENDAR_PREFERENCES,
+    week_start: "sun",
+    work_days: ["tue", "wed", "thu", "sat"],
+  };
+
+  it("take the week start and work days from the preferences", () => {
+    expect(calendarViewOptions(custom, 5)).toEqual({
+      ...DEFAULT_VIEW_OPTIONS,
+      days: 5,
+      weekStart: "sun",
+      workDays: ["tue", "wed", "thu", "sat"],
+    });
+    // The free-time range (main view and mini month band alike) follows the work days:
+    // from Saturday 5 December 2026, Sat, Tue, Wed, Thu, Sat.
+    const range = viewRange(
+      "free-time",
+      day("2026-12-05"),
+      "en-US",
+      calendarViewOptions(custom, 5),
+    );
+    expect(range).toEqual({ start: day("2026-12-05"), count: 8 });
+    expect(isWorkDay(custom, day("2026-12-05"))).toBe(true);
+    expect(isWorkDay(custom, day("2026-12-07"))).toBe(false);
+  });
+
+  it("read the cached preferences outside React, the defaults until loaded", () => {
+    const queryClient = new QueryClient();
+    expect(cachedCalendarPreferences(queryClient)).toBe(DEFAULT_CALENDAR_PREFERENCES);
+    queryClient.setQueryData(prefsKeys.preferences, custom);
+    expect(cachedCalendarPreferences(queryClient)).toBe(custom);
   });
 });
 

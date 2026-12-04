@@ -9,7 +9,7 @@ import {
 } from "../../test/harness";
 import { NodeView } from "../../layout/LayoutRenderer";
 import { ContextMenuHost } from "./ContextMenuHost";
-import { ariaShortcut, chordText, keyLabel } from "./keyLabels";
+import { ariaShortcut, chordText, keyLabel, shownOn } from "./keyLabels";
 import { contextTarget, menuStoreFor } from "./store";
 import { findContextTarget, isTextInput } from "./targets";
 import { contextMenuName, keyContextOf, resolveMenu } from "./resolve";
@@ -91,6 +91,16 @@ describe("key labels", () => {
     expect(ariaShortcut("ctrl+shift+m")).toBe("Control+Shift+M");
     expect(ariaShortcut("delete")).toBe("Delete");
     expect(ariaShortcut("g r")).toBeUndefined();
+  });
+
+  it("show Meta chords only on macOS (R13 review)", () => {
+    expect(shownOn("meta+a", "windows")).toBe(false);
+    expect(shownOn("ctrl+meta+a", "linux")).toBe(false);
+    expect(shownOn("g meta+r", "other")).toBe(false);
+    expect(shownOn("meta+a", "macos")).toBe(true);
+    expect(shownOn("ctrl+a", "windows")).toBe(true);
+    // The key itself may be named meta: only the modifier is the Win key's.
+    expect(shownOn("g r", "windows")).toBe(true);
   });
 });
 

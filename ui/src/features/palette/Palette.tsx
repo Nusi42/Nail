@@ -28,7 +28,8 @@ import { useLayoutConfig } from "../../layout/LayoutContext";
 import { useClient } from "../../state/queries";
 import { useUiStoreApi } from "../../state/uiStore";
 import { listOptionId } from "../../widgets/rovingFocus";
-import { ariaShortcut, keyLabel } from "../menus/keyLabels";
+import { ariaShortcut, keyLabel, shownOn } from "../menus/keyLabels";
+import { useDialogOs } from "../../widgets/dialog/dialogOs";
 import { appRegistry } from "../registry";
 import { useInstallation } from "../system/queries";
 import { paletteInfos, pluginTitles } from "./infos";
@@ -111,7 +112,10 @@ function Row({
 }) {
   const t = useT();
   const { entry } = scored;
-  const shortcut = entry.shortcuts[0];
+  // Only the keys that reach Nail on the viewer's system (no Win+A on Windows).
+  const os = useDialogOs();
+  const shortcuts = entry.shortcuts.filter((key) => shownOn(key, os));
+  const shortcut = shortcuts[0];
   return (
     // eslint-disable-next-line jsx-a11y/click-events-have-key-events -- the combobox input handles the keyboard for its options (aria-activedescendant).
     <li
@@ -155,7 +159,7 @@ function Row({
       {!entry.available && (
         <span data-part="palette.item.unavailable">{t("palette-unavailable")}</span>
       )}
-      <Shortcuts keys={entry.shortcuts} />
+      <Shortcuts keys={shortcuts} />
     </li>
   );
 }

@@ -17,6 +17,11 @@ metadata:
 - UI: one `weekdayOf` in `features/pim/time.ts`; `RECENT_MAIL_EVENTS`; "Select all in list"; `useFolderPlaces` /
   `folderIdName`; groups window guard covers a typed new name; label windows' `tagSelection` / `tag-selection-name`.
 
+- Review fixes: `query` conditions refuse `tag:` system keywords too; the flowed encoder keeps a lone `--` with
+  the next word; free-time paging by the shown range; `prefs.ts` `calendarViewOptions` /
+  `cachedCalendarPreferences` are the one source of the calendar views' options; `time.ts` `isWorkingDay`;
+  palette `shownOn` hides Meta chords except on macOS.
+
 **Pitfalls:**
 
 - Parts the PIM skin styles (e.g. `pim.compact.chip`) cannot get `theme.kdl` rules (`skin.test.ts`); their layout
@@ -28,3 +33,6 @@ metadata:
 - A fresh work folder needs `npm run build` before the pre-push `npm run check` (rustdoc embeds `ui/dist`).
 - Seen once in the integration's full runs (pass alone): `m1b` `nails_own_draft_copy_continues_its_draft` (backlog
   row) and e2e `r10-p2-folders` junk run, whose result toast now waits 20 s like the test's other steps.
+- Seen once under full-suite load in the review-fix runs (pass alone, 3 of 3): nail-core `gmail`
+  `a_resumed_full_listing_still_removes_deleted_messages` (wait timed out) and e2e `security` "sender checks count
+  only for a receiving server the user configured" (click timed out).

@@ -944,6 +944,22 @@ describe("R6 review: deleting contacts asks, group edits are guarded", () => {
     expect(newName).toHaveValue("");
   });
 
+  it("names a typed new group under the question about the group's edits (R13 review)", async () => {
+    const { user, env } = await openFamilyGroup();
+    const guard = () => must(closeGuardOf(env.store, MAIN_GUARD));
+    await user.click(await screen.findByRole("checkbox", { name: "Ada Lovelace" }));
+    expect(guard().detail?.()).toBe("");
+    const newName = must(screen.getAllByLabelText("Group name").at(-1));
+    await user.type(newName, "Band");
+    expect(guard().name()).toBe("Family");
+    expect(guard().saveLabel?.()).toBe("");
+    expect(guard().detail?.()).toBe("Save also creates the new group “Band”; Don't save drops it.");
+    // Save does both: the edits and the new group.
+    await saveThroughGuard(guard);
+    expect(pimOf(env).groups.find((g) => g.id === "grp-family")?.member_ids).toContain("ct-ada");
+    expect(pimOf(env).groups.some((g) => g.name === "Band")).toBe(true);
+  });
+
   it("asks about the group's edits alone when another group shows (R13)", () => {
     expect(groupsGuardParts({ editor: false, newName: " ", within: false })).toEqual({
       editor: false,

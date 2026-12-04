@@ -58,10 +58,14 @@ printing HTML mail as you see it.
   paragraphs in the reader, in quotes and in previews; lines the sender
   broke on purpose keep their breaks.
 - **System keywords in rules** — a rule condition that names a system
-  keyword such as `$Junk` never matches it; the rule shows a problem until
-  you change the condition. See [rules](rules.md).
+  keyword such as `$Junk`, as a tag or as `tag:` in a search query, never
+  matches it; the rule shows a problem until you change the condition. See
+  [rules](rules.md).
 - **Free time on your work days** — the free-time view lists the work days
-  of your calendar settings instead of the weekdays of your language.
+  of your calendar settings instead of the weekdays of your language, and
+  the next and previous pages follow on from the shown days.
+- **Flowed text you send** — a long line with a lone `--` no longer
+  reads as the start of a signature in other mail programs.
 - **Recent mail on a contact card** — the list of recent mail updates when
   new mail arrives.
 - **Two kinds of Select all** — the command that selects the messages of a
@@ -70,7 +74,10 @@ printing HTML mail as you see it.
 - **Folders of an account no longer shared** — a hidden folder of an
   account that an AI agent may no longer read shows its name, not an id.
 - **Unsaved group names** — closing the contact groups window asks before
-  it drops a new group's name you typed.
+  it drops a new group's name you typed; when a group has unsaved changes
+  too, the question says that Save also creates the new group.
+- **Command keys in the palette** — Windows and Linux no longer show
+  Win+A for **Select all in list**: that key never reaches Nail there.
 - **Event dates in a narrow editor** — short dates no longer leave a gap
   beside the time zone.
 - **Label windows count the list** — the label and category windows say

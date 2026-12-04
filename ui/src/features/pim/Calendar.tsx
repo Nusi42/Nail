@@ -54,7 +54,7 @@ import { CalendarSearch } from "./CalendarSearch";
 import { Problem, problemOf, useChangeContext } from "./common";
 import { DueTasks } from "./DueTasks";
 import { CalendarEmpty } from "./EmptyState";
-import { freeTimeHours, useCalendarPreferences, weekStartOf, workHourRange } from "./prefs";
+import { calendarViewOptions, freeTimeHours, useCalendarPreferences, workHourRange } from "./prefs";
 import { QuickAdd } from "./QuickAdd";
 import { MiniMonthView } from "./SmallWidgets";
 import {
@@ -129,12 +129,10 @@ function viewOptions(
 ): ViewOptions {
   const fallbackDays =
     view === "agenda" ? 14 : view === "free-time" ? 5 : DEFAULT_VIEW_OPTIONS.days;
-  return {
-    ...DEFAULT_VIEW_OPTIONS,
-    days: Math.min(62, Math.max(1, Math.trunc(optionNumber(node, "days", fallbackDays)))),
-    weekStart: weekStartOf(prefs),
-    workDays: prefs.work_days,
-  };
+  return calendarViewOptions(
+    prefs,
+    Math.min(62, Math.max(1, Math.trunc(optionNumber(node, "days", fallbackDays)))),
+  );
 }
 
 function clampHour(value: number, fallback: number): number {

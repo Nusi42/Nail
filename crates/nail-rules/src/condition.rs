@@ -152,6 +152,21 @@ fn matcher(
     }
 }
 
+/// Reports `tag` when it is a system keyword (`$Junk`, the snooze wake
+/// time, …): those are no tags (ADR 0270), so a condition never matches
+/// them. Returns whether it reported.
+fn system_keyword_issue(tag: &str, path: &[u32], errors: &mut Vec<ConditionError>) -> bool {
+    let system = nail_api::keywords::is_system_keyword(tag);
+    if system {
+        errors.push(ConditionError::new(
+            path,
+            format!("{tag:?} is a system keyword, not a tag; a condition never matches it"),
+            LocalizedMessage::new("rule-issue-system-keyword").arg("tag", tag),
+        ));
+    }
+    system
+}
+
 fn compile(condition: &Condition, path: &mut Vec<u32>, errors: &mut Vec<ConditionError>) -> Node {
     let group = |children: &[Condition], path: &mut Vec<u32>, errors: &mut Vec<ConditionError>| {
         children
@@ -201,7 +216,24 @@ fn compile(condition: &Condition, path: &mut Vec<u32>, errors: &mut Vec<Conditio
             matcher(matches, path, errors).map_or_else(never, Node::Body)
         }
         Condition::Query { query } => match nail_search::parse_query(query) {
-            Ok(q) => Node::Query(Box::new(q)),
+            Ok(q) => {
+                // A `tag:` term with a system keyword is refused like the
+                // tag condition (ADR 0270): both paths compare user tags only.
+                let refused = q
+                    .terms()
+                    .into_iter()
+                    .filter_map(|t| match &t.kind {
+                        nail_search::query::TermKind::Tag(v) => Some(v.text.as_str()),
+                        _ => None,
+                    })
+                    .filter(|tag| system_keyword_issue(tag, path, errors))
+                    .count();
+                if refused > 0 {
+                    never()
+                } else {
+                    Node::Query(Box::new(q))
+                }
+            }
             Err(e) => {
                 errors.push(ConditionError::new(
                     path,
@@ -244,12 +276,7 @@ fn compile(condition: &Condition, path: &mut Vec<u32>, errors: &mut Vec<Conditio
             // System keywords (`$Junk`, the snooze wake time, …) are no tags
             // (ADR 0270): a condition never matches them, so it is refused
             // instead of silently never matching.
-            if nail_api::keywords::is_system_keyword(tag) {
-                errors.push(ConditionError::new(
-                    path,
-                    format!("{tag:?} is a system keyword, not a tag; a condition never matches it"),
-                    LocalizedMessage::new("rule-issue-system-keyword").arg("tag", tag.as_str()),
-                ));
+            if system_keyword_issue(tag, path, errors) {
                 never()
             } else {
                 Node::Tag(tag.clone())

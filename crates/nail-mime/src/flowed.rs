@@ -112,8 +112,9 @@ fn end_paragraph(paragraph: Option<&mut String>) {
     }
 }
 
-/// Whether a decoded line is the signature separator (quoted or not).
-fn is_signature_separator(line: &str) -> bool {
+/// Whether a line (decoded or on the wire) is the signature separator,
+/// quoted or not.
+pub fn is_signature_separator(line: &str) -> bool {
     let rest = &line[quote_depth(line)..];
     rest == SIGNATURE_SEPARATOR || rest.strip_prefix(' ') == Some(SIGNATURE_SEPARATOR)
 }
