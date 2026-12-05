@@ -759,6 +759,26 @@ BEGIN:VTODO\r\nUID:imp-2@example.org\r\nDTSTAMP:20261001T000000Z\r\nSUMMARY:Impo
     );
 }
 
+/// Saves `settings` for the calendar and returns it as stored.
+async fn update_calendar(
+    service: &Service,
+    id: &CalendarId,
+    settings: nail_api::pim::CalendarSettings,
+) -> nail_api::pim::Calendar {
+    match ok(
+        service,
+        Request::UpdateCalendar {
+            calendar_id: id.clone(),
+            settings,
+        },
+    )
+    .await
+    {
+        Response::CalendarSaved { calendar, .. } => *calendar,
+        other => panic!("{other:?}"),
+    }
+}
+
 #[tokio::test]
 async fn calendars_and_address_books_are_managed() {
     let (service, _d, _c) = TempService::quiet().into_parts();
@@ -778,18 +798,37 @@ async fn calendars_and_address_books_are_managed() {
     let mut settings = calendar.settings.clone();
     settings.color = Some("#22aa66".into());
     settings.visible = false;
-    let Response::CalendarSaved { calendar, .. } = ok(
+    let calendar = update_calendar(&service, &calendar.id, settings).await;
+    assert!(!calendar.settings.visible);
+    // R14 (ADR 0278 §8): a picked colour is stored as picked; a calendar
+    // without a colour never is, on update and on create alike.
+    let mut settings = calendar.settings.clone();
+    settings.color_picked = true;
+    let calendar = update_calendar(&service, &calendar.id, settings).await;
+    assert!(calendar.settings.color_picked);
+    let mut settings = calendar.settings.clone();
+    settings.color = None;
+    let calendar = update_calendar(&service, &calendar.id, settings).await;
+    assert!(!calendar.settings.color_picked);
+    let Response::CalendarSaved {
+        calendar: uncoloured,
+        ..
+    } = ok(
         &service,
-        Request::UpdateCalendar {
-            calendar_id: calendar.id.clone(),
-            settings,
+        Request::CreateCalendar {
+            source_id: "local".into(),
+            settings: nail_api::pim::CalendarSettings {
+                color_picked: true,
+                ..nail_api::pim::CalendarSettings::named("Chess")
+            },
+            components: vec![nail_api::pim::CalendarComponent::Event],
         },
     )
     .await
     else {
         panic!()
     };
-    assert!(!calendar.settings.visible);
+    assert!(!uncoloured.settings.color_picked);
     ok(
         &service,
         Request::DeleteCalendar {

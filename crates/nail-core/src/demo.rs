@@ -1742,9 +1742,9 @@ mod tests {
     use super::*;
     use nail_api::FolderRole;
 
-    /// The colours the demo seeds give calendars, for the UI's colour tests
-    /// (`ui/src/features/pim/colors.test.ts`): written as test vectors so a
-    /// change here reaches them. Regenerate with `NAIL_UPDATE_SNAPSHOTS=1`.
+    /// The colours the demo seeds give calendars and the picked-colour rule,
+    /// for the UI's colour tests (`ui/src/features/pim/colors.test.ts`):
+    /// written as test vectors so a change here reaches them. Regenerate with `NAIL_UPDATE_SNAPSHOTS=1`.
     #[test]
     fn calendar_color_vectors() {
         let mut v = nail_api::ts_vectors::Vectors::default();
@@ -1753,6 +1753,19 @@ mod tests {
             serde_json::json!([]),
             [nail_testkit_net::SEED_PERSONAL_COLOR, MULTI_HOLIDAYS_COLOR],
         );
+        // R14 (ADR 0278 §8): the UI's `colorPicked` follows the core's rule.
+        for (color, picked) in [
+            (Some("#123456"), true),
+            (Some("#123456"), false),
+            (None, true),
+            (None, false),
+        ] {
+            v.case(
+                "colorPicked",
+                serde_json::json!([color, picked]),
+                nail_api::pim::CalendarSettings::is_color_picked(color, picked),
+            );
+        }
         v.check("calendar-colors");
     }
 

@@ -653,7 +653,7 @@ impl Service {
             id: CalendarId::new(new_id("cal")),
             source_id: source.clone(),
             account_id: None,
-            settings,
+            settings: settings.stored(),
             components,
             read_only: false,
             timezone: None,
@@ -679,6 +679,7 @@ impl Service {
         settings: CalendarSettings,
     ) -> Result<(Calendar, Vec<nail_api::OpId>)> {
         check(&settings.issues())?;
+        let settings = settings.stored();
         let before = self.calendar(&id).await?;
         let server_change = self.source_kind(&before.source_id)? == PimSourceKind::Caldav
             && !before.read_only

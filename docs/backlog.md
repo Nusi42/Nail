@@ -41,12 +41,9 @@ The Google test account and the Outlook.com account in "Real-account and real-se
 | Item | What is missing | Source | Size |
 | --- | --- | --- | --- |
 | Tag line facts of headers-only rows | Headers-only rows (and encrypted mail) show an unknown attachment count until the body arrives; IMAP `BODYSTRUCTURE` and the Graph / EWS attachment and meeting fields would fill it from the server's structure. | plan.md R12 follow-ups (ADR 0272) | M |
-| Label windows: failed tag states | A failed `GetTagStates` (an older core) shows every box of the Gmail / Exchange label windows unchecked without an error line. | plan.md R12 follow-ups (ADR 0275) | S |
-| Message-ID across send retries | A retry builds the message again, so a Bcc copy sent by a retry gets a new Message-ID; storing it with the draft or the outbox entry would keep it. | plan.md R12 follow-ups (ADR 0273) | S |
-| Snooze keyword support on IMAP | The sweep trusts an IMAP server to keep keywords when some message in the hidden folder carries `$Snoozed` or a wake-time keyword; reading `PERMANENTFLAGS` would be exact. | plan.md R12 follow-ups (ADR 0273) | S |
-| Two installations waking at once | Both queue the wake writes; check that replay treats the message the other one moved as done, not as a failed operation. | plan.md R12 follow-ups (ADR 0273) | S |
-| Wake-time labels and categories | Gmail and Exchange map each wake time to a label or category; empty ones may pile up on the server. | plan.md R12 follow-ups (ADR 0273) | S |
-| Previews of older flowed mail | Stored previews and search entries of `format=flowed` mail ingested before R13 keep their hard-wrapped text until the message is parsed again. | plan.md R13 follow-ups (ADR 0277) | S |
+| Exchange snooze folder | Snoozing an Exchange message fails against the mock Graph server ("the target folder is not an Exchange folder"): nothing creates the hidden Snoozed folder on Exchange (IMAP has `ensure_snoozed_folder`). Check against a real server. | plan.md R14 follow-ups (ADR 0279) | S |
+| IMAP servers without `PERMANENTFLAGS` | A server that sends no `PERMANENTFLAGS` on SELECT leaves `keeps_keywords` unknown: the sync repeats one SELECT of the hidden Snoozed folder at every sync and the sweep never runs there. RFC 3501 suggests assuming all flags persist in that case. | plan.md R14 follow-ups (ADR 0279) | S |
+| Keywords on APPEND | APPEND carries only system flags, not keywords (tags), so mail copied or moved between accounts loses its tags. | plan.md R14 follow-ups (ADR 0279) | S |
 
 ## Rules, search and junk
 
@@ -59,9 +56,7 @@ The Google test account and the Outlook.com account in "Real-account and real-se
 | Item | What is missing | Source | Size |
 | --- | --- | --- | --- |
 | Quick add in other languages | Reading a sentence into an event knows only English words: other languages need a keyword table in `nail-event-text` (`keywords.rs`, a match arm per language). | plan.md R8 follow-ups (ADR 0251) | M |
-| Colours picked in Nail | Only palette colours count as picked: a colour typed into "Other colour" can still be shown in another colour when it is close to another calendar's (`CalendarSettings` could record that the user chose it). | plan.md R8 follow-ups (ADR 0252) | S |
 | Mock RDATE periods | The UI mock does not shift `Recurrence.periods` when it moves a series. | plan.md R8 follow-ups (ADR 0254) | S |
-| Busy / Free select in a narrow editor | The compact event editor's Options row (Repeat / Busy-Free) reports an `undersized-control` on the Busy / Free select at window widths of about 568–584 px (a `data-width` on that select or growing chips would fix it). | plan.md R13 follow-ups (ADR 0277) | S |
 | Snooze alarms on the server | RFC 9074 snooze alarms are not written to the server (snooze is local; dismiss writes `ACKNOWLEDGED`). | plan.md M3a follow-ups | M |
 | Task invitations | Only `VEVENT` scheduling; `VTODO` invitations show `no-event`. | plan.md M3b follow-ups (ADR 0066) | L |
 | iTIP methods | `ADD` is applied but not built; `COUNTER` / `REFRESH` / `DECLINECOUNTER` always go by iMIP. | plan.md M3b follow-ups (ADR 0066) | M |
@@ -82,10 +77,9 @@ The Google test account and the Outlook.com account in "Real-account and real-se
 | Gmail drafts | `drafts.update` / `drafts.send` are unused. | plan.md M3b follow-ups (ADR 0067) | M |
 | Gmail batched writes | `threads.modify` and batched `messages.trash` are unused. | plan.md P3 deferrals | S |
 | Request limits across engines | No per-user request limiting across engines. | plan.md M3b follow-ups | M |
-| Gmail API in the server editor | The account setup's server editor has no "Gmail API" protocol choice (discovery proposes it). | plan.md M3b follow-ups | S |
+| Gmail API for every new account | The account setup's server editor offers the Gmail API only when discovery proposed it; generating `GMAIL_API_HOST` (`nail_api::gmail`) into `constants.ts` would let it offer the Gmail API for every new IMAP / POP3 account (e.g. a Google Workspace domain discovery cannot place). | plan.md R14 follow-ups (ADR 0280) | S |
 | Exchange sign-in and discovery | Autodiscover with a password or another Windows account; SCP lookup. | plan.md M3c follow-ups (ADR 0075) | M |
 | Exchange delegate rights | Delegate rights (`GetDelegate`) are not shown in the UI. | plan.md M3c follow-ups | M |
-| Focused Inbox | The Focused Inbox switch is per session. | plan.md M3c follow-ups (ADR 0076) | S |
 | Discovery hardening | DNSSEC-validated SRV, a public-suffix list, DNS TXT discovery paths (needs a TXT lookup in `nail-discovery`). | plan.md "Carried items not in M2", M3a follow-ups | M |
 
 ## Sync and operation queue
@@ -197,9 +191,8 @@ The Google test account and the Outlook.com account in "Real-account and real-se
 | Licences window visual | A visual screen of the third-party licences window once a test build carries the list. | plan.md R11 follow-ups | S |
 | OS-level desktop checks | The OS notification look, the tray's OS menu and `contextmenu` after Shift+F10 in WebView2 are not checked automatically. | plan.md M2c, M4b follow-ups | M |
 | Exchange move race | A deterministic mock hook for the Exchange move race: the mock Graph server needs a hook that runs between two requests (e.g. move a message after one folder's listing), which it does not have yet. | plan.md M5c follow-ups (ADR 0120) | S |
-| Flaky: MCP mail search total | `nail-core` `tests/mcp_mail.rs` `read_tools_answer_like_the_core_and_hide_what_the_grant_leaves_out` failed once under parallel load (the search `total` was 3 while 8 hits came back); it passes alone and in full runs. | plan.md R13 follow-ups | S |
-| Flaky: own draft copy | `nail-core` `tests/m1b.rs` `nails_own_draft_copy_continues_its_draft` failed once in a full workspace run (a second draft was made for Nail's own copy); it passed 8 of 8 alone. Likely the sync lists the copy in Drafts before the upload records it as the draft's server copy, so `EditDraftMessage` imports it. | plan.md R13 follow-ups | S |
-| Shared e2e helpers for PIM | `e2e/support` has no helper to open a contact card or set the calendar's work days; `r13-p2-fixes` uses the Settings UI and the palette, `r8-p1-pim` and `r6-review-dialogs` have their own steps. | plan.md R13 follow-ups | S |
+| Flaky: snoozes across restarts | `nail-core` `tests/snooze_restart.rs` `pending_snoozes_survive_restarts_and_wake_on_time` failed once under parallel load in the R14 contract stage; it passes alone and in full runs. | plan.md R14 follow-ups | S |
+| Flaky: e2e under sweep load | Seen once each next to the long sweep specs, passing alone: `r13-p2-fixes` "groups close question" and "recent mail on an open contact card follows new mail" (30 s wait), `a11y-windows` high-contrast theme editor step. | plan.md R14 follow-ups | S |
 | Flaky: connection-log step | e2e `a11y-windows` connection-log step timed out under heavy load once (passes alone). Not reproduced in R11: the sweep passed 30 of 30 runs and three full suites beside 8 and 16 busy cores (`scripts/stress.mjs`); the sweep's own run-outs came from its axe scans, which now have their own budget (ADR 0271). | memory r6-status | S |
 | Flaky: notification texts test | `app/src-tauri` `tests::notification_texts_are_rendered` hangs about once in 500 runs with 32 copies beside 24 busy cores (R11, `scripts/stress.mjs`). The test body finishes and the service is dropped; the hang is in removing the test's temporary data directory (`TempDir` drop): a directory enumeration after the last entry was deleted waits in the kernel (thread state Executive, no CPU) for over ten minutes. A plain program creating and removing similar trees 9 600 times under the same load never hung. Next: a kernel stack (WinDbg / Process Explorer) of a hung copy. | plan.md R8 follow-ups (ADR 0255), ADR 0271 | S |
 | Flaky: Exchange categories test | `nail-core` `tests/exchange.rs` `categories_automatic_replies_and_rooms` failed once on a machine about 5x slower. Not reproduced in R11: 160 runs of the whole binary, 16 copies at once beside 16 busy cores (each run 70–90 s instead of 16 s). One copy lost another test to the OS (`WSAENOBUFS` binding a mock server), not this one. | memory r5-status, ADR 0271 | S |

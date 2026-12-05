@@ -7,6 +7,38 @@
         "#c026d3ff",
         "#a16207"
       ]
+    },
+    {
+      "args": [
+        "#123456",
+        true
+      ],
+      "fn": "colorPicked",
+      "out": true
+    },
+    {
+      "args": [
+        "#123456",
+        false
+      ],
+      "fn": "colorPicked",
+      "out": false
+    },
+    {
+      "args": [
+        null,
+        true
+      ],
+      "fn": "colorPicked",
+      "out": false
+    },
+    {
+      "args": [
+        null,
+        false
+      ],
+      "fn": "colorPicked",
+      "out": false
     }
   ]
 }

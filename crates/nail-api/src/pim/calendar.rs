@@ -131,6 +131,22 @@ impl CalendarSettings {
         }
     }
 
+    /// Whether a calendar's colour counts as picked in Nail (R14, ADR
+    /// 0278): the user picked it and there is a colour at all. The one rule;
+    /// the UI's `features/pim/colors.ts` `colorPicked` is pinned to it by the
+    /// `calendar-colors` test vectors.
+    pub fn is_color_picked(color: Option<&str>, picked: bool) -> bool {
+        color.is_some() && picked
+    }
+
+    /// The settings as the core stores them: [`Self::color_picked`] only
+    /// with a colour ([`Self::is_color_picked`]).
+    #[must_use]
+    pub fn stored(mut self) -> Self {
+        self.color_picked = Self::is_color_picked(self.color.as_deref(), self.color_picked);
+        self
+    }
+
     /// Problems with the settings (empty = valid).
     pub fn issues(&self) -> Vec<PimIssue> {
         let mut out = Vec::new();
@@ -1011,6 +1027,28 @@ mod tests {
         let back: CalendarSettings =
             serde_json::from_value(serde_json::to_value(&picked).unwrap()).unwrap();
         assert_eq!(back, picked);
+    }
+
+    /// R14 (ADR 0278 §8): a calendar without a colour is never picked; one
+    /// with a colour keeps what was sent.
+    #[test]
+    fn stored_settings_are_picked_only_with_a_colour() {
+        let no_color = CalendarSettings {
+            color_picked: true,
+            ..CalendarSettings::named("Home")
+        };
+        assert!(!no_color.stored().color_picked);
+        let with_color = CalendarSettings {
+            color: Some("#123456".into()),
+            color_picked: true,
+            ..CalendarSettings::named("Home")
+        };
+        assert!(with_color.clone().stored().color_picked);
+        let server_color = CalendarSettings {
+            color_picked: false,
+            ..with_color
+        };
+        assert!(!server_color.stored().color_picked);
     }
 
     fn meeting() -> EventFields {

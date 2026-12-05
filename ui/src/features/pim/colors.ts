@@ -115,8 +115,10 @@ function isPaletteValue(value: string): boolean {
 /**
  * Whether a calendar's colour counts as picked in Nail (R14, ADR 0278): the
  * user picked it (a palette colour or one typed as "Other colour") and it
- * has a colour at all — a calendar without one is never picked. The core
- * stores `UpdateCalendar` / `CreateCalendar` settings by the same rule.
+ * has a colour at all — a calendar without one is never picked. The core's
+ * rule (`nail_api::pim::CalendarSettings::is_color_picked`, applied by
+ * `UpdateCalendar` / `CreateCalendar`); the `calendar-colors` test vectors pin
+ * this copy to it.
  */
 export function colorPicked(color: string | null, picked: boolean): boolean {
   return color !== null && picked;

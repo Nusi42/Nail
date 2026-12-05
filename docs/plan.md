@@ -2415,6 +2415,28 @@ with every box mixed; UI-state key `exchange.focused-inbox-off` (`UI_STATE_FOCUS
 `CalendarSettings.color_picked` (no migration); `context-menu-key-meta` selects on the viewer's `$os` (Cmd on
 macOS). Theme block `R14 P2`; release notes and changelog items written.
 
+*Status (P1 core mail):* done (ADR 0279). `outbox::entry_message_id` claims the entry's Message-ID; the builders
+take the claimed id. `FolderStatus::keeps_keywords` is learned by one SELECT of each hidden Snoozed folder (an
+EXAMINE without `\*` = unknown); the poll also sweeps when a hidden folder becomes sweepable. The wake-label
+clean-up (`gmail::delete_empty_wake_labels`, `exchange::delete_empty_wake_categories`) waits for a complete listing
+(Gmail `history_id`, Exchange `last_sync_at`). No replay change was needed for two installations waking one
+message: every engine already treats a write for a message that is gone as done (now pinned by tests). The m1b
+draft flakes had two code causes: APPEND dropped `\Draft`, and the server copy's link was written after the copy
+(`composer::record_draft_copy` writes it first). The `mcp_mail` flake was the index still growing; the test now
+waits for a stable total. `ingest::backfill_flowed_previews` runs from `run_maintenance`.
+
+*Status (P2 UI):* done (ADR 0280). Label windows show `tag-states-failed` with every box mixed; Busy / Free carries
+`data-width="content"`; `useKeyLabel()` formats bindings for the viewer's system; the account setup offers the
+Gmail API only when discovery proposed it (the UI writes no Gmail host of its own); Focused Inbox in
+`features/exchange/focusedInbox.ts` through the shared `writeUiState`; `colorPicked` / `formColor` for picked
+colours; e2e helpers `support/pim.ts`, `support/palette.ts`, `sweepEditorLayout`.
+
+*Status (integration):* done. The core stores calendar settings by the one picked-colour rule
+(`CalendarSettings::stored` / `is_color_picked`); the `calendar-colors` test vectors pin the UI's `colorPicked`
+to it; the empty `R14 P2` theme block was removed. Follow-ups in `docs/backlog.md`: the Gmail API choice for
+every new IMAP / POP3 account (generate `GMAIL_API_HOST`), Exchange snooze into a hidden folder that is never
+created, IMAP servers without `PERMANENTFLAGS`, keywords on APPEND; flaky rows for load flakes seen in R14.
+
 ## 11. Later milestones (outline; each gets a detailed section before it starts)
 
 - **M2:** detailed in section 7.

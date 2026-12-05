@@ -1,4 +1,4 @@
-# 0279 — R14 P2: UI follow-ups (Gmail API choice from discovery, content-sized Busy / Free, shared UI-state write)
+# 0280 — R14 P2: UI follow-ups (Gmail API choice from discovery, content-sized Busy / Free, shared UI-state write)
 
 Status: accepted (2026-12-05)
 
@@ -34,5 +34,6 @@ the Focused Inbox action writes the UI state outside a component.
 
 - A Google Workspace domain whose mail discovery cannot place at Google gets no Gmail API choice in the editor;
   generating `GMAIL_API_HOST` into `constants.ts` would allow offering it always (follow-up).
-- The core's `UpdateCalendar` / `CreateCalendar` still store `color_picked` as sent until `nail-core` `pim`
-  applies the same rule (ADR 0278 §8; follow-up for the integration).
+- The core's `UpdateCalendar` / `CreateCalendar` store by the same rule
+  (`nail_api::pim::CalendarSettings::stored` / `is_color_picked`, added at integration); the `calendar-colors`
+  test vectors pin the UI's `colorPicked` to it.

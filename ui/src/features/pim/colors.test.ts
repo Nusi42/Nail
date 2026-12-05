@@ -17,6 +17,7 @@ import {
   EVENT_TINT,
   MIN_COLOR_DISTANCE,
   colorDistance,
+  colorPicked,
   displayColors,
   eventCardDeclarations,
   isCssColor,
@@ -35,7 +36,7 @@ import calendarColorVectors from "../../../../crates/nail-api/fixtures/ts-vector
  */
 const SEED_COLORS = calendarColorVectors.cases
   .filter((c) => c.fn === "seedCalendarColors")
-  .flatMap((c) => c.out)
+  .flatMap((c) => c.out as string[])
   // `#rrggbbaa` (the CalDAV form, opaque) as `#rrggbb`: the contrast checks read six digits.
   .map((c) => c.slice(0, 7));
 
@@ -282,5 +283,18 @@ describe("calendar colours that stay apart (R8, ADR 0251)", () => {
     expect(colorOf(calendars, "server", null)).toBe(displayColors(calendars).get("server"));
     expect(colorOf(calendars, "server", "#123456")).toBe("#123456");
     expect(colorOf(undefined, "server", null)).toBeNull();
+  });
+});
+
+describe("colorPicked", () => {
+  // The core's rule (`CalendarSettings::is_color_picked`, R14 ADR 0278 §8), from the vectors.
+  const cases = calendarColorVectors.cases.filter((c) => c.fn === "colorPicked");
+
+  it("follows the core's rule for every vector", () => {
+    expect(cases.length).toBeGreaterThan(0);
+    for (const c of cases) {
+      const [color, picked] = c.args as [string | null, boolean];
+      expect(colorPicked(color, picked), JSON.stringify(c.args)).toBe(c.out);
+    }
   });
 });

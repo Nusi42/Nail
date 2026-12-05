@@ -8,6 +8,27 @@ decisions behind each change are in [`docs/adr/`](docs/adr/).
 
 ## [Unreleased]
 
+### Fixed — small follow-ups before v1.0, packages (ADRs 0279, 0280)
+
+- Drafts on the server stay drafts: Nail's copy of a saved draft in an IMAP
+  Drafts folder is now uploaded with `\Draft` (APPEND sends every system
+  flag), and the draft's link to its server copy is written before the copy,
+  so other clients and Nail after a sync continue it as a draft.
+- `outbox::entry_message_id` claims the outbox entry's Message-ID; the draft
+  and redirect builders take the claimed id.
+- `nail-proto-imap` `FolderStatus::keeps_keywords` from `PERMANENTFLAGS`; the
+  sync learns it with one SELECT of each hidden Snoozed folder.
+- Each snooze poll deletes empty wake-time Gmail labels and Exchange
+  categories once the account's first full listing has finished.
+- `ingest::backfill_flowed_previews` runs from the search maintenance.
+- The core stores calendar settings by one picked-colour rule
+  (`CalendarSettings::stored`): a calendar without a colour is never
+  picked; test vectors pin the UI's `colorPicked` to it.
+- UI: the account setup offers the Gmail API when discovery proposed it;
+  the Busy / Free select keeps its text's width; `useKeyLabel()` names keys
+  for the viewer's system; the Focused Inbox switch through the shared
+  `writeUiState`.
+
 ### Fixed — small follow-ups before v1.0, contract (ADR 0278)
 
 - Store v34: `outbox.message_id` keeps the first build's `Message-ID`

@@ -2076,5 +2076,26 @@ The contract, integration and review notes of each wave, in short; the ADRs name
   `set_folder_keeps_keywords` / `folder_keeps_keywords`, from IMAP `PERMANENTFLAGS`); the flowed preview backfill
   marker (`flowed_backfill.rs` `flowed_previews_backfilled` / `mark_flowed_previews_backfilled`);
   `CalendarSettings.color_picked`; `nail_api::views::UI_STATE_FOCUSED_INBOX_OFF`; Fluent `tag-states-failed`
-  (`mail-actions.ftl`) and `context-menu-key-meta` selecting on the viewer's `$os` (`menus.ftl`); theme block
-  `R14 P2` in `defaults/theme.kdl`.
+  (`mail-actions.ftl`) and `context-menu-key-meta` selecting on the viewer's `$os` (`menus.ftl`).
+- Core (integrated, ADR 0279): `outbox::entry_message_id` claims the entry's Message-ID; `composer.rs`
+  `build_draft_message` and `rule_mail.rs` `redirect_message` take the claimed `message_id`. `nail-proto-imap`
+  `FolderStatus::keeps_keywords` (`Some(true)` with `\*`, `Some(false)` for a SELECT without it, `None` when no
+  `PERMANENTFLAGS` came or for an EXAMINE without `\*`); the sync stores only `Some` values and opens a hidden
+  Snoozed folder once with SELECT while its support is unknown. `snooze.rs` `sweeps()` reads `folders.keeps_keywords`;
+  `WAKE_LABEL_GRACE_SECS` (24 h) and `is_empty_wake_label` drive `gmail::delete_empty_wake_labels` and
+  `exchange::delete_empty_wake_categories` (each snooze poll, after the account's first full listing). APPEND
+  sends every system flag (`MessageFlags::to_imap`), so a draft copy keeps `\Draft`; `composer::record_draft_copy`
+  writes the draft's link before the local copy. `ingest::backfill_flowed_previews` (from `run_maintenance`
+  after the facts backfill) uses `Store::messages_with_bodies` / `set_message_previews` / `body_rows_after` (the
+  last shared with `messages_missing_facts`). `nail-testkit` mock IMAP: `PermanentFlags` (`Any` | `Listed` |
+  `Omitted`) via `MockImapServer::set_permanent_flags` (SELECT answers by it; EXAMINE sends
+  `PERMANENTFLAGS ()`); `Store::failed_exchange_op_count`.
+- UI (integrated, ADR 0280): `features/mail-actions/tags.ts` `useTargetTags` reports a failed `GetTagStates`
+  (every box mixed). `state/uiState.ts` `writeUiState` (the one cache-first UI-state write; `useSetUiState` wraps
+  it); `features/exchange/focusedInbox.ts` keeps the Focused Inbox switch. `features/menus/keyLabels.ts`
+  `useKeyLabel()`; `chordText` / `keyLabel` take the viewer's `Os`. `features/pim/colors.ts` `colorPicked` and
+  `CalendarDialogs.tsx` `formColor`; the core applies the same rule (`nail_api::pim::CalendarSettings::stored` /
+  `is_color_picked`, in `pim/sources.rs` create / update), pinned by the `calendar-colors` test vectors. The
+  account setup (`widgets/AccountSetup.tsx`, `widgets/forms.tsx`) offers the Gmail API when discovery proposed it.
+  e2e helpers: `support/pim.ts` (`openContactCard`, `setWorkDays`, `ALL_WEEKDAYS`), `support/palette.ts`
+  (`paletteShortcuts`), `support/eventEditor.ts` `sweepEditorLayout`. The empty `R14 P2` theme block was removed.
