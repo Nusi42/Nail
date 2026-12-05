@@ -91,7 +91,18 @@ printing HTML mail as you see it.
   Message-ID, so replies stay in one conversation.
 - **Snoozed mail on IMAP servers** — Nail asks the server whether it keeps
   the keywords that mark snoozed mail before it brings unmarked mail back
-  from the hidden Snoozed folder.
+  from the hidden Snoozed folder. A server that does not say counts as
+  keeping them, as the IMAP standard says.
+- **Snoozes that are never lost** — a snooze is saved together with the
+  change that hides the message, so a message snoozed just before Nail
+  closes, or while Nail checks the snoozed mail, keeps its time and the
+  folder it returns to.
+- **Snoozing Exchange mail** — snoozing a message of an Exchange account
+  works: Nail creates the hidden Snoozed folder on the server when it is
+  missing. See [junk, snooze and notifications](junk-snooze-notifications.md).
+- **Labels go along** — mail copied or moved to another account keeps its
+  tags, as that account stores them: keywords on IMAP servers that keep
+  them, labels on Gmail, categories on Exchange.
 - **Two computers waking one message** — when two installations bring the
   same snoozed message back at once, neither shows a failed operation.
 - **No pile of snooze labels** — the Gmail labels and Exchange categories
@@ -109,10 +120,13 @@ printing HTML mail as you see it.
   event editor fits at every window width.
 - **Cmd on a Mac** — shortcuts name the Command key "Cmd" on macOS, also
   in the browser when Nail runs on another computer.
-- **Gmail API in the server settings** — when Nail proposes the Gmail API
-  for an address, the account setup's server editor offers it as a
-  protocol beside IMAP and POP3, so you can switch back to it after
-  editing the servers.
+- **Gmail API in the server settings** — the account setup's server
+  editor offers the Gmail API as a protocol beside IMAP and POP3 for every
+  new account, also for a Google Workspace address Nail could not place,
+  so you can switch to it, or back to it after editing the servers.
+- **Exchange calendars have a heading** — the calendar list names the
+  group of an Exchange account's calendars, and its **Add to …** button,
+  after the account.
 - **Focused Inbox remembered** — the Focused Inbox switch of each Exchange
   account stays as you set it after a restart.
 - **Your own calendar colours** — a colour you pick in Nail, from the

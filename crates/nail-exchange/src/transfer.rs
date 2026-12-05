@@ -388,6 +388,18 @@ mod tests {
         assert_eq!(*gmail_ok.writes.lock().unwrap(), ["delete", "append"]);
     }
 
+    /// R15 (ADR 0281): an engine without hidden folders refuses the
+    /// Snoozed folder instead of creating a visible one.
+    #[tokio::test]
+    async fn hidden_folders_are_unsupported_by_default() {
+        let err = Fake::default()
+            .hidden_folder(None, "Snoozed", true)
+            .await
+            .unwrap_err();
+        assert_eq!(err.code, ErrorCode::Unsupported);
+        assert!(!err.retryable);
+    }
+
     #[tokio::test]
     async fn a_gone_source_copies_nothing() {
         let exchange = Fake::default();

@@ -98,9 +98,160 @@ pub fn retain_user_tags(tags: &mut Vec<String>) {
     tags.retain(|tag| !is_system_keyword(tag));
 }
 
+/// Whether `name` can be sent as an IMAP keyword: a non-empty atom of
+/// printable ASCII without the characters IMAP reserves, not a system flag
+/// (`flag-keyword`, RFC 9051 §9). The one rule for the IMAP client's
+/// keyword checks and for [`carried_tags`].
+#[must_use]
+pub fn is_imap_keyword(name: &str) -> bool {
+    !name.is_empty()
+        && !name.starts_with('\\')
+        && name.bytes().all(|b| {
+            b.is_ascii_graphic()
+                && !matches!(b, b'(' | b')' | b'{' | b'%' | b'*' | b'"' | b'\\' | b']')
+        })
+}
+
+/// How the account a message is copied or moved into stores its tags (R15,
+/// ADR 0281), for [`carried_tags`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TagTarget {
+    /// An IMAP folder: the tags travel as keywords of the `APPEND`.
+    /// `keeps_keywords` is the target folder's recorded keyword support
+    /// (`nail_store` `folder_keeps_keywords`; `None` = not known, which
+    /// counts as keeping them, as RFC 3501 assumes without `PERMANENTFLAGS`).
+    Imap {
+        /// `Some(false)`: only the keywords the server listed persist.
+        keeps_keywords: Option<bool>,
+    },
+    /// A Gmail account: each tag becomes a user label of that name.
+    Gmail,
+    /// An Exchange account: each tag becomes a category of that name.
+    Exchange,
+}
+
+/// The tags a message takes along into another account (R15, ADR 0281):
+/// its user tags (never a system keyword, [`is_system_keyword`]), each once
+/// (ASCII case-insensitively, the first spelling wins), in order, as the
+/// target can store them: an IMAP target only takes valid keywords
+/// ([`is_imap_keyword`]) and none where it keeps only the keywords it
+/// listed (`keeps_keywords: Some(false)`); a Gmail target no name of a
+/// system label (`gmail::system::ALL`).
+pub fn carried_tags<I, S>(keywords: I, target: TagTarget) -> Vec<String>
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    if target
+        == (TagTarget::Imap {
+            keeps_keywords: Some(false),
+        })
+    {
+        return Vec::new();
+    }
+    let mut out: Vec<String> = Vec::new();
+    for tag in user_tags(keywords) {
+        let tag = tag.as_ref();
+        let storable = match target {
+            TagTarget::Imap { .. } => is_imap_keyword(tag),
+            TagTarget::Gmail => {
+                !tag.trim().is_empty()
+                    && !crate::gmail::system::ALL
+                        .iter()
+                        .any(|system| system.eq_ignore_ascii_case(tag))
+            }
+            TagTarget::Exchange => !tag.trim().is_empty(),
+        };
+        if storable && !out.iter().any(|t| t.eq_ignore_ascii_case(tag)) {
+            out.push(tag.to_owned());
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn imap_keywords_are_atoms_and_never_system_flags() {
+        assert!(is_imap_keyword("$Label1"));
+        assert!(is_imap_keyword("project-x"));
+        for bad in [
+            "",
+            "two words",
+            "(x",
+            "a\"b",
+            "\\Seen",
+            "ümlaut",
+            "x]",
+            "a*",
+            "a%",
+            "{1}",
+        ] {
+            assert!(!is_imap_keyword(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn carried_tags_drop_system_keywords_and_repeats() {
+        let keywords = [
+            "work",
+            "$Junk",
+            "Later",
+            "$NailSnoozeUntil-1767225600",
+            "$Snoozed",
+            "WORK",
+            "$Forwarded",
+        ];
+        for target in [
+            TagTarget::Imap {
+                keeps_keywords: Some(true),
+            },
+            TagTarget::Imap {
+                keeps_keywords: None,
+            },
+            TagTarget::Gmail,
+            TagTarget::Exchange,
+        ] {
+            assert_eq!(
+                carried_tags(keywords, target),
+                ["work", "Later"],
+                "{target:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn carried_tags_follow_what_the_target_stores() {
+        let keywords = ["two words", "inbox", "Starred", "Team", " "];
+        assert_eq!(
+            carried_tags(
+                keywords,
+                TagTarget::Imap {
+                    keeps_keywords: Some(true)
+                }
+            ),
+            ["inbox", "Starred", "Team"]
+        );
+        assert_eq!(
+            carried_tags(
+                keywords,
+                TagTarget::Imap {
+                    keeps_keywords: Some(false)
+                }
+            ),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            carried_tags(keywords, TagTarget::Gmail),
+            ["two words", "Team"]
+        );
+        assert_eq!(
+            carried_tags(keywords, TagTarget::Exchange),
+            ["two words", "inbox", "Starred", "Team"]
+        );
+    }
 
     #[test]
     fn junk_verdicts_and_message_state_are_system_keywords() {

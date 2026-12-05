@@ -2484,6 +2484,13 @@ Gates: no snooze lost across a stop; Exchange snoozes work against the mock serv
 `PERMANENTFLAGS` get the sweep; tags survive a cross-account copy and move; the Exchange calendar group has its name;
 the e2e flakes have a found cause; every suite green.
 
+*Status (contract):* done (ADR 0281). The snooze-restart flake reproduced without the R14 queue wait (28 of 128
+parallel runs): the snooze poll forgot a snooze whose record was stored before its hiding writes were queued; the
+wake folder is lost, and on a server that drops keywords the mail stays hidden. P1 makes snoozing one store
+transaction. `carried_tags` / `TagTarget` and `is_imap_keyword` in `nail_api::keywords`;
+`ExchangeMailEngine::hidden_folder` slot; `GMAIL_API_HOST` generated into `constants.ts`. Release notes and
+changelog items written.
+
 ## 11. Later milestones (outline; each gets a detailed section before it starts)
 
 - **M2:** detailed in section 7.

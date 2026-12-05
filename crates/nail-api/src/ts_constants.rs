@@ -268,6 +268,11 @@ fn mail(c: Constants) -> Result<Constants, serde_json::Error> {
         &["MailProtocol", "TlsMode"],
     )?
     .add(
+        "GMAIL_API_HOST",
+        "The Gmail API's host (`gmail::GMAIL_API_HOST`): the server editor offers it for every new IMAP / POP3 account (R15, ADR 0281).",
+        &crate::gmail::GMAIL_API_HOST,
+    )?
+    .add(
         "MAX_MAIL_ACTION_TARGETS",
         "Most rows one `ApplyMailAction` / `ResolveMailTargets` may name one by one (`explicit_target_count`; a whole list is one `list` target).",
         &mail_actions::MAX_MAIL_ACTION_TARGETS,

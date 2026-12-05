@@ -31,7 +31,7 @@ impl Flag {
     /// non-ASCII characters) or that start with `\`.
     pub fn keyword(name: impl Into<String>) -> Result<Self> {
         let name = name.into();
-        if is_valid_keyword(&name) {
+        if nail_api::keywords::is_imap_keyword(&name) {
             Ok(Self::Keyword(name))
         } else {
             Err(ImapError::InvalidArgument(format!(
@@ -55,21 +55,12 @@ impl Flag {
     /// Checks a flag built without [`Flag::keyword`].
     pub(crate) fn validate(&self) -> Result<()> {
         match self {
-            Self::Keyword(name) if !is_valid_keyword(name) => Err(ImapError::InvalidArgument(
-                format!("{name:?} is not a valid IMAP keyword"),
-            )),
+            Self::Keyword(name) if !nail_api::keywords::is_imap_keyword(name) => Err(
+                ImapError::InvalidArgument(format!("{name:?} is not a valid IMAP keyword")),
+            ),
             _ => Ok(()),
         }
     }
-}
-
-fn is_valid_keyword(name: &str) -> bool {
-    !name.is_empty()
-        && !name.starts_with('\\')
-        && name.bytes().all(|b| {
-            b.is_ascii_graphic()
-                && !matches!(b, b'(' | b')' | b'{' | b'%' | b'*' | b'"' | b'\\' | b']')
-        })
 }
 
 /// The flags of one message on the server: system flags, `\Deleted` and

@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import type { DiscoveredAccount, IncomingServer } from "../api/generated";
+import { GMAIL_API_HOST } from "../api/generated/constants";
 import { securityDemoBySender } from "../features/security/mock";
 import { createEnv, onPlatform, renderNode, widget, type Env } from "../test/harness";
 import { accountProblems, newIdentity, parseAuthservIds } from "./AccountSettings";
@@ -38,7 +39,7 @@ function expectFooterRoles(footer: HTMLElement, roles: readonly string[]): void 
 const GMAIL_PROPOSAL: IncomingServer = {
   protocol: "gmail",
   server: {
-    host: "gmail.googleapis.com",
+    host: GMAIL_API_HOST,
     port: 443,
     tls: "implicit",
     auth: {
@@ -569,7 +570,7 @@ describe("account-settings", () => {
     const personal = must(env.transport.data.accountsConfig.accounts[0]);
     personal.incoming = {
       protocol: "gmail",
-      server: { ...personal.incoming.server, host: "gmail.googleapis.com", port: 443 },
+      server: { ...personal.incoming.server, host: GMAIL_API_HOST, port: 443 },
       options: { poll_interval_secs: null, max_poll_interval_secs: null },
     };
     expect(protocolChoices(personal.incoming).map((c) => c.value)).toEqual(["gmail"]);

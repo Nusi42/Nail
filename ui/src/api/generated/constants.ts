@@ -301,6 +301,9 @@ export const INVITATION_RESPONSE_VALUES = ["accept","tentative","decline"] as co
 /** The default port of each protocol for each TLS mode (`default_port`). */
 export const DEFAULT_PORTS = {"ews":{"implicit":443,"plaintext":80,"starttls":80},"gmail":{"implicit":443,"plaintext":80,"starttls":80},"graph":{"implicit":443,"plaintext":80,"starttls":80},"imap":{"implicit":993,"plaintext":143,"starttls":143},"pop3":{"implicit":995,"plaintext":110,"starttls":110},"smtp":{"implicit":465,"plaintext":587,"starttls":587}} as const satisfies Readonly<Record<MailProtocol, Readonly<Record<TlsMode, number>>>>;
 
+/** The Gmail API's host (`gmail::GMAIL_API_HOST`): the server editor offers it for every new IMAP / POP3 account (R15, ADR 0281). */
+export const GMAIL_API_HOST = "gmail.googleapis.com" as const;
+
 /** Most rows one `ApplyMailAction` / `ResolveMailTargets` may name one by one (`explicit_target_count`; a whole list is one `list` target). */
 export const MAX_MAIL_ACTION_TARGETS = 4096 as const;
 

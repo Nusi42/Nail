@@ -8,6 +8,23 @@ decisions behind each change are in [`docs/adr/`](docs/adr/).
 
 ## [Unreleased]
 
+### Fixed — follow-ups that touch data, contract (ADR 0281)
+
+- Found the cause of the snooze-restart flake: a snooze stored its record
+  before it queued the writes that hide the message, so a snooze poll in
+  between (or a stop) took the message for one another installation woke
+  and forgot the snooze; its wake folder was lost, and on a server that
+  drops keywords the message stayed in the hidden folder. Snoozing becomes
+  one store transaction, as waking is.
+- `nail_api::keywords::carried_tags` / `TagTarget`: the one rule for the
+  tags a copied or moved message takes into another account (user tags
+  only, as the target stores them); `is_imap_keyword` is the one IMAP
+  keyword check (the IMAP client uses it).
+- `ExchangeMailEngine::hidden_folder`: the slot for the hidden
+  Snoozed folder on Exchange (Graph and EWS).
+- `GMAIL_API_HOST` is generated into `constants.ts`; the UI mock and tests
+  use it.
+
 ### Fixed — small follow-ups before v1.0, packages (ADRs 0279, 0280)
 
 - Drafts on the server stay drafts: Nail's copy of a saved draft in an IMAP

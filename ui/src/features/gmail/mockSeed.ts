@@ -10,6 +10,7 @@
  * calls it from `createMockData`; tests call it themselves).
  */
 import type { GmailCategory, GmailLabel, Identity, MessageSummary } from "../../api/generated";
+import { GMAIL_API_HOST } from "../../api/generated/constants";
 import { mockBody, type MockData } from "../../api/mockData";
 import { categoryLabel, CATEGORIES } from "./model";
 
@@ -178,7 +179,7 @@ export function seedGmailDemo(data: MockData, options: { now?: number } = {}): v
     incoming: {
       protocol: "gmail",
       server: {
-        host: "gmail.googleapis.com",
+        host: GMAIL_API_HOST,
         port: 443,
         tls: "implicit",
         auth: {

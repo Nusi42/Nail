@@ -231,6 +231,30 @@ pub trait ExchangeMailEngine: Send + Sync + fmt::Debug {
         })
     }
 
+    /// Nail's hidden top-level mail folder `name` (the Snoozed folder, R15,
+    /// ADR 0281): the remote id of the hidden top-level folder of that
+    /// display name (compared case-insensitively, as Exchange does), which
+    /// may be another installation's; when there is none and `create`, a new
+    /// one created hidden (Graph `isHidden: true`, EWS `PR_ATTR_HIDDEN`), and
+    /// a create that loses a race to another installation answers the
+    /// folder that won; `None` when there is none and not `create`. A
+    /// visible folder of that name is the user's and never used: a create
+    /// then fails with `Conflict`. Default: `unsupported`.
+    fn hidden_folder<'a>(
+        &'a self,
+        mailbox: Option<&'a str>,
+        name: &'a str,
+        create: bool,
+    ) -> BoxFuture<'a, Result<Option<String>, EngineError>> {
+        let _ = (mailbox, name, create);
+        Box::pin(async {
+            Err(EngineError::permanent(
+                crate::ErrorCode::Unsupported,
+                "this Exchange engine cannot keep hidden folders",
+            ))
+        })
+    }
+
     /// Only the header section of a message (folder sync policies "headers
     /// only" / "recent N days", M4c). Default: the whole MIME, cut after the
     /// header section; Graph and EWS ask the server for the headers only.

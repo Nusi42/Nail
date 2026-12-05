@@ -43,6 +43,7 @@
   "PLUGIN_COMMAND_SURFACE_VALUES": ["list","reader","composer","global"],
   "INVITATION_RESPONSE_VALUES": ["accept","tentative","decline"],
   "DEFAULT_PORTS": {"ews":{"implicit":443,"plaintext":80,"starttls":80},"gmail":{"implicit":443,"plaintext":80,"starttls":80},"graph":{"implicit":443,"plaintext":80,"starttls":80},"imap":{"implicit":993,"plaintext":143,"starttls":143},"pop3":{"implicit":995,"plaintext":110,"starttls":110},"smtp":{"implicit":465,"plaintext":587,"starttls":587}},
+  "GMAIL_API_HOST": "gmail.googleapis.com",
   "MAX_MAIL_ACTION_TARGETS": 4096,
   "PERMANENT_DELETE_ROLES": ["trash","junk"],
   "MAIL_UNDO_SECS": 3600,

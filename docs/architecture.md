@@ -2099,3 +2099,12 @@ The contract, integration and review notes of each wave, in short; the ADRs name
   account setup (`widgets/AccountSetup.tsx`, `widgets/forms.tsx`) offers the Gmail API when discovery proposed it.
   e2e helpers: `support/pim.ts` (`openContactCard`, `setWorkDays`, `ALL_WEEKDAYS`), `support/palette.ts`
   (`paletteShortcuts`), `support/eventEditor.ts` `sweepEditorLayout`. The empty `R14 P2` theme block was removed.
+
+### R15
+
+- Contract (ADR 0281): the snooze-restart flake was a race in the code (records stored before the hiding writes
+  were queued; a poll in between forgot the snooze), so snoozing becomes one store transaction like
+  `Store::wake_snoozed`. `nail_api::keywords::carried_tags` / `TagTarget` (the tags a copied or moved message takes
+  into another account) and `is_imap_keyword` (the one IMAP keyword check, used by `nail-proto-imap` `flags.rs`);
+  `ExchangeMailEngine::hidden_folder` (the hidden Snoozed folder on Graph / EWS, default `unsupported`);
+  `GMAIL_API_HOST` in the generated `constants.ts`.
