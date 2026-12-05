@@ -8,6 +8,36 @@ decisions behind each change are in [`docs/adr/`](docs/adr/).
 
 ## [Unreleased]
 
+### Fixed — follow-ups that touch data, packages (ADRs 0282, 0283)
+
+- Snoozes survive any stop: `Store::snooze_hidden` and `apply_mail_batch_part`
+  (`MailBatchPlan::snoozes`) store the snooze records in the transaction that
+  queues the hiding writes (`triage::snooze_in_tx`); `SnoozeScheduler::plan`
+  plans without saving and `Service::snooze_now` holds the scheduler lock up
+  to the commit. A failed part or a repeated snooze no longer deletes an
+  existing snooze.
+- Exchange mail can be snoozed: `nail_exchange::engine_glue::hidden_folder`
+  finds or creates the hidden Snoozed folder (Graph `isHidden`, EWS
+  `PR_ATTR_HIDDEN`); `exchange/snoozed.rs` records it, each sync pass looks it
+  up, and the folder tree skips hidden folders. Wake-time keywords are written
+  as Exchange categories.
+- A `SELECT` without `PERMANENTFLAGS` counts as keeping keywords (RFC 3501);
+  an `EXAMINE` without it stays unknown.
+- Tags travel with mail into other accounts: `RemoteWrite::Append` and
+  `transfer()` carry them; IMAP `APPEND` sends them as keywords, Gmail as
+  labels (created when missing), Graph and EWS as categories.
+- `ListPimSources` lists `exchange:<account>` for each Exchange account.
+- The server editor offers the Gmail API for every new account
+  (`gmailIncoming`); calendar groups are named after their account when the
+  source gives no name.
+- A query invalidated while its first fetch runs reads again
+  (`invalidateWhileLoading`): a contact card that opened while mail arrived
+  missed the new mail.
+- e2e under load: the groups close question test waits for the created
+  group's editor (`slowAnswers` holds the core's answer), the recent-mail test
+  waits until the account follows its inbox (`waitUntilWorkWatches`), and the
+  window sweep uses `openMail` and a sweep-step deadline for theme creation.
+
 ### Fixed — follow-ups that touch data, contract (ADR 0281)
 
 - Found the cause of the snooze-restart flake: a snooze stored its record

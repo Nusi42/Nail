@@ -40,10 +40,8 @@ The Google test account and the Outlook.com account in "Real-account and real-se
 
 | Item | What is missing | Source | Size |
 | --- | --- | --- | --- |
+| Tags on moves inside an Exchange account and on rule copies | Mail moved between two mailboxes of one Exchange account (`ExchangeMailEngine::move_to_mailbox`) carries no tags; only moves and copies into another account do. A rule's copy into a Gmail or Exchange folder is stored only locally: only IMAP targets queue an `AppendMessage`. | plan.md R15 follow-ups (ADR 0282) | S |
 | Tag line facts of headers-only rows | Headers-only rows (and encrypted mail) show an unknown attachment count until the body arrives; IMAP `BODYSTRUCTURE` and the Graph / EWS attachment and meeting fields would fill it from the server's structure. | plan.md R12 follow-ups (ADR 0272) | M |
-| Exchange snooze folder | Snoozing an Exchange message fails against the mock Graph server ("the target folder is not an Exchange folder"): nothing creates the hidden Snoozed folder on Exchange (IMAP has `ensure_snoozed_folder`). Check against a real server. | plan.md R14 follow-ups (ADR 0279) | S |
-| IMAP servers without `PERMANENTFLAGS` | A server that sends no `PERMANENTFLAGS` on SELECT leaves `keeps_keywords` unknown: the sync repeats one SELECT of the hidden Snoozed folder at every sync and the sweep never runs there. RFC 3501 suggests assuming all flags persist in that case. | plan.md R14 follow-ups (ADR 0279) | S |
-| Keywords on APPEND | APPEND carries only system flags, not keywords (tags), so mail copied or moved between accounts loses its tags. | plan.md R14 follow-ups (ADR 0279) | S |
 
 ## Rules, search and junk
 
@@ -64,7 +62,6 @@ The Google test account and the Outlook.com account in "Real-account and real-se
 | Schedule inbox | Schedule-inbox items are acknowledged, not applied (servers that only fill the inbox would need it). | plan.md M3b follow-ups (ADR 0068) | M |
 | Occurrence answers | Answering an occurrence from the invitation card needs the event in a calendar. | plan.md M3b follow-ups | S |
 | Exchange calendars | Exchange calendars cannot be created or renamed from Nail. | plan.md M3c follow-ups (ADR 0077) | M |
-| Exchange calendar group name | The calendar list shows the Exchange account's group with an empty heading and an "Add to " button label: `ListPimSources` lists no source for an Exchange account (`exchange:<account>`), so `CalendarList` has no source to name (the UI's mock data has one). List the account's source in the core, or name the group by its account. | plan.md R14 review | S |
 | EWS series time zones | EWS series in zones without a Windows id. | plan.md M3c follow-ups (ADR 0074) | M |
 | Series outside the window | No periodic re-read of series outside the calendar window. | plan.md M3c follow-ups | S |
 | Graph meeting creates | `MeetingSend::None` on Graph creates. | plan.md M3c follow-ups (ADR 0073) | S |
@@ -74,11 +71,11 @@ The Google test account and the Outlook.com account in "Real-account and real-se
 
 | Item | What is missing | Source | Size |
 | --- | --- | --- | --- |
+| Exchange Snoozed folder lookup | Each Exchange sync pass lists the folders once more while an account has no Snoozed folder record yet (one request per pass). | plan.md R15 follow-ups (ADR 0282) | S |
 | Gmail listing | Raw messages of a listing are fetched one by one (no headers-only policy for Gmail). (check) | plan.md M3b follow-ups (ADR 0067) | M |
 | Gmail drafts | `drafts.update` / `drafts.send` are unused. | plan.md M3b follow-ups (ADR 0067) | M |
 | Gmail batched writes | `threads.modify` and batched `messages.trash` are unused. | plan.md P3 deferrals | S |
 | Request limits across engines | No per-user request limiting across engines. | plan.md M3b follow-ups | M |
-| Gmail API for every new account | The account setup's server editor offers the Gmail API only when discovery proposed it; generating `GMAIL_API_HOST` (`nail_api::gmail`) into `constants.ts` would let it offer the Gmail API for every new IMAP / POP3 account (e.g. a Google Workspace domain discovery cannot place). | plan.md R14 follow-ups (ADR 0280) | S |
 | Exchange sign-in and discovery | Autodiscover with a password or another Windows account; SCP lookup. | plan.md M3c follow-ups (ADR 0075) | M |
 | Exchange delegate rights | Delegate rights (`GetDelegate`) are not shown in the UI. | plan.md M3c follow-ups | M |
 | Discovery hardening | DNSSEC-validated SRV, a public-suffix list, DNS TXT discovery paths (needs a TXT lookup in `nail-discovery`). | plan.md "Carried items not in M2", M3a follow-ups | M |
@@ -87,12 +84,14 @@ The Google test account and the Outlook.com account in "Real-account and real-se
 
 | Item | What is missing | Source | Size |
 | --- | --- | --- | --- |
+| Inbox before the first full pass | An IMAP account shows online before its first full sync pass ends, and new inbox mail waits for the whole pass (about 12 s under load). Sync the inbox first, or show a syncing state. | plan.md R15 follow-ups (ADR 0283) | S |
 | Replay and sync loop | Replay and sync stay sequenced in one loop (the replay connection only keeps the main connection's mailbox). | plan.md M2c follow-ups (ADR 0048) | M |
 
 ## Windows, dialogs, settings and layout
 
 | Item | What is missing | Source | Size |
 | --- | --- | --- | --- |
+| Events during a first fetch | TanStack Query does not cancel a query's first fetch on `invalidateQueries`, so an event that arrives during it is lost. Only the PIM handler uses `invalidateWhileLoading` (`features/pim/queries.ts`); move it to a shared place and use it for every event-driven invalidation (e.g. `refreshMail` in `App.tsx`). Also: `createNow` in the contact groups window clears the New group field when the answer arrives, dropping text typed meanwhile; and `DuplicateTheme` takes 1.3–4 s under load (0.2 s quiet). | plan.md R15 follow-ups (ADR 0283) | S |
 | Remaining fields on the shared picker | Plug-in folder-picker nodes, Gmail's parent label, Exchange shared-mailbox address and room lists, the composer's From and the scheduling attendee field. | plan.md R3 deferrals (ADR 0228) | M |
 | Appearance preview | Appearance has no live preview before Save. | plan.md R6 follow-ups (ADR 0242) | M |
 | Window close hook | A `beforeClose` hook in the window layer instead of the composer's session-sync close guard; a time-out for a pop-out page that never answers the OS close request. (check) | plan.md M5c follow-ups (ADR 0122) | M |
@@ -192,9 +191,8 @@ The Google test account and the Outlook.com account in "Real-account and real-se
 | Licences window visual | A visual screen of the third-party licences window once a test build carries the list. | plan.md R11 follow-ups | S |
 | OS-level desktop checks | The OS notification look, the tray's OS menu and `contextmenu` after Shift+F10 in WebView2 are not checked automatically. | plan.md M2c, M4b follow-ups | M |
 | Exchange move race | A deterministic mock hook for the Exchange move race: the mock Graph server needs a hook that runs between two requests (e.g. move a message after one folder's listing), which it does not have yet. | plan.md M5c follow-ups (ADR 0120) | S |
-| Flaky: snoozes across restarts | `nail-core` `tests/snooze_restart.rs` `pending_snoozes_survive_restarts_and_wake_on_time` failed once under parallel load in the R14 contract stage and once in the R14 review fixes (right after the restart the second snooze was not listed: its message row was missing). The test now stops the first installation only once its queue has finished the moves; whether a snooze can be lost when Nail closes while its move is still in flight is not yet checked. | plan.md R14 follow-ups | S |
-| Flaky: e2e under sweep load | Seen once each next to the long sweep specs, passing alone: `r13-p2-fixes` "groups close question" and "recent mail on an open contact card follows new mail" (30 s wait), `a11y-windows` high-contrast theme editor step. | plan.md R14 follow-ups | S |
 | Flaky: connection-log step | e2e `a11y-windows` connection-log step timed out under heavy load once (passes alone). Not reproduced in R11: the sweep passed 30 of 30 runs and three full suites beside 8 and 16 busy cores (`scripts/stress.mjs`); the sweep's own run-outs came from its axe scans, which now have their own budget (ADR 0271). | memory r6-status | S |
+| Flaky: settings save under load | e2e `a11y-windows` Gmail step: after `syncAccount` the shared `saveSettings` waits 5 s for the save bar to close after `UpdateAccount`; beside 16 busy threads it failed about 5 times (it awaits store calls and `reconcile_pim_sources`). Several specs still open a fresh server with `page.goto` and a 5 s wait for rows instead of `openMail` (`accounts`, `composer`, `p2-quickwin`, `p3-actions`, `r1-live-search`, `search-threads`, `support/compose.ts`). | plan.md R15 follow-ups (ADR 0283) | S |
 | Flaky: notification texts test | `app/src-tauri` `tests::notification_texts_are_rendered` hangs about once in 500 runs with 32 copies beside 24 busy cores (R11, `scripts/stress.mjs`). The test body finishes and the service is dropped; the hang is in removing the test's temporary data directory (`TempDir` drop): a directory enumeration after the last entry was deleted waits in the kernel (thread state Executive, no CPU) for over ten minutes. A plain program creating and removing similar trees 9 600 times under the same load never hung. Next: a kernel stack (WinDbg / Process Explorer) of a hung copy. | plan.md R8 follow-ups (ADR 0255), ADR 0271 | S |
 | Flaky: Exchange categories test | `nail-core` `tests/exchange.rs` `categories_automatic_replies_and_rooms` failed once on a machine about 5x slower. Not reproduced in R11: 160 runs of the whole binary, 16 copies at once beside 16 busy cores (each run 70–90 s instead of 16 s). One copy lost another test to the OS (`WSAENOBUFS` binding a mock server), not this one. | memory r5-status, ADR 0271 | S |
 | Flaky: lost start-up asset | Under full parallel e2e load a start-up module request of `nail serve` (`assets/app-*.js`) failed once with status -1, so the app never started and `openMail` timed out (`m5c`, `m5b`, `r7-p3-views` once each; they pass alone). Not reproduced in R11 (three full suites beside 8 and 16 busy cores). Sockets in TIME_WAIT stayed below 1 200 (no port exhaustion); a likely link is the OS running out of socket buffers (`ERR_NO_BUFFER_SPACE` / `WSAENOBUFS`, seen once in R11 in a Rust test under extreme load). The same symptom once in the R11 integration's full e2e run without extra load: `p1-windows` "scheduling" found no message rows after 30 s in `openMail`; it passed 5 of 5 alone (its trace was overwritten by the reruns). | plan.md R8 follow-ups, ADR 0271 | S |

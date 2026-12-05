@@ -1,4 +1,4 @@
-# 0282 — R15 P2: Gmail API for every new account, Exchange calendar group names, e2e flakes under load
+# 0283 — R15 P2: Gmail API for every new account, Exchange calendar group names, e2e flakes under load
 
 Status: accepted (2026-12-05)
 

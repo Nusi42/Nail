@@ -401,7 +401,8 @@ crates/nail-exchange   Exchange common layer (WP93, ADR 0075): autodiscover/ (v2
                        focus, rules, oof, events, tasks, contacts, rooms, text, time, windows_zones = IANA → Windows ids
                        for EWS writes; ADR 0078), texts.rs (exchange-autodiscover-*,
                        -signin-*, -rule-reason-*, -oof-note-*, -pim-reason-*); feature `testing` = MockAutodiscoverServer
-                       (multi-host, Basic / scripted Negotiate, request log)
+                       (multi-host, Basic / scripted Negotiate, request log); engine_glue.rs hidden_folder (the
+                       hidden Snoozed folder: find or create, ADR 0282); transfer.rs (cross-account copies with tags)
 crates/nail-compose    composer: MIME (mail-builder), Markdown (comrak), CSS inlining, quoting (ADR 0023)
 crates/nail-rules      rules engine: conditions, actions → planned queue ops with inverses, dry runs (ADR 0024)
 crates/nail-mcp        MCP server (rmcp): Streamable HTTP on loopback, grants, audit; McpData trait +
@@ -484,7 +485,8 @@ crates/nail-core       Service: routes requests; owns store, search index, accou
                        engines (Graph / EWS, SSPI), TestAccount, Autodiscover in DiscoverAccount, sync.rs the engine
                        task (mail per folder, ExchangeExecutor replay, Exchange queue, Graph polling / EWS streaming),
                        settings.rs (categories, automatic replies, rule placement as inbox rules, vacation mapping),
-                       pim.rs (`exchange:<account>` source, ExchangeReplayer: meetings through the meeting APIs));
+                       pim.rs (`exchange:<account>` source, ExchangeReplayer: meetings through the meeting APIs),
+                       snoozed.rs (the server Snoozed folder record, ADR 0282));
                        `focus:` (search filter, rules' message view);
                        M4a (ADRs 0079, 0084): agents.rs (confirmations, policies, plug-in activity; the one
                        StoreBroker `confirmation_broker`; `actor_writes` / `actor_write` = plug-in writes through
@@ -2108,3 +2110,23 @@ The contract, integration and review notes of each wave, in short; the ADRs name
   into another account) and `is_imap_keyword` (the one IMAP keyword check, used by `nail-proto-imap` `flags.rs`);
   `ExchangeMailEngine::hidden_folder` (the hidden Snoozed folder on Graph / EWS, default `unsupported`);
   `GMAIL_API_HOST` in the generated `constants.ts`.
+- Core (integrated, ADR 0282): snoozing is one store transaction — `nail-triage` `SnoozeScheduler::plan` (no save) /
+  `take`; `Service::snooze_now` holds the scheduler lock from the plan to the commit; `triage::snooze_in_tx` is
+  shared by `Store::snooze_hidden` (the `SnoozeMessages` request) and `apply_mail_batch_part`
+  (`MailBatchPlan::snoozes`, `NewSnooze`). Exchange Snoozed folder: `nail_exchange::engine_glue::hidden_folder` (find
+  or create; Graph `includeHiddenFolders` / `isHidden`, EWS shallow `FindFolder` / `PR_ATTR_HIDDEN`);
+  `nail-core` `exchange/snoozed.rs` records the server folder on the first replayed move and looks it up each sync
+  pass; the EWS folder tree skips hidden folders, and the folder tree sync keeps the marked Snoozed folder's record.
+  Wake-time keywords go to Exchange as categories. `nail-proto-imap`: a SELECT without `PERMANENTFLAGS` keeps
+  keywords (`Some(true)`), an EXAMINE without it stays `None`. Tags across accounts: `RemoteWrite::Append { tags }`
+  and `nail_exchange::transfer::transfer(…, tags)`; IMAP APPEND sends `carried_tags` as keywords (none where a folder
+  keeps only listed keywords), Gmail creates missing labels, Graph / EWS write categories. `pim/sources.rs` lists
+  `exchange:<account>` (named after the account). Mock EWS: `FindFolder`, `CreateFolder`, test helper
+  `parent_folder`. Tests: `tests/snooze_restart.rs` (`a_snooze_survives_a_stop_at_each_step`, polls during snoozes),
+  `tests/tags_across_accounts.rs`, `tests/exchange.rs` (snooze round trips for Graph and EWS).
+- UI (integrated, ADR 0283): the account setup always offers the Gmail API (`withSetupProtocol`, `gmailIncoming`
+  with `GMAIL_API_HOST`). `CalendarGroup` carries `sourceId` / `accountId`; `sourceName(t, source, id, account?)`
+  falls back to the account's name. `features/pim/queries.ts` `invalidateWhileLoading` cancels a query's first
+  fetch before invalidating (the PIM event handler). e2e helpers: `support/slowCore.ts` `slowAnswers` (hold the
+  core's answer to a request), `support/mailArrival.ts` `waitUntilWorkWatches` / `deliverFromGrace`, `support/pim.ts`
+  `recentMailButton`.

@@ -56,6 +56,17 @@ impl Answering {
     fn asked(&self) -> Vec<String> {
         self.asked.lock().unwrap().clone()
     }
+
+    /// Waits at most 10 s until the client was asked `count` questions.
+    async fn asked_at_least(&self, count: usize) {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while self.asked.lock().unwrap().len() < count {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+    }
 }
 
 impl ClientHandler for Answering {
@@ -106,16 +117,21 @@ fn spawn_call<H: ClientHandler>(
     tokio::spawn(async move { call(&client, name, args).await })
 }
 
-/// Calls a tool in a task and waits until its confirmation is raised and,
-/// a moment later, still pending (no answer decided it).
+/// Calls a tool in a task and waits until its confirmation is raised, the
+/// client was asked its `asked`-th question (the form is sent after the
+/// confirmation is raised) and, a moment after the answer, the confirmation
+/// is still pending (no answer decided it).
 async fn still_pending<H: ClientHandler>(
     env: &crate::common::Env,
     client: &Arc<RunningService<RoleClient, H>>,
+    answering: &Answering,
+    asked: usize,
     name: &'static str,
     args: Value,
 ) -> (tokio::task::JoinHandle<CallToolResult>, Confirmation) {
     let waiting = spawn_call(client, name, args);
     let confirmation = pending(&env.store).await;
+    answering.asked_at_least(asked).await;
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(
         env.store.get_confirmation(&confirmation.id).unwrap().state,
@@ -749,6 +765,8 @@ async fn elicitation_in_a_session_approves_sends_but_never_deletes() {
     let (waiting, confirmation) = still_pending(
         &env,
         &client,
+        &answering,
+        2,
         "delete_messages",
         json!({"message_ids": ["m1"]}),
     )
@@ -773,8 +791,15 @@ async fn declining_the_form_leaves_the_decision_to_nail() {
             .await
             .unwrap(),
     );
-    let (waiting, confirmation) =
-        still_pending(&env, &client, "send_message", json!({"draft_id": "d1"})).await;
+    let (waiting, confirmation) = still_pending(
+        &env,
+        &client,
+        &answering,
+        1,
+        "send_message",
+        json!({"draft_id": "d1"}),
+    )
+    .await;
     assert_eq!(answering.asked().len(), 1);
     decide(&env.store, &confirmation, true);
     let sent = finished(waiting).await;
@@ -784,6 +809,8 @@ async fn declining_the_form_leaves_the_decision_to_nail() {
     let (waiting, confirmation) = still_pending(
         &env,
         &client,
+        &answering,
+        2,
         "delete_messages",
         json!({"message_ids": ["m1"]}),
     )
@@ -797,8 +824,15 @@ async fn declining_the_form_leaves_the_decision_to_nail() {
     let (id, token) = create_client(&env.store, "Modern").await;
     grant(&env.store, &id, &[McpScope::Send], &["work"]).await;
     let stateless = Arc::new(connect_stateless(answering.clone(), env.server.url(), &token).await);
-    let (waiting, confirmation) =
-        still_pending(&env, &stateless, "send_message", json!({"draft_id": "d1"})).await;
+    let (waiting, confirmation) = still_pending(
+        &env,
+        &stateless,
+        &answering,
+        3,
+        "send_message",
+        json!({"draft_id": "d1"}),
+    )
+    .await;
     assert_eq!(answering.asked().len(), 3);
     decide(&env.store, &confirmation, false);
     let denied = finished(waiting).await;

@@ -67,7 +67,7 @@ printing HTML mail as you see it.
 - **Flowed text you send** — a long line with a lone `--` no longer
   reads as the start of a signature in other mail programs.
 - **Recent mail on a contact card** — the list of recent mail updates when
-  new mail arrives.
+  new mail arrives, also when it arrives while the card is still loading.
 - **Two kinds of Select all** — the command that selects the messages of a
   list is now called **Select all in list**, apart from **Select all**,
   which selects a text field's text.

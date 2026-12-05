@@ -639,6 +639,13 @@ Budgets of the Playwright suite (`e2e/support/budget.ts`):
 - The desktop app's windows: an OS window for a pop-out takes seconds on a
   busy machine; wait for it with the spec's pop-out timeout, not the 5 s
   default.
+- A fresh server's first load waits `FIRST_LOAD_TIMEOUT`: open the app with
+  `openMail`, not `page.goto` and the 5 s default. Mail delivered while an
+  IMAP account still runs its first sync pass waits for the whole pass; wait
+  with `waitUntilWorkWatches` (`e2e/support/mailArrival.ts`) first.
+- A step that must hold while the core has not answered yet holds that answer
+  back on every run with `slowAnswers` (`e2e/support/slowCore.ts`), so the
+  state in between is checked each time instead of only under load.
 
 ### Installer, portable zip and SBOMs (ADR 0040)
 

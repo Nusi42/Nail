@@ -2491,6 +2491,25 @@ transaction. `carried_tags` / `TagTarget` and `is_imap_keyword` in `nail_api::ke
 `ExchangeMailEngine::hidden_folder` slot; `GMAIL_API_HOST` generated into `constants.ts`. Release notes and
 changelog items written.
 
+*Status (P1 core):* done (ADR 0282). Snooze records are stored in the transaction that queues their hiding writes
+(`triage::snooze_in_tx` via `Store::snooze_hidden` and `MailBatchPlan::snoozes`); the R14 queue wait in
+`snooze_restart` is gone, and `a_snooze_survives_a_stop_at_each_step` stops Nail at each step. Exchange snoozes find
+or create the hidden Snoozed folder (Graph `isHidden`, EWS `PR_ATTR_HIDDEN`); wake times go to Exchange as
+categories. A SELECT without `PERMANENTFLAGS` keeps keywords. Tags travel with moved and copied mail (IMAP keywords,
+Gmail labels, Exchange categories). `ListPimSources` lists `exchange:<account>`.
+
+*Status (P2 UI and e2e):* done (ADR 0283). The server editor offers the Gmail API for every new account; calendar
+groups fall back to the account's name. The three load flakes had causes: the groups test read the New group field
+before the core answered (now held back on every run with `slowAnswers`); the contact card missed mail announced
+during its first `Search` (TanStack Query keeps a first fetch on invalidate; `invalidateWhileLoading` fixes it) and
+mail delivered during start-up waited for the first sync pass (`waitUntilWorkWatches`); the sweep's first load
+waited 5 s and `DuplicateTheme` took up to 4 s under load (sweep-step deadline).
+
+*Status (integration):* done. Follow-ups in `docs/backlog.md`: tags on moves inside one Exchange account and on rule
+copies into Gmail / Exchange; the extra Exchange folder listing while no Snoozed folder record exists; inbox before
+the first full pass; a shared `invalidateWhileLoading` for every event-driven invalidation (and the groups field
+nit, `DuplicateTheme` latency); the settings save under load and specs still opening with a 5 s wait.
+
 ## 11. Later milestones (outline; each gets a detailed section before it starts)
 
 - **M2:** detailed in section 7.

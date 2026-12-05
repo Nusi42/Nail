@@ -164,8 +164,9 @@ of `gmail.com` or `googlemail.com`, or of a domain whose mail Google
 hosts (Google Workspace): **Add account** proposes "Gmail through the
 Gmail API" first and you sign in with Google. After **Edit server
 settings** the **Protocol** choice offers the Gmail API beside IMAP and POP3
-whenever Nail proposed it. Details for `accounts.kdl`
-are in the [accounts reference](accounts-reference.md#gmail-gmail).
+for every new account; without a proposal it fills in the Gmail API server
+and Google sign-in. Details for `accounts.kdl` are in the
+[accounts reference](accounts-reference.md#gmail-gmail).
 
 - **New mail** is fetched by asking Gmail for changes regularly (there is
   no push for desktop programs): every `poll-interval` seconds while things

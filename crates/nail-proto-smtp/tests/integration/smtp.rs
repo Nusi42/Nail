@@ -27,7 +27,9 @@ fn plain_config(server: &MockSmtpServer) -> SmtpConfig {
 }
 
 fn tls_config(server: &MockSmtpServer, tls: TlsMode) -> SmtpConfig {
-    SmtpConfig::new("localhost")
+    // The loopback address, not `localhost`: on Windows a connect to `::1`,
+    // where nothing listens, retries for about 2 s before 127.0.0.1 is tried.
+    SmtpConfig::new("127.0.0.1")
         .with_port(server.port())
         .with_tls(tls)
         .with_trust(TlsTrust::CustomRoots(vec![

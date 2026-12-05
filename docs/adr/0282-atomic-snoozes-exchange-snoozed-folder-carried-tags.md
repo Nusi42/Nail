@@ -1,4 +1,4 @@
-# 0282 — Atomic snoozes, the Exchange Snoozed folder and carried tags (R15 core)
+# 0282 — R15 P1: atomic snoozes, the Exchange Snoozed folder and carried tags
 
 Status: accepted (2026-12-05)
 
