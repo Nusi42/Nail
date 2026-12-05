@@ -35,9 +35,10 @@
 //! Local snoozes set before R12 get their keyword at the first poll after
 //! a start ([`untagged_snoozes`]). The sweep returns only mail with
 //! neither the keyword nor a local snooze, and only where the server keeps
-//! keywords (IMAP: some message in the hidden folder carries one; Gmail
-//! and Exchange always); a snooze whose message another installation woke
-//! (it left the hidden folder) is forgotten rather than followed.
+//! keywords (IMAP: the folder's `PERMANENTFLAGS` lists `\*`, recorded by
+//! the sync, R14 / ADR 0278; Gmail and Exchange always); a snooze whose
+//! message another installation woke (it left the hidden folder) is
+//! forgotten rather than followed.
 
 use std::sync::{Arc, Mutex};
 
@@ -102,6 +103,9 @@ pub(crate) struct SnoozeCtl {
     scheduler: Mutex<Option<Scheduler>>,
     /// Look for messages stranded in the hidden folder at the next poll.
     sweep: std::sync::atomic::AtomicBool,
+    /// The hidden folders the sweep may read, as of the last poll (R14,
+    /// ADR 0278): one the sync newly learns keeps keywords is swept then.
+    sweepable: Mutex<std::collections::HashSet<FolderId>>,
     /// A snooze changed: the wake task recomputes its deadline.
     pub(crate) wake: Notify,
 }
@@ -306,7 +310,7 @@ impl Service {
             .await?;
         let count = plan.woken.len();
         self.woke(plan, true).await?;
-        if forgot {
+        if forgot || self.newly_sweepable().await? {
             self.inner
                 .snooze
                 .sweep
@@ -323,7 +327,35 @@ impl Service {
         } else {
             0
         };
+        self.delete_empty_wake_labels().await;
         Ok(count + swept)
+    }
+
+    /// Queues the delete of the Gmail labels and Exchange categories of
+    /// past wake times that no stored message carries any more (R14, ADR
+    /// 0278, [`is_empty_wake_label`]). Any installation may do it.
+    async fn delete_empty_wake_labels(&self) {
+        let now = self.triage_now();
+        for account in self.inner.accounts.config().accounts {
+            let deleted = match account.incoming {
+                IncomingServer::Gmail { .. } => {
+                    crate::gmail::delete_empty_wake_labels(self, &account.id, now).await
+                }
+                IncomingServer::Exchange { .. } => {
+                    crate::exchange::delete_empty_wake_categories(self, &account.id, now).await
+                }
+                _ => continue,
+            };
+            match deleted {
+                Ok(0) => {}
+                Ok(count) => {
+                    tracing::info!(account = %account.id, count, "removing empty wake-time labels");
+                }
+                Err(err) => {
+                    tracing::warn!(account = %account.id, %err, "cannot remove empty wake-time labels");
+                }
+            }
+        }
     }
 
     /// Adds the wake-time keyword to local snoozes whose message lacks it
@@ -345,6 +377,30 @@ impl Service {
         Ok(count)
     }
 
+    /// Whether a hidden Snoozed folder became one the sweep may read since
+    /// the last poll (R14, ADR 0278: the sync learned from `PERMANENTFLAGS`
+    /// that the server keeps keywords there, or the folder is new).
+    async fn newly_sweepable(&self) -> Result<bool> {
+        self.blocking(|service| {
+            let store = service.store();
+            let config = service.inner.accounts.config();
+            let mut now = std::collections::HashSet::new();
+            for account in store.list_accounts()? {
+                let imap = is_imap(&config, &account.id);
+                for folder in store.snoozed_folders_of(&account.id)? {
+                    if sweeps(imap, store.folder_keeps_keywords(&folder)?) {
+                        now.insert(folder);
+                    }
+                }
+            }
+            let mut known = lock(&service.inner.snooze.sweepable);
+            let new = now.iter().any(|f| !known.contains(f));
+            *known = now;
+            Ok(new)
+        })
+        .await
+    }
+
     /// Returns messages stranded in the hidden Snoozed folders (no snooze
     /// record, no wake-time keyword, no queued write) to their account's
     /// Inbox, where the server keeps keywords ([`stray_snoozes`]).
@@ -355,12 +411,12 @@ impl Service {
                 let config = service.inner.accounts.config();
                 let mut out = Vec::new();
                 for account in store.list_accounts()? {
-                    let imap = config
-                        .account(&account.id)
-                        .is_some_and(|a| matches!(a.incoming, IncomingServer::Imap { .. }));
+                    let imap = is_imap(&config, &account.id);
                     let mut lost = Vec::new();
                     for folder in store.snoozed_folders_of(&account.id)? {
-                        lost.extend(stray_snoozes(&store.hidden_folder_messages(&folder)?, imap));
+                        if sweeps(imap, store.folder_keeps_keywords(&folder)?) {
+                            lost.extend(stray_snoozes(&store.hidden_folder_messages(&folder)?));
+                        }
                     }
                     if !lost.is_empty() {
                         out.push((account.id, lost));
@@ -592,21 +648,40 @@ fn untagged_snoozes(store: &Store, scheduler: &Scheduler) -> Result<Vec<TriageOp
     Ok(ops)
 }
 
+/// How long a Gmail label / Exchange category of a wake time stays after
+/// that time (R14, ADR 0278): the grace covers wake writes of an
+/// installation that was offline and has not replayed yet.
+pub(crate) const WAKE_LABEL_GRACE_SECS: i64 = 24 * 60 * 60;
+
+/// Whether a label or category named `name` that `total` stored messages
+/// carry is an empty wake-time one at `now` (R14, ADR 0278): its name
+/// parses as a wake-time keyword, its time lies more than
+/// [`WAKE_LABEL_GRACE_SECS`] in the past, and no message carries it.
+pub(crate) fn is_empty_wake_label(name: &str, total: u32, now: i64) -> bool {
+    total == 0
+        && parse_snooze_until_keyword(name)
+            .is_some_and(|until| until.saturating_add(WAKE_LABEL_GRACE_SECS) < now)
+}
+
+/// Whether `account` receives over IMAP.
+fn is_imap(config: &nail_api::AccountsConfig, account: &AccountId) -> bool {
+    config
+        .account(account)
+        .is_some_and(|a| matches!(a.incoming, IncomingServer::Imap { .. }))
+}
+
+/// Whether the sweep may return mail from a hidden Snoozed folder (R14,
+/// ADR 0278): only where the server keeps keywords, else another
+/// installation's snooze could not be told from a lost one. Gmail and
+/// Exchange always keep them; an IMAP folder only when its
+/// `PERMANENTFLAGS` listed `\*` (`keeps_keywords`, recorded by the sync).
+fn sweeps(imap: bool, keeps_keywords: Option<bool>) -> bool {
+    !imap || keeps_keywords == Some(true)
+}
+
 /// The messages of a hidden folder the sweep returns to the Inbox: no
-/// local snooze, no wake-time keyword, no queued write. On an IMAP server
-/// only when the folder shows that the server keeps keywords (a message
-/// carries `$Snoozed` or a wake time); elsewhere another installation's
-/// snooze could not be told from a lost one, so nothing is returned.
-fn stray_snoozes(messages: &[HiddenMessage], imap: bool) -> Vec<MessageId> {
-    let keeps_keywords = !imap
-        || messages.iter().any(|m| {
-            m.keywords.iter().any(|k| {
-                k.eq_ignore_ascii_case(SNOOZE_KEYWORD) || parse_snooze_until_keyword(k).is_some()
-            })
-        });
-    if !keeps_keywords {
-        return Vec::new();
-    }
+/// local snooze, no wake-time keyword, no queued write.
+fn stray_snoozes(messages: &[HiddenMessage]) -> Vec<MessageId> {
     messages
         .iter()
         .filter(|m| {
@@ -666,5 +741,60 @@ pub(crate) async fn run_snoozes(service: Service) {
             () = tokio::time::sleep(wait) => {}
             () = service.inner.snooze.wake.notified() => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn hidden(id: &str, keywords: &[&str], snoozed_until: Option<i64>) -> HiddenMessage {
+        HiddenMessage {
+            id: id.into(),
+            account_id: "acct".into(),
+            rfc_message_id: None,
+            keywords: keywords.iter().map(|k| (*k).to_owned()).collect(),
+            snoozed_until,
+            waiting: false,
+        }
+    }
+
+    #[test]
+    fn wake_labels_are_empty_a_day_after_their_time_without_messages() {
+        let until = 1_900_000_000;
+        let name = nail_api::triage::snooze_until_keyword(until);
+        let after = until + WAKE_LABEL_GRACE_SECS;
+        assert!(is_empty_wake_label(&name, 0, after + 1));
+        assert!(!is_empty_wake_label(&name, 0, after), "within the grace");
+        assert!(
+            !is_empty_wake_label(&name, 1, after + 1),
+            "a message has it"
+        );
+        assert!(!is_empty_wake_label("Receipts", 0, after + 1));
+        assert!(!is_empty_wake_label("$NailSnoozeUntil-x", 0, after + 1));
+    }
+
+    #[test]
+    fn imap_sweeps_only_where_permanent_flags_listed_any_keyword() {
+        assert!(sweeps(true, Some(true)));
+        assert!(!sweeps(true, Some(false)), "listed keywords only");
+        assert!(!sweeps(true, None), "not reported");
+        // Gmail and Exchange always keep keywords.
+        assert!(sweeps(false, None));
+        assert!(sweeps(false, Some(false)));
+    }
+
+    #[test]
+    fn strays_have_no_snooze_no_wake_time_and_no_queued_write() {
+        let wake = nail_api::triage::snooze_until_keyword(2_000_000_000);
+        let mut queued = hidden("queued", &[], None);
+        queued.waiting = true;
+        let messages = [
+            hidden("lost", &[SNOOZE_KEYWORD], None),
+            hidden("mine", &[SNOOZE_KEYWORD], Some(10)),
+            hidden("other", &[SNOOZE_KEYWORD, &wake], None),
+            queued,
+        ];
+        assert_eq!(stray_snoozes(&messages), [MessageId::from("lost")]);
     }
 }

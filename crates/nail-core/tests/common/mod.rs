@@ -391,6 +391,25 @@ impl Multi {
             .collect()
     }
 
+    /// The flags of the message with `subject` in `mailbox` of the IMAP
+    /// `account` on its mock server, `None` when there is none.
+    pub(crate) fn server_flags_of(
+        &self,
+        account: &str,
+        mailbox: &str,
+        subject: &str,
+    ) -> Option<Vec<String>> {
+        self.control(
+            "imap-messages",
+            &json!({ "account": account, "mailbox": mailbox }),
+        )
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["subject"] == subject)
+        .map(json_flags)
+    }
+
     /// The subjects in `mailbox` of the IMAP `account` on its mock server.
     pub(crate) fn server_subjects(&self, account: &str, mailbox: &str) -> Vec<String> {
         self.control(
@@ -770,4 +789,17 @@ pub(crate) async fn assert_nothing_to_place(service: &Service, plugin: &nail_api
         }
         other => panic!("{other:?}"),
     }
+}
+
+/// The `flags` of a message as the mock IMAP server's `imap-messages`
+/// control lists it.
+pub(crate) fn json_flags(message: &Value) -> Vec<String> {
+    message["flags"]
+        .as_array()
+        .map(|f| {
+            f.iter()
+                .filter_map(|f| f.as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default()
 }

@@ -283,13 +283,15 @@ impl Service {
     }
 
     /// The bytes of a queued redirect: the original with `Resent-*` headers
-    /// and the loop marker; the envelope goes to the draft's recipients only.
+    /// (`Resent-Message-ID` = `message_id`, the outbox entry's stored id,
+    /// ADR 0278) and the loop marker; the envelope goes to the draft's
+    /// recipients only.
     pub(crate) async fn redirect_message(
         &self,
         draft: &Draft,
         identity: &Identity,
         message: &MessageId,
-        seed: &[u8],
+        message_id: &str,
     ) -> Result<OutgoingMessage> {
         let original = draft.attachments.first().ok_or_else(|| {
             ApiError::internal(format!("the redirect of {message} lost its original"))
@@ -298,7 +300,6 @@ impl Service {
         let blobs = self.inner.blobs.clone();
         let raw = tokio::task::spawn_blocking(move || blobs.get(&hash)).await??;
         let recipients: Vec<String> = draft.to.iter().map(|a| a.email.trim().to_owned()).collect();
-        let message_id = nail_compose::new_message_id(&identity.email, seed);
         let date = chrono::Local::now().to_rfc2822();
         let raw = nail_compose::resent_message(
             &raw,
@@ -306,7 +307,7 @@ impl Service {
             &recipients,
             MessageMeta {
                 date: &date,
-                message_id: &message_id,
+                message_id,
             },
         );
         Ok(OutgoingMessage {
@@ -315,7 +316,7 @@ impl Service {
                 to: recipients,
             },
             raw,
-            message_id,
+            message_id: message_id.to_owned(),
         })
     }
 }

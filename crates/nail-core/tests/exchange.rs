@@ -2135,3 +2135,94 @@ async fn a_wait_on_endless_progress_still_ends() {
     )
     .await;
 }
+
+/// R14 (ADR 0278): the snooze sweep deletes the categories of wake times
+/// more than a day past that no message carries; a category a message
+/// still carries, and one of a recent wake time, stay. A delete that finds
+/// its category gone (another installation's clean-up; here the first
+/// `DELETE` answers 404) is done, not failed.
+#[tokio::test(flavor = "multi_thread")]
+async fn empty_wake_time_categories_are_deleted() {
+    let now = chrono::Utc::now().timestamp();
+    let until = nail_api::triage::snooze_until_keyword;
+    let (old, older, carried, recent) = (
+        until(now - 3 * 86_400),
+        until(now - 4 * 86_400),
+        until(now - 2 * 86_400),
+        until(now - 3600),
+    );
+    let env = setup_with(false, "", |graph, _| {
+        graph.with_mailbox(None, |m, ids| {
+            for name in [&old, &older, &carried, &recent] {
+                m.categories.push(serde_json::json!({
+                    "id": ids.make("cat"),
+                    "displayName": name,
+                    "color": "preset0",
+                }));
+            }
+            let inbox = m
+                .folders
+                .values()
+                .find(|f| f.name == "Inbox")
+                .map(|f| f.id.clone())
+                .unwrap();
+            let message = m
+                .messages
+                .values_mut()
+                .find(|msg| msg.folder == inbox)
+                .unwrap();
+            message.categories.push(carried.clone());
+        });
+        graph.inject(
+            InjectedError::not_found()
+                .method("DELETE")
+                .on("masterCategories/"),
+        );
+    })
+    .await;
+    graph_synced(&env.service).await;
+    let on_server = |name: &str| {
+        env.graph.with_mailbox(None, |m, _| {
+            m.categories.iter().any(|c| c["displayName"] == name)
+        })
+    };
+    let listed = || async {
+        match env
+            .service
+            .handle(Request::ListExchangeCategories {
+                account_id: AccountId::new(GRAPH),
+            })
+            .await
+        {
+            Response::ExchangeCategories { categories, .. } => {
+                categories.into_iter().map(|c| c.name).collect::<Vec<_>>()
+            }
+            other => panic!("{other:?}"),
+        }
+    };
+    eventually(
+        "both empty old wake-time categories are deleted",
+        || async {
+            let names = listed().await;
+            !names.contains(&old) && !names.contains(&older)
+        },
+    )
+    .await;
+    let failed = || {
+        env.service
+            .store()
+            .failed_exchange_op_count(&AccountId::new(GRAPH))
+            .unwrap()
+    };
+    // One delete went through; the other found its category "gone".
+    eventually("the deletes replayed", || async {
+        on_server(&old) != on_server(&older)
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert!(on_server(&carried), "a message carries it");
+    assert!(on_server(&recent), "within the grace");
+    assert!(listed().await.contains(&carried));
+    assert_eq!(failed(), 0, "a delete of a category already gone is done");
+    env.service.shutdown().await;
+}

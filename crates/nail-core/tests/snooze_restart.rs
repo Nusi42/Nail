@@ -11,6 +11,11 @@
 //! their own data against the same mock IMAP server) never wake each
 //! other's snoozed mail early: each keeps the other's snoozes hidden until
 //! their time, follows a new time, and the mail comes back once.
+//!
+//! R14 (ADR 0278): the sweep returns stray mail only where the server's
+//! `PERMANENTFLAGS` lists `\*`; a wake write for a message the other
+//! installation already brought back counts as done (no failed operation in
+//! either queue).
 
 #![cfg(test)]
 
@@ -24,6 +29,8 @@ use nail_api::triage::SnoozedMessage;
 use nail_api::{AccountId, Folder, FolderId, FolderRole, MessageId, Request, Response};
 use nail_core::demo::{DemoMulti, MULTI_WORK_ID, start_demo_multi};
 use nail_core::{Service, ServiceOptions};
+use nail_store::OpState;
+use nail_testkit::PermanentFlags;
 use pretty_assertions::assert_eq;
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -86,15 +93,10 @@ impl Fixture {
         messages
             .iter()
             .map(|m| {
-                let flags = m["flags"]
-                    .as_array()
-                    .map(|f| {
-                        f.iter()
-                            .filter_map(|f| f.as_str().map(str::to_owned))
-                            .collect()
-                    })
-                    .unwrap_or_default();
-                (m["subject"].as_str().unwrap_or_default().to_owned(), flags)
+                (
+                    m["subject"].as_str().unwrap_or_default().to_owned(),
+                    common::json_flags(m),
+                )
             })
             .collect()
     }
@@ -400,6 +402,23 @@ async fn nothing_snoozed_and_back_once(
     for subject in subjects {
         assert_eq!(f.server_copies("INBOX", subject).len(), 1, "{subject}");
     }
+    for service in services {
+        no_failed_operation(service).await;
+    }
+}
+
+/// Every queued write of `service` was replayed and none failed (R14, ADR
+/// 0278: a wake write for mail the other installation moved is done).
+async fn no_failed_operation(service: &Service) {
+    eventually("the queue is replayed", || async {
+        let store = service.store();
+        [OpState::Pending, OpState::InFlight]
+            .into_iter()
+            .all(|state| store.list_ops(Some(state)).unwrap().is_empty())
+    })
+    .await;
+    let failed = service.store().list_ops(Some(OpState::Failed)).unwrap();
+    assert!(failed.is_empty(), "failed operations: {failed:?}");
 }
 
 /// R12 (ADR 0272): installation A snoozes mail; installation B on the same
@@ -677,4 +696,150 @@ async fn older_snoozes_get_their_wake_time_after_a_restart() {
     );
     a.shutdown().await;
     b.shutdown().await;
+}
+
+/// R14 (ADR 0278): B was not running when A woke its snooze; B starts with
+/// the server out of reach, wakes the same message from its own record and
+/// replays the wake writes once the server is back. The message is no
+/// longer in the hidden folder: the writes are done, not failed, and it is
+/// in the server's Inbox once.
+#[tokio::test]
+async fn a_wake_the_other_installation_did_first_is_done() {
+    let f = Fixture::new().await;
+    let (data_b, config_b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (a, mut mail) = installation_with_mail(&f).await;
+    let first = mail.remove(0);
+    let t1 = f.now() + 3600;
+    snooze(&a, &first.id, t1, None).await;
+    let b = f.open_in(&data_b, &config_b);
+    eventually("B follows A's snooze", || async {
+        sync_now(&b).await;
+        snoozed_subjects(&b).await == [(first.subject.clone(), t1)]
+    })
+    .await;
+    b.shutdown().await;
+    drop(b);
+
+    f.demo.clock.advance(3601);
+    eventually("A brought it back on the server", || async {
+        f.server_copies("INBOX", &first.subject).len() == 1
+            && f.server_copies("Snoozed", &first.subject).is_empty()
+    })
+    .await;
+    no_failed_operation(&a).await;
+
+    f.demo.work.set_offline(true);
+    let b = f.open_in(&data_b, &config_b);
+    eventually("B wakes it from its own record", || async {
+        snoozed(&b).await.is_empty()
+    })
+    .await;
+    assert!(
+        !b.store()
+            .list_ops(Some(OpState::Pending))
+            .unwrap()
+            .is_empty(),
+        "B's wake writes wait for the server"
+    );
+    f.demo.work.set_offline(false);
+    no_failed_operation(&b).await;
+    sync_now(&b).await;
+    assert_eq!(f.server_copies("INBOX", &first.subject).len(), 1);
+    assert_eq!(
+        f.server_copies("Snoozed", &first.subject),
+        Vec::<Vec<String>>::new()
+    );
+    nothing_snoozed_and_back_once(&f, [&a, &b], [&first.subject, &first.subject]).await;
+    a.shutdown().await;
+    b.shutdown().await;
+}
+
+/// The id of the hidden Snoozed folder `service` snoozes into.
+async fn hidden_folder(service: &Service) -> FolderId {
+    let id = snoozed(service).await.remove(0).message.folder_id;
+    assert!(!folders(service).await.iter().any(|f| f.id == id), "hidden");
+    id
+}
+
+/// Stray mail (`$Snoozed` but no wake time, no local snooze) in the hidden
+/// folder of a server whose `SELECT` answers `flags`: whether the sweep
+/// after a restart returns it to the Inbox, and the keyword support the
+/// sync recorded for the folder.
+async fn stray_mail_with(flags: PermanentFlags) -> (bool, Option<bool>) {
+    let f = Fixture::new().await;
+    f.demo.work.set_permanent_flags(flags);
+    let (a, mut mail) = installation_with_mail(&f).await;
+    let first = mail.remove(0);
+    snooze(&a, &first.id, f.now() + 3600, None).await;
+    eventually("the snooze is on the server", || async {
+        f.server_copies("Snoozed", &first.subject).len() == 1
+    })
+    .await;
+    f.demo
+        .control(
+            "imap-deliver",
+            &json!({
+                "mailbox": "Snoozed",
+                "flags": ["$Snoozed"],
+                "raw": "From: Ann <ann@example.org>\nTo: someone@example.com\nSubject: Stray snooze\nMessage-ID: <stray-snooze@example.org>\nDate: Thu, 03 Sep 2026 10:00:00 +0000\n\nStray.\n",
+            }),
+        )
+        .unwrap();
+    let hidden = hidden_folder(&a).await;
+    eventually("the stray mail synced into the hidden folder", || async {
+        sync_now(&a).await;
+        messages(&a, &hidden).await.len() == 2
+            || f.server_copies("INBOX", "Stray snooze").len() == 1
+    })
+    .await;
+    // One more sync: the hidden folder's keyword support is learned.
+    sync_now(&a).await;
+    let keeps = a.store().folder_keeps_keywords(&hidden).unwrap();
+    a.shutdown().await;
+    drop(a);
+
+    let a = f.open();
+    inbox_with(&a, 14).await;
+    // Give the sweep a few polls.
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let returned = f.server_copies("INBOX", "Stray snooze").len() == 1;
+    assert_eq!(
+        f.server_copies("Snoozed", "Stray snooze").len(),
+        usize::from(!returned)
+    );
+    assert_eq!(
+        f.server_copies("Snoozed", &first.subject).len(),
+        1,
+        "the real snooze stays"
+    );
+    a.shutdown().await;
+    (returned, keeps)
+}
+
+/// R14 (ADR 0278): `PERMANENTFLAGS` with `\*`: the server keeps keywords,
+/// so stray mail comes back.
+#[tokio::test]
+async fn stray_mail_returns_where_the_server_keeps_any_keyword() {
+    assert_eq!(
+        stray_mail_with(PermanentFlags::Any).await,
+        (true, Some(true))
+    );
+}
+
+/// R14 (ADR 0278): only listed keywords persist (a new wake time would be
+/// lost), so another installation's snooze cannot be told from a lost one:
+/// nothing comes back.
+#[tokio::test]
+async fn stray_mail_stays_where_the_server_keeps_only_listed_keywords() {
+    let listed = PermanentFlags::Listed(vec!["$Snoozed".to_owned()]);
+    assert_eq!(stray_mail_with(listed).await, (false, Some(false)));
+}
+
+/// R14 (ADR 0278): no `PERMANENTFLAGS` at all: unknown, nothing comes back.
+#[tokio::test]
+async fn stray_mail_stays_where_the_server_reports_no_permanent_flags() {
+    assert_eq!(
+        stray_mail_with(PermanentFlags::Omitted).await,
+        (false, None)
+    );
 }

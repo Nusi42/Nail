@@ -50,7 +50,7 @@ pub use corpus::{
 };
 pub use imap::{
     ClientId, MessageFault, MockCapabilities, MockImapConfig, MockImapServer, MockServerError,
-    MockTls,
+    MockTls, PermanentFlags,
 };
 pub use mailstore::{
     FlagUpdate, MailStore, Mailbox, MailboxError, NO_FLAGS, StoreOutcome, StoredFlags,

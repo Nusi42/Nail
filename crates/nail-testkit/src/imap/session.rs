@@ -17,7 +17,7 @@ use tokio::sync::watch;
 use super::command::{self, FetchItem, Section, SequenceSet, Token};
 use super::deflate::DeflateIo;
 use super::encode::{number_list, number_set, push_envelope, push_literal, push_string};
-use super::{Control, MessageFault, MockImapConfig, MockTls};
+use super::{Control, MessageFault, MockImapConfig, MockTls, PermanentFlags};
 use crate::mailstore::{FlagUpdate, MailStore, Mailbox, MailboxError, StoredFlags, StoredMessage};
 use crate::tls::TestTls;
 
@@ -946,14 +946,19 @@ impl Session {
             return Ok(no("[NONEXISTENT] no such mailbox"));
         };
         self.changes.borrow_and_update();
-        let permanent = if read_only {
-            String::new()
-        } else {
-            format!("{SYSTEM_FLAGS} \\*")
+        let permanent = match (read_only, self.shared.control.permanent_flags()) {
+            (_, PermanentFlags::Omitted) => String::new(),
+            (true, _) => "* OK [PERMANENTFLAGS ()] read-only\r\n".to_owned(),
+            (false, PermanentFlags::Any) => {
+                format!("* OK [PERMANENTFLAGS ({SYSTEM_FLAGS} \\*)] flags\r\n")
+            }
+            (false, PermanentFlags::Listed(keywords)) => format!(
+                "* OK [PERMANENTFLAGS ({SYSTEM_FLAGS} {})] flags\r\n",
+                keywords.join(" ")
+            ),
         };
         let mut out = format!(
-            "* FLAGS ({SYSTEM_FLAGS})\r\n* {} EXISTS\r\n* 0 RECENT\r\n\
-             * OK [PERMANENTFLAGS ({permanent})] flags\r\n\
+            "* FLAGS ({SYSTEM_FLAGS})\r\n* {} EXISTS\r\n* 0 RECENT\r\n{permanent}\
              * OK [UIDVALIDITY {}] UIDs valid\r\n* OK [UIDNEXT {}] predicted next UID\r\n",
             mailbox.messages.len(),
             mailbox.uid_validity,

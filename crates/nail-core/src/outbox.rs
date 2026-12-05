@@ -512,26 +512,28 @@ impl Service {
         let (account, identity) = self
             .identity(&draft.identity_id)
             .map_err(EngineError::from)?;
-        let seed = entry.id.as_str().as_bytes();
         let message = match &draft.automatic {
             Some(AutomaticMail::Redirect { message_id }) => {
-                self.redirect_message(&draft, &identity, message_id, seed)
+                let own_id = self.entry_message_id(entry, &identity).await?;
+                self.redirect_message(&draft, &identity, message_id, &own_id)
                     .await
             }
             Some(AutomaticMail::AutocryptSetup | AutomaticMail::Itip) => {
                 self.prepared_message(&draft, &identity).await
             }
             // Headers the plug-ins' before-send hooks added (M4a).
-            _ => self
-                .build_draft_message(&draft, &identity, seed)
-                .await
-                .map(|mut message| {
-                    let headers = self.plugin_headers(&entry.draft_id);
-                    if !headers.is_empty() {
-                        message.raw = crate::agents::add_headers(&message.raw, &headers);
-                    }
-                    message
-                }),
+            _ => {
+                let own_id = self.entry_message_id(entry, &identity).await?;
+                self.build_draft_message(&draft, &identity, &own_id)
+                    .await
+                    .map(|mut message| {
+                        let headers = self.plugin_headers(&entry.draft_id);
+                        if !headers.is_empty() {
+                            message.raw = crate::agents::add_headers(&message.raw, &headers);
+                        }
+                        message
+                    })
+            }
         }
         .map_err(EngineError::from)?;
         // The Autocrypt header, signing and encryption (M2a). Redirects,
@@ -569,6 +571,23 @@ impl Service {
             messages,
             server_copy,
         })
+    }
+
+    /// The `Message-ID` of an entry's message (R14, ADR 0278): the one the
+    /// first build stored with the entry, else a new one, which is stored;
+    /// so every copy and every retry of the entry carries one id.
+    async fn entry_message_id(
+        &self,
+        entry: &OutboxEntry,
+        identity: &Identity,
+    ) -> Result<String, EngineError> {
+        let candidate = nail_compose::new_message_id(&identity.email, entry.id.as_str().as_bytes());
+        let id = entry.id.clone();
+        self.inner
+            .store
+            .call(move |s| s.claim_outbox_message_id(&id, &candidate))
+            .await
+            .map_err(|e| EngineError::from(crate::CoreError::from(e)))
     }
 
     /// Builds the message and submits the copies of it that did not go out

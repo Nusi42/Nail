@@ -260,23 +260,28 @@ async fn read_tools_answer_like_the_core_and_hide_what_the_grant_leaves_out() {
     let limited = work_grant(&newsletters, &[McpScope::Read]);
     let work = m.client("Work", limited).await;
 
-    // `search_messages` pages through the core's hits.
-    let hits = call(
-        &all,
-        "search_messages",
-        json!({"query": "Nightingale", "limit": 2}),
-    )
+    // `search_messages` pages through the core's hits. R14: only the work
+    // Inbox is known to be synced here; the account's other folders (more
+    // Nightingale mail) may still be indexed between two calls, so a
+    // `total` is compared with pages read while the index stood still.
+    let page = |offset: u64, limit: u64| {
+        call(
+            &all,
+            "search_messages",
+            json!({"query": "Nightingale", "offset": offset, "limit": limit}),
+        )
+    };
+    let (hits, rest) = until_some("a search that stands still", || async {
+        let hits = page(0, 2).await;
+        let rest = page(2, 200).await;
+        let again = page(0, 2).await;
+        (hits["total"] == again["total"]).then_some((hits, rest))
+    })
     .await;
     let total = hits["total"].as_u64().unwrap();
     assert!(total > 2, "{hits}");
     assert_eq!(hits["messages"].as_array().unwrap().len(), 2);
     assert_eq!(hits["next_offset"], 2);
-    let rest = call(
-        &all,
-        "search_messages",
-        json!({"query": "Nightingale", "offset": 2, "limit": 200}),
-    )
-    .await;
     assert_eq!(
         hits["messages"].as_array().unwrap().len() + rest["messages"].as_array().unwrap().len(),
         usize::try_from(total).unwrap()

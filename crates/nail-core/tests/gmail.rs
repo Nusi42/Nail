@@ -735,3 +735,39 @@ async fn undoing_a_delete_returns_sent_mail_on_gmail() {
             .any(|m| m.id == reply.id)
     );
 }
+
+/// R14 (ADR 0278): the snooze sweep deletes the labels of wake times more
+/// than a day past that no message carries; a label a message still
+/// carries, and one of a recent wake time, stay.
+#[tokio::test(flavor = "multi_thread")]
+async fn empty_wake_time_labels_are_deleted() {
+    let env = setup().await;
+    let now = chrono::Utc::now().timestamp();
+    let until = nail_api::triage::snooze_until_keyword;
+    let (old, carried, recent) = (
+        until(now - 3 * 86_400),
+        until(now - 2 * 86_400),
+        until(now - 3600),
+    );
+    for name in [&old, &recent] {
+        env.gmail.create_label(name);
+    }
+    let carried_id = env.gmail.create_label(&carried);
+    env.gmail.modify("18c0000000000001", &[&carried_id], &[]);
+    synced(&env).await;
+    let on_server = |name: &str| env.gmail.labels().iter().any(|l| l.name == name);
+    eventually("the empty old wake-time label is deleted", || async {
+        !on_server(&old)
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert!(on_server(&carried), "a message carries it");
+    assert!(on_server(&recent), "within the grace");
+    let failed = env
+        .service
+        .store()
+        .list_ops(Some(nail_store::OpState::Failed))
+        .unwrap();
+    assert!(failed.is_empty(), "{failed:?}");
+    env.service.shutdown().await;
+}

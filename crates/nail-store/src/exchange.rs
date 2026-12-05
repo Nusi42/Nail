@@ -1606,10 +1606,20 @@ impl Store {
 
     /// Number of pending Exchange operations of an account.
     pub fn pending_exchange_op_count(&self, account: &AccountId) -> Result<u32> {
+        self.exchange_op_count(account, "pending")
+    }
+
+    /// Number of Exchange operations of an account that failed for good
+    /// (R14: a clean-up's delete of a category already gone is not one).
+    pub fn failed_exchange_op_count(&self, account: &AccountId) -> Result<u32> {
+        self.exchange_op_count(account, "failed")
+    }
+
+    fn exchange_op_count(&self, account: &AccountId, state: &str) -> Result<u32> {
         self.with_conn(|conn| {
             Ok(conn.query_row(
-                "SELECT COUNT(*) FROM exchange_ops WHERE account_id = ?1 AND state = 'pending'",
-                [account.as_str()],
+                "SELECT COUNT(*) FROM exchange_ops WHERE account_id = ?1 AND state = ?2",
+                [account.as_str(), state],
                 |r| r.get(0),
             )?)
         })
@@ -2232,9 +2242,12 @@ mod tests {
             store.pending_exchange_ops(&account()).unwrap()[0].attempts,
             1
         );
+        assert_eq!(store.failed_exchange_op_count(&account()).unwrap(), 0);
         store
             .finish_exchange_op(queued[0].id, &ExchangeOpOutcome::Failed("no".into()))
             .unwrap();
+        assert_eq!(store.failed_exchange_op_count(&account()).unwrap(), 1);
+        assert_eq!(store.pending_exchange_op_count(&account()).unwrap(), 0);
         assert!(
             store
                 .exchange_category_by_name(&account(), "Green")

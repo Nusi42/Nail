@@ -567,6 +567,72 @@ pub(crate) fn backfill_facts(store: &Store, blobs: &BlobStore) -> nail_store::Re
     Ok(filled)
 }
 
+/// Rows the flowed preview backfill reads per batch.
+const FLOWED_BACKFILL_BATCH: u32 = 200;
+
+/// Whether raw mail has a `format=flowed` part (a cheap test before
+/// parsing; quoted or not, any case).
+fn has_flowed_part(raw: &[u8]) -> bool {
+    [b"format=flowed".as_slice(), b"format=\"flowed\""]
+        .iter()
+        .any(|needle| {
+            raw.windows(needle.len())
+                .any(|w| w.eq_ignore_ascii_case(needle))
+        })
+}
+
+/// Rebuilds the previews and search entries of `format=flowed` mail stored
+/// before R13 decoded it (R14, ADR 0278) from the stored bodies: rows whose
+/// preview differs from the decoded one get it, and their search entries
+/// are replaced. Start-up maintenance after [`backfill_facts`]; runs to its
+/// end once ([`Store::flowed_previews_backfilled`]). Returns how many rows
+/// changed.
+pub(crate) fn backfill_flowed_previews(
+    store: &Store,
+    blobs: &BlobStore,
+    index: &SearchIndex,
+) -> Result<usize, nail_search::Error> {
+    if store.flowed_previews_backfilled()? {
+        return Ok(0);
+    }
+    let mut changed = 0;
+    let mut after = 0;
+    loop {
+        let batch = store.messages_with_bodies(after, FLOWED_BACKFILL_BATCH)?;
+        let Some(last) = batch.last() else {
+            break;
+        };
+        after = last.rowid;
+        let mut previews = Vec::new();
+        let mut docs = Vec::new();
+        for row in batch {
+            let Ok(raw) = blobs.get(&row.blob_hash) else {
+                continue;
+            };
+            if !has_flowed_part(&raw) {
+                continue;
+            }
+            let parsed = nail_mime::parse_message(&raw);
+            if parsed.preview == row.preview {
+                continue;
+            }
+            docs.push(IndexDocument::from_parsed(
+                row.message_id.clone(),
+                row.account_id,
+                &parsed,
+            ));
+            previews.push((row.message_id, parsed.preview));
+        }
+        changed += store.set_message_previews(&previews)?;
+        index.add(&docs)?;
+    }
+    if changed > 0 {
+        index.commit()?;
+    }
+    store.mark_flowed_previews_backfilled()?;
+    Ok(changed)
+}
+
 /// Rebuilds the search index from every stored message's blob. Returns the
 /// number of indexed messages.
 pub(crate) fn reindex_all(
@@ -654,11 +720,11 @@ pub(crate) async fn remove_messages(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use nail_api::{Account, AccountKind, FolderRole};
 
-    fn setup() -> (Store, BlobStore, tempfile::TempDir, Folder) {
+    pub(crate) fn setup() -> (Store, BlobStore, tempfile::TempDir, Folder) {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::open_in_memory().unwrap();
         let blobs = BlobStore::open(dir.path().join("blobs")).unwrap();
@@ -684,7 +750,7 @@ mod tests {
         (store, blobs, dir, folder)
     }
 
-    fn mail(uid: u32, mid: &str, extra: &str) -> IncomingMessage {
+    pub(crate) fn mail(uid: u32, mid: &str, extra: &str) -> IncomingMessage {
         IncomingMessage {
             uid: Some(uid),
             raw: format!(
@@ -696,19 +762,29 @@ mod tests {
         }
     }
 
+    /// Ingests `messages` into `folder` with a search index in memory.
+    fn ingest_indexed(
+        store: &Store,
+        blobs: &BlobStore,
+        folder: &Folder,
+        uid_validity: u32,
+        messages: &[IncomingMessage],
+    ) -> (SearchIndex, IngestReport) {
+        let index = SearchIndex::open_in_ram(nail_search::CommitPolicy::default()).unwrap();
+        let report = ingest(store, blobs, Some(&index), folder, uid_validity, messages).unwrap();
+        (index, report)
+    }
+
     #[test]
     fn stores_threads_and_indexes() {
         let (store, blobs, _dir, folder) = setup();
-        let index = SearchIndex::open_in_ram(nail_search::CommitPolicy::default()).unwrap();
-        let report = ingest(
+        let (index, report) = ingest_indexed(
             &store,
             &blobs,
-            Some(&index),
             &folder,
             7,
             &[mail(1, "a@x", ""), mail(2, "b@x", "In-Reply-To: <a@x>\r\n")],
-        )
-        .unwrap();
+        );
         assert_eq!(report.new.len(), 2);
         assert_eq!(report.stored, report.new);
         let first = store.get_message(&report.stored[0]).unwrap();
@@ -996,5 +1072,78 @@ Content-Type: multipart/encrypted; protocol=\"application/pgp-encrypted\"; bound
         // Still selected by the store's query, but the pass is done.
         assert_eq!(store.messages_missing_facts(0, 10).unwrap().len(), 1);
         assert_eq!(backfill_facts(&store, &blobs).unwrap(), 0, "not again");
+    }
+
+    /// A `format=flowed; delsp=yes` body whose soft break splits a word.
+    const FLOWED: &str = "Message-ID: <flowed@x>\r\nSubject: Flowed\r\nFrom: x@y\r\n\
+        Date: Mon, 1 Jan 2024 10:00:00 +0000\r\nMIME-Version: 1.0\r\n\
+        Content-Type: text/plain; charset=utf-8; format=flowed; delsp=yes\r\n\r\n\
+        The wallaby met a platy \r\npus today.\r\n";
+
+    /// R14 (ADR 0278): a store from before R13 holds a flowed message
+    /// with the hard-wrapped preview and search entry. The backfill
+    /// rebuilds both once from the stored body; other mail is untouched.
+    #[test]
+    fn the_flowed_backfill_rebuilds_old_previews_and_search_entries_once() {
+        let (store, blobs, _dir, folder) = setup();
+        let (index, report) = ingest_indexed(
+            &store,
+            &blobs,
+            &folder,
+            1,
+            &[raw_mail(1, FLOWED, false), mail(2, "plain@x", "")],
+        );
+        let (flowed, plain) = (report.stored[0].clone(), report.stored[1].clone());
+        let decoded = store.get_message(&flowed).unwrap().summary.preview;
+        assert!(decoded.contains("platypus"), "{decoded}");
+        // As R12 stored it: the body read as fixed text.
+        let fixed = nail_mime::parse_message(FLOWED.replace("format=flowed; ", "").as_bytes());
+        assert!(fixed.preview.contains("platy pus"), "{}", fixed.preview);
+        store
+            .set_message_previews(&[(flowed.clone(), fixed.preview.clone())])
+            .unwrap();
+        index
+            .add(&[IndexDocument::from_parsed(
+                flowed.clone(),
+                folder.account_id.clone(),
+                &fixed,
+            )])
+            .unwrap();
+        index.commit().unwrap();
+        let found = |word: &str| {
+            index
+                .search_text(nail_search::query::TextField::Body, word)
+                .unwrap()
+                .into_iter()
+                .map(|(id, _)| id)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(found("platypus"), Vec::<MessageId>::new(), "the old entry");
+        let plain_before = store.get_message(&plain).unwrap().summary.preview;
+
+        assert_eq!(backfill_flowed_previews(&store, &blobs, &index).unwrap(), 1);
+        assert_eq!(store.get_message(&flowed).unwrap().summary.preview, decoded);
+        assert_eq!(found("platypus"), std::slice::from_ref(&flowed));
+        assert!(found("pus").is_empty(), "the old entry is replaced");
+        assert_eq!(
+            store.get_message(&plain).unwrap().summary.preview,
+            plain_before
+        );
+        assert!(store.flowed_previews_backfilled().unwrap());
+
+        // Once: a later start reads nothing.
+        store
+            .set_message_previews(&[(flowed.clone(), fixed.preview)])
+            .unwrap();
+        assert_eq!(backfill_flowed_previews(&store, &blobs, &index).unwrap(), 0);
+    }
+
+    #[test]
+    fn flowed_parts_are_found_in_raw_mail() {
+        assert!(has_flowed_part(FLOWED.as_bytes()));
+        assert!(has_flowed_part(
+            b"Content-Type: text/plain; FORMAT=\"Flowed\""
+        ));
+        assert!(!has_flowed_part(b"Content-Type: text/plain; format=fixed"));
     }
 }

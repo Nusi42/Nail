@@ -110,6 +110,45 @@ pub(crate) async fn handle(service: &Service, request: Request) -> Result<Respon
     }
 }
 
+/// Queues the delete of every empty wake-time label of a Gmail account
+/// (R14, ADR 0278, [`crate::snooze::is_empty_wake_label`]); returns how
+/// many. Nail's own clean-up: no undo, no toast.
+pub(crate) async fn delete_empty_wake_labels(
+    service: &Service,
+    account: &AccountId,
+    now: i64,
+) -> Result<usize> {
+    let id = account.clone();
+    let empty: Vec<GmailLabelId> = service
+        .store()
+        .call(move |s| {
+            let wake_labels =
+                |name: &str| nail_api::triage::parse_snooze_until_keyword(name).is_some();
+            // Counts are complete only after a full listing; they are read
+            // only when there is a candidate.
+            if s.gmail_sync(&id)?.history_id.is_none()
+                || !s.gmail_labels(&id)?.iter().any(|l| wake_labels(&l.name))
+            {
+                return Ok(Vec::new());
+            }
+            Ok(s.list_gmail_labels(&id)?
+                .into_iter()
+                .filter(|l| {
+                    l.kind == nail_api::gmail::GmailLabelKind::User
+                        && l.sync == nail_api::gmail::GmailLabelSync::Synced
+                        && crate::snooze::is_empty_wake_label(&l.name, l.total, now)
+                })
+                .map(|l| l.id)
+                .collect())
+        })
+        .await?;
+    for label in &empty {
+        tracing::debug!(%account, %label, "deleting an empty wake-time label");
+        queue_label_op(service, account, label, GmailLabelOp::Delete).await?;
+    }
+    Ok(empty.len())
+}
+
 /// The answer to a queued label change: the label as it is now.
 async fn label_saved(
     service: &Service,

@@ -98,6 +98,10 @@ printing HTML mail as you see it.
   that store wake times are removed once no message carries them.
 - **Older flowed mail** — previews and search of plain-text mail stored
   before this version read as paragraphs too.
+- **Drafts on the server stay drafts** — the copy of a saved draft in an
+  IMAP Drafts folder is marked as a draft, so other mail programs, and Nail
+  after the next sync, continue it as a draft instead of starting a new
+  one.
 - **Label windows that cannot read the labels** — when Nail cannot read which
   labels or categories the messages carry, the window says so and shows
   every box as mixed, instead of all boxes cleared.

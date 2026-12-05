@@ -147,6 +147,7 @@ pub use crypto::{
 pub use dbfile::{DatabaseKey, FileEncryption, file_encryption};
 pub use error::{Error, Result};
 pub use filter::{MessageFilter, SizeCmp};
+pub use flowed_backfill::StoredPreview;
 pub use folder_ops::{FolderOp, FolderOpOutcome, QueuedFolderOp, folder_op_id};
 pub use lock::{DataDirLock, LOCK_FILE, LockError, LockHolder};
 pub use mail::{

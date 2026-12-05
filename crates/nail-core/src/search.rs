@@ -487,6 +487,11 @@ pub(crate) async fn run_maintenance(service: Service) {
         if facts > 0 {
             tracing::info!(facts, "tag line facts of older messages backfilled");
         }
+        // R14 (ADR 0278): previews and search entries of older flowed mail.
+        let flowed = crate::ingest::backfill_flowed_previews(&store, &blobs, &index)?;
+        if flowed > 0 {
+            tracing::info!(flowed, "previews of older flowed mail rebuilt");
+        }
         let stored = u64::from(store.count_messages(&MessageFilter::All)?);
         let indexed = index.doc_count()?;
         if index.was_rebuilt() || indexed < stored {

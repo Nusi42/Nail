@@ -620,6 +620,55 @@ async fn a_retry_sends_only_the_missing_copy() {
     f.service.shutdown().await;
 }
 
+/// The `Message-ID` header of raw mail (without angle brackets).
+fn message_id_of(raw: &str) -> String {
+    raw.lines()
+        .take_while(|line| !line.is_empty())
+        .find_map(|line| {
+            let (name, value) = line.split_once(':')?;
+            name.eq_ignore_ascii_case("message-id")
+                .then(|| value.trim().trim_matches(['<', '>']).to_owned())
+        })
+        .unwrap_or_else(|| panic!("no Message-ID in {raw}"))
+}
+
+/// R14 (ADR 0278): the server refuses the Bcc copy; after `RetrySend` the
+/// Bcc copy carries the Message-ID of the visible copy that went out in the
+/// first attempt (stored with the outbox entry), so all recipients see one
+/// message.
+#[tokio::test]
+async fn a_retried_bcc_copy_keeps_the_first_message_id() {
+    let f = setup().await;
+    f.demo
+        .smtp
+        .reject_recipient(MULTI_WORK_EMAIL, 550, "5.1.1 No such user");
+    let mut d = draft(MULTI_HOME_EMAIL, "One Message-ID", "Hello.");
+    d.bcc = vec![Address {
+        name: None,
+        email: MULTI_WORK_EMAIL.into(),
+    }];
+    let failed = send_until_failed(&f, d).await;
+    let first = received(&f);
+    assert_eq!(first.len(), 1, "only the visible copy went out");
+    // The id is stored with the entry: a later claim gets it back.
+    assert_eq!(
+        f.service
+            .store()
+            .claim_outbox_message_id(&failed.id, "other@example.org")
+            .unwrap(),
+        message_id_of(&first[0].1)
+    );
+    f.demo.smtp.accept_recipient(MULTI_WORK_EMAIL);
+    retry(&f, &failed.id).await;
+    entry_gone(&f, &failed.id).await;
+    let mail = received_count(&f, 2).await;
+    assert_eq!(mail.len(), 2, "{mail:?}");
+    assert_eq!(mail[1].0, [MULTI_WORK_EMAIL]);
+    let ids: Vec<String> = mail.iter().map(|(_, raw)| message_id_of(raw)).collect();
+    assert_eq!(ids[0], ids[1], "one Message-ID across the copies");
+    f.service.shutdown().await;
+}
+
 /// An encrypted entry (to the home account, Bcc to the work account) as a
 /// crash after its visible copy left it: the visible copy recorded `sent`,
 /// the Bcc copy `bcc_state`, the entry `failed`, and the side effects (Sent

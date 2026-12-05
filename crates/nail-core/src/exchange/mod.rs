@@ -323,6 +323,55 @@ async fn queue(
     Ok(queued)
 }
 
+/// Queues the delete of every empty wake-time category of an Exchange
+/// account (R14, ADR 0278, [`crate::snooze::is_empty_wake_label`]);
+/// returns how many. Nail's own clean-up: no undo, no toast.
+pub(crate) async fn delete_empty_wake_categories(
+    service: &Service,
+    account: &AccountId,
+    now: i64,
+) -> Result<usize> {
+    let id = account.clone();
+    let empty: Vec<nail_api::ExchangeCategoryId> = service
+        .store()
+        .call(move |s| {
+            // Counts are complete only after a whole sync; they are read
+            // only when there is a candidate.
+            if s.exchange_sync(&id)?.and_then(|r| r.last_sync_at).is_none()
+                || !s
+                    .exchange_category_records(&id)?
+                    .iter()
+                    .any(|c| nail_api::triage::parse_snooze_until_keyword(&c.name).is_some())
+            {
+                return Ok(Vec::new());
+            }
+            Ok(s.list_exchange_categories(&id)?
+                .into_iter()
+                .filter(|c| {
+                    c.sync == nail_api::exchange::ExchangeSync::Synced
+                        && crate::snooze::is_empty_wake_label(&c.name, c.total, now)
+                })
+                .map(|c| c.id)
+                .collect())
+        })
+        .await?;
+    for category_id in &empty {
+        tracing::debug!(%account, %category_id, "deleting an empty wake-time category");
+        queue(
+            service,
+            account,
+            ExchangeOp::DeleteCategory {
+                category_id: category_id.clone(),
+            },
+        )
+        .await?;
+    }
+    if !empty.is_empty() {
+        changed(service, account, &[ExchangeArea::Categories]);
+    }
+    Ok(empty.len())
+}
+
 /// Handles one of this module's requests.
 pub(crate) async fn handle(service: &Service, request: Request) -> Result<Response> {
     match request {

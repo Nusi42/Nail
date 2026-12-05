@@ -32,7 +32,7 @@ use std::sync::Arc;
 
 use nail_api::engine::{BoxFuture, EngineError};
 use nail_api::{AccountId, ErrorCode, Event, Folder, IncomingServer, MessageId};
-use nail_proto_imap::{Flag, ImapClient};
+use nail_proto_imap::{Flag, ImapClient, MessageFlags};
 use nail_store::{
     MessageSource, OpError, Operation, QueuedOp, ReplayOutcome, ReplayPolicy, ReplayReport,
     Replayer,
@@ -604,16 +604,14 @@ async fn raw_message(
             format!("message {message} is not downloaded; it cannot be copied"),
         ));
     }
-    let mut imap_flags = Vec::new();
-    for (on, flag) in [
-        (flags.seen, Flag::Seen),
-        (flags.flagged, Flag::Flagged),
-        (flags.answered, Flag::Answered),
-    ] {
-        if on {
-            imap_flags.push(flag);
-        }
+    // The system flags, `\Draft` included (R14): Nail's copy of a saved
+    // draft must stay a draft on the server, for other clients and for
+    // `EditDraftMessage` after the next sync.
+    let imap_flags = MessageFlags {
+        flags,
+        ..MessageFlags::default()
     }
+    .to_imap();
     Ok(Some((raw, imap_flags)))
 }
 

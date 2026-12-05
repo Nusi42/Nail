@@ -522,14 +522,15 @@ impl Service {
         })
     }
 
-    /// Builds the message of a draft sent (or saved) as `identity`:
-    /// threading headers from the replied message, the identity's style,
-    /// attachment bytes from the blob store.
+    /// Builds the message of a draft sent (or saved) as `identity` with
+    /// `message_id` (an outbox entry's stored id, ADR 0278): threading
+    /// headers from the replied message, the identity's style, attachment
+    /// bytes from the blob store.
     pub(crate) async fn build_draft_message(
         &self,
         draft: &Draft,
         identity: &Identity,
-        seed: &[u8],
+        message_id: &str,
     ) -> Result<OutgoingMessage> {
         let reply = match draft.replied_message() {
             Some(parent) => {
@@ -547,7 +548,7 @@ impl Service {
             None => None,
         };
         let date = chrono::Local::now().to_rfc2822();
-        let message_id = nail_compose::new_message_id(&identity.email, seed);
+        let message_id = message_id.to_owned();
         let style = style_of(identity);
         let mut draft = draft.clone();
         // Plug-in Markdown blocks are rendered by their plug-ins at send
@@ -678,8 +679,9 @@ impl Service {
             tracing::debug!(account = %account.id, "no Drafts folder; draft stays local");
             return Ok(());
         };
+        let message_id = nail_compose::new_message_id(&identity.email, id.as_str().as_bytes());
         let built = self
-            .build_draft_message(&draft, &identity, id.as_str().as_bytes())
+            .build_draft_message(&draft, &identity, &message_id)
             .await?;
         let copy_id = Self::draft_copy_id(&folder.id, &built.message_id);
         let incoming = IncomingMessage {
@@ -708,19 +710,9 @@ impl Service {
             .inner
             .store
             .call(move |s| {
-                // Sent, being sent or deleted meanwhile: no copy.
-                if s.is_draft_queued(&draft_id)? || s.get_draft(&draft_id).is_err() {
-                    return Ok(Vec::new());
-                }
-                let previous = s.draft_server_copy(&draft_id)?;
-                ingest(s, &blobs, Some(&index), &target, 0, &[incoming])?;
-                s.set_draft_server_copy(&draft_id, Some(&copy))?;
-                let mut ops = vec![Operation::AppendMessage {
-                    message_id: copy_id,
-                    folder_id: target.id.clone(),
-                }];
-                ops.extend(previous.and_then(|p| draft_copy_removal_in(s, &p)));
-                s.enqueue_all(&ops)
+                record_draft_copy(s, &draft_id, &copy, copy_id, |s| {
+                    ingest(s, &blobs, Some(&index), &target, 0, &[incoming]).map(drop)
+                })
             })
             .await?;
         self.announce_enqueued(&queued);
@@ -849,6 +841,39 @@ impl Service {
     }
 }
 
+/// Records a draft's new server copy `copy` (local id `copy_id`): the
+/// draft's pointer to it, the local copy (`store_copy`), the queued append
+/// and the delete of the previous copy. A draft sent, being sent or
+/// deleted meanwhile gets no copy.
+///
+/// The pointer comes first (R14): each step is a transaction of its own,
+/// and a reader that lists the new copy (`EditDraftMessage`) must find its
+/// draft instead of importing the copy as another client's draft. When
+/// the copy cannot be stored, the previous pointer is put back.
+fn record_draft_copy(
+    s: &nail_store::Store,
+    draft_id: &DraftId,
+    copy: &DraftServerCopy,
+    copy_id: MessageId,
+    store_copy: impl FnOnce(&nail_store::Store) -> nail_store::Result<()>,
+) -> nail_store::Result<Vec<nail_store::Enqueued>> {
+    if s.is_draft_queued(draft_id)? || s.get_draft(draft_id).is_err() {
+        return Ok(Vec::new());
+    }
+    let previous = s.draft_server_copy(draft_id)?;
+    s.set_draft_server_copy(draft_id, Some(copy))?;
+    if let Err(err) = store_copy(s) {
+        s.set_draft_server_copy(draft_id, previous.as_ref())?;
+        return Err(err);
+    }
+    let mut ops = vec![Operation::AppendMessage {
+        message_id: copy_id,
+        folder_id: copy.folder_id.clone(),
+    }];
+    ops.extend(previous.and_then(|p| draft_copy_removal_in(s, &p)));
+    s.enqueue_all(&ops)
+}
+
 /// The operation that deletes a draft's server copy, if it still exists
 /// locally. Only Nail's own copy or a message flagged `\Draft` is ever
 /// deleted: an older build could link a received message in the Drafts
@@ -889,6 +914,51 @@ fn unnamed_attachment(index: u32, mime: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// R14: the cause of the flaky `m1b` drafts tests. The local copy and
+    /// the draft's pointer to it are separate transactions; a reader that
+    /// listed the copy before the pointer was written (`EditDraftMessage`
+    /// under load) imported Nail's own copy as another client's draft. The
+    /// injected step stands for that reader: at the moment the copy is
+    /// stored, its draft must be found.
+    #[test]
+    fn a_draft_copy_is_findable_from_the_moment_it_is_listed() {
+        let (store, blobs, _dir, folder) = crate::ingest::tests::setup();
+        let draft_id = store.save_draft(&Draft::new("a@x")).unwrap();
+        let copy = DraftServerCopy {
+            folder_id: folder.id.clone(),
+            uid: None,
+            message_id: "copy-1@x".into(),
+        };
+        let copy_id = Service::draft_copy_id(&folder.id, &copy.message_id);
+        let incoming = IncomingMessage {
+            id: Some(copy_id.clone()),
+            ..crate::ingest::tests::mail(0, "copy-1@x", "")
+        };
+        let queued = record_draft_copy(&store, &draft_id, &copy, copy_id.clone(), |s| {
+            // A reader that sees the copy now finds its draft.
+            assert_eq!(
+                s.draft_with_server_copy(&folder.id, "copy-1@x").unwrap(),
+                Some(draft_id.clone())
+            );
+            ingest(s, &blobs, None, &folder, 0, &[incoming]).map(drop)
+        })
+        .unwrap();
+        assert_eq!(queued.len(), 1, "the append");
+        assert!(store.get_message(&copy_id).is_ok());
+
+        // A copy that cannot be stored puts the previous pointer back.
+        let next = DraftServerCopy {
+            message_id: "copy-2@x".into(),
+            ..copy.clone()
+        };
+        let next_id = Service::draft_copy_id(&folder.id, &next.message_id);
+        let failed = record_draft_copy(&store, &draft_id, &next, next_id, |_| {
+            Err(nail_store::Error::InvalidData("disk full".into()))
+        });
+        assert!(failed.is_err());
+        assert_eq!(store.draft_server_copy(&draft_id).unwrap(), Some(copy));
+    }
 
     /// R12 review: a part without a file name (a forwarded inline image)
     /// gets the extension of its type, so it opens at the recipient.

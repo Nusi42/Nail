@@ -197,6 +197,19 @@ pub enum MessageFault {
     Garbage,
 }
 
+/// What `SELECT` answers in its untagged `PERMANENTFLAGS` (R14, ADR 0278:
+/// keyword support). `EXAMINE` always lists none.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum PermanentFlags {
+    /// The system flags and `\*`: any keyword persists (the default).
+    #[default]
+    Any,
+    /// The system flags and only these keywords, without `\*`.
+    Listed(Vec<String>),
+    /// No `PERMANENTFLAGS` response at all.
+    Omitted,
+}
+
 /// Errors when starting the mock server.
 #[derive(Debug, thiserror::Error)]
 pub enum MockServerError {
@@ -229,6 +242,8 @@ pub(crate) struct Control {
     /// `SELECT` / `EXAMINE` with a `(CONDSTORE)` / `(QRESYNC …)` parameter
     /// is answered `BAD` although the server advertises the extension.
     refuse_select_parameters: std::sync::atomic::AtomicBool,
+    /// What `SELECT` lists in `PERMANENTFLAGS`.
+    permanent_flags: Mutex<PermanentFlags>,
     /// Delay before answering commands (all, or one upper-case name).
     delay: Mutex<Option<(Option<String>, Duration)>>,
     /// Wakes sessions in `IDLE` to drop their connection.
@@ -283,6 +298,10 @@ impl Control {
         }
         *remaining -= 1;
         false
+    }
+
+    pub(crate) fn permanent_flags(&self) -> PermanentFlags {
+        lock(&self.permanent_flags).clone()
     }
 
     pub(crate) fn is_denied(&self, mailbox: &str) -> bool {
@@ -473,6 +492,11 @@ impl MockImapServer {
         self.control
             .refuse_select_parameters
             .store(refuse, Ordering::SeqCst);
+    }
+
+    /// What `SELECT` lists in its untagged `PERMANENTFLAGS` from now on.
+    pub fn set_permanent_flags(&self, flags: PermanentFlags) {
+        *lock(&self.control.permanent_flags) = flags;
     }
 
     /// A slow server: waits `delay` before answering `command`

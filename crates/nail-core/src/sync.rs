@@ -640,6 +640,41 @@ pub(crate) fn remove_local_folder(
     Ok(existed)
 }
 
+/// Records whether the server keeps keywords in `folder` (R14, ADR 0278).
+async fn record_keyword_support(ctx: &SyncCtx, folder: &Folder, keeps: Option<bool>) -> Result<()> {
+    let id = folder.id.clone();
+    ctx.store
+        .call(move |s| s.set_folder_keeps_keywords(&id, keeps))
+        .await?;
+    Ok(())
+}
+
+/// Learns whether the server keeps keywords in a hidden Snoozed folder
+/// (R14, ADR 0278), which the snooze sweep needs. The sync opens folders
+/// with `EXAMINE`, whose `PERMANENTFLAGS` lists nothing on most servers,
+/// so a hidden Snoozed folder not known yet is opened once with `SELECT`
+/// (repeated while the server sends no `PERMANENTFLAGS` at all).
+async fn learn_keyword_support(
+    ctx: &SyncCtx,
+    client: &mut ImapClient,
+    folder: &Folder,
+) -> Result<()> {
+    let unknown = {
+        let target = folder.clone();
+        ctx.store
+            .call(move |s| {
+                Ok(crate::junk::is_snoozed_folder(s, &target)
+                    && s.folder_keeps_keywords(&target.id)?.is_none())
+            })
+            .await?
+    };
+    if unknown {
+        let status = client.select(&folder.path).await?;
+        record_keyword_support(ctx, folder, status.keeps_keywords).await?;
+    }
+    Ok(())
+}
+
 /// Fetches what is new in one folder (storing and checkpointing batch by
 /// batch), then applies flag changes and expunges of the stored messages.
 /// Emits [`Event::MailChanged`] for every change it stores and
@@ -665,7 +700,11 @@ pub(crate) async fn sync_folder(
         _ => None,
     };
 
+    learn_keyword_support(ctx, client, folder).await?;
     let plan = client.plan_fetch(&folder.path, known).await?;
+    if plan.status.keeps_keywords.is_some() {
+        record_keyword_support(ctx, folder, plan.status.keeps_keywords).await?;
+    }
     let reset = plan.uid_validity_changed;
     let uid_validity = plan.status.uid_validity;
     let mut outcome = FolderOutcome {

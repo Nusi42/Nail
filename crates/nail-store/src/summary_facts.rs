@@ -113,26 +113,11 @@ impl Store {
         after: i64,
         limit: u32,
     ) -> Result<Vec<(i64, MessageId, BlobHash)>> {
-        self.with_conn(|conn| {
-            let mut stmt = conn.prepare_cached(
-                "SELECT rowid, id, blob_hash FROM messages
-                 WHERE rowid > ?1 AND attachment_count IS NULL AND blob_hash IS NOT NULL
-                   AND body_state <> 'headers-only'
-                 ORDER BY rowid LIMIT ?2",
-            )?;
-            let rows = stmt
-                .query_map(params![after, limit], |r| {
-                    Ok((
-                        r.get::<_, i64>(0)?,
-                        r.get::<_, String>(1)?,
-                        r.get::<_, String>(2)?,
-                    ))
-                })?
-                .collect::<rusqlite::Result<Vec<_>>>()?;
-            rows.into_iter()
-                .map(|(rowid, id, hash)| Ok((rowid, MessageId(id), BlobHash::parse(&hash)?)))
-                .collect()
-        })
+        Ok(self
+            .body_rows_after("AND attachment_count IS NULL", after, limit)?
+            .into_iter()
+            .map(|row| (row.rowid, row.message_id, row.blob_hash))
+            .collect())
     }
 
     /// Whether the facts backfill of rows stored before schema v30 ran to

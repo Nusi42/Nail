@@ -56,6 +56,28 @@ pub struct FolderStatus {
     /// `HIGHESTMODSEQ` (RFC 7162) when the server supports CONDSTORE for
     /// this mailbox; `None` without CONDSTORE or with `NOMODSEQ`.
     pub highest_modseq: Option<u64>,
+    /// Whether the server keeps keywords a client sets, new ones included
+    /// (R14, ADR 0278): `Some(true)` when the untagged `PERMANENTFLAGS`
+    /// lists `\*`, `Some(false)` when a read-write open (`SELECT`) lists
+    /// flags without it (only the listed keywords persist, so a new
+    /// wake-time keyword would be lost), `None` when the server sent no
+    /// `PERMANENTFLAGS`, or a read-only open (`EXAMINE`, where servers list
+    /// none) did not list `\*`.
+    pub keeps_keywords: Option<bool>,
+}
+
+/// [`FolderStatus::keeps_keywords`] from the flags of an untagged
+/// `PERMANENTFLAGS` (`None` when there was none) of an open that was
+/// `read_only` or not.
+fn keeps_keywords(permanent_flags: Option<&[String]>, read_only: bool) -> Option<bool> {
+    let flags = permanent_flags?;
+    if flags.iter().any(|f| f == "\\*") {
+        Some(true)
+    } else if read_only {
+        None
+    } else {
+        Some(false)
+    }
 }
 
 /// What a client remembers about a mailbox between syncs.
@@ -705,6 +727,7 @@ impl ImapClient {
         let with_parameter = command.ends_with(')');
         let (mut exists, mut uid_validity, mut uid_next, mut modseq, mut nomodseq) =
             (None, None, None, None, false);
+        let mut permanent_flags: Option<Vec<String>> = None;
         let mut result = OpenResult::default();
         let opened = self
             .command(&command, |response| {
@@ -722,6 +745,12 @@ impl ImapClient {
                         code: Some(ResponseCode::HighestModSeq(n)),
                         ..
                     } => modseq = Some(*n),
+                    Response::Data {
+                        code: Some(ResponseCode::PermanentFlags(flags)),
+                        ..
+                    } => {
+                        permanent_flags = Some(flags.iter().map(ToString::to_string).collect());
+                    }
                     Response::Data {
                         code: None,
                         information: Some(text),
@@ -769,6 +798,7 @@ impl ImapClient {
             uid_next: 1,
             exists,
             highest_modseq: modseq.filter(|_| !nomodseq),
+            keeps_keywords: keeps_keywords(permanent_flags.as_deref(), read_only),
         };
         self.selected = Some(Selected {
             path: path.to_owned(),
@@ -1506,6 +1536,22 @@ mod tests {
     }
 
     #[test]
+    fn keyword_support_comes_from_permanent_flags() {
+        let flags = |list: &[&str]| list.iter().map(|f| (*f).to_owned()).collect::<Vec<_>>();
+        let any = flags(&["\\Seen", "\\Flagged", "\\*"]);
+        let listed = flags(&["\\Seen", "$Snoozed", "$Junk"]);
+        assert_eq!(keeps_keywords(Some(&any), false), Some(true));
+        assert_eq!(keeps_keywords(Some(&any), true), Some(true));
+        // Only the listed keywords persist: a new wake-time keyword would not.
+        assert_eq!(keeps_keywords(Some(&listed), false), Some(false));
+        assert_eq!(keeps_keywords(Some(&[]), false), Some(false));
+        // EXAMINE lists no flags on most servers: that says nothing.
+        assert_eq!(keeps_keywords(Some(&listed), true), None);
+        assert_eq!(keeps_keywords(Some(&[]), true), None);
+        assert_eq!(keeps_keywords(None, false), None);
+    }
+
+    #[test]
     fn plan_checkpoints() {
         let plan = FetchPlan {
             status: FolderStatus {
@@ -1513,6 +1559,7 @@ mod tests {
                 uid_next: 20,
                 exists: 3,
                 highest_modseq: None,
+                keeps_keywords: None,
             },
             uid_validity_changed: false,
             batches: vec![vec![3, 5], vec![9]],

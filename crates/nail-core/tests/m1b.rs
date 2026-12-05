@@ -643,6 +643,30 @@ async fn nails_own_draft_copy_continues_its_draft() {
     assert!(copy.flags.draft);
     // The copy names its draft: no second draft is made.
     assert_eq!(edit_draft_message(&f.service, &copy.id).await, id);
+    // R14: on the server the copy is a draft too (`\Draft` with the
+    // append), so after the next sync it still names its draft.
+    eventually("the copy filed as a draft on the server", || async {
+        f.server_flags_of(MULTI_WORK_ID, "Drafts", "Half written")
+            .is_some_and(|flags| flags.contains(&"\\Draft".to_owned()))
+    })
+    .await;
+    queue_drained(&f).await;
+    request(
+        &f.service,
+        Request::SyncNow {
+            account_id: Some(AccountId::new(MULTI_WORK_ID)),
+        },
+    )
+    .await;
+    let synced_copy = find(
+        &f.service,
+        MULTI_WORK_ID,
+        FolderRole::Drafts,
+        "Half written",
+    )
+    .await;
+    assert!(synced_copy.flags.draft);
+    assert_eq!(edit_draft_message(&f.service, &synced_copy.id).await, id);
     let Response::Drafts { drafts } = request(&f.service, Request::ListDrafts).await else {
         panic!()
     };

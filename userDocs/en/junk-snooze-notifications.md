@@ -88,9 +88,11 @@ the message goes to the Inbox.
 - Mail that ends up in Nail's hidden folder without a wake-up time (for
   example moved there by another program) comes back to the Inbox the next
   time Nail starts, so nothing stays hidden for good. Nail only does this
-  where the server keeps marks like `$Snoozed` (Gmail, Exchange, and IMAP
-  servers that store them); elsewhere such mail stays in the hidden folder
-  and keeps being listed as snoozed.
+  where the server keeps marks like `$Snoozed` and new ones like the
+  wake-up time: always on Gmail and Exchange, and on an IMAP server when
+  the server says so for the hidden folder (it allows any new mark there).
+  Elsewhere such mail stays in the hidden folder and keeps being listed as
+  snoozed.
 
 ### Snoozing on several computers
 
@@ -107,7 +109,13 @@ the computer that snoozed it adds the mark when it starts with 0.8.17 or
 later, so update Nail on every computer. The mark never shows up as a tag.
 
 If the two computers ended up with different hidden folders (for example
-**Snoozed** and **Nail Snoozed**), each one hides and reads both.
+**Snoozed** and **Nail Snoozed**), each one hides and reads both. When both
+bring the same message back at the same time, the second finds it already
+back and shows no failed operation.
+
+On Gmail the wake-up time is a label, on Exchange a category. Nail removes
+such a label or category a day after its time, once no message carries it,
+so they do not pile up in your label and category lists.
 
 - Nail keeps the wake-up times on your computer. Snoozed mail comes back on
   time even without a connection. The move on the server happens when you

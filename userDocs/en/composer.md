@@ -117,9 +117,9 @@ HTML and Markdown signatures; otherwise Nail converts the one it has.
 
 The composer saves the message a moment after you stop typing ("Draft
 saved."). For IMAP accounts the draft is also stored in the account's
-Drafts folder on the server, so you can continue it in another mail program;
-each save replaces the earlier copy there, and sending or discarding the
-message removes it.
+Drafts folder on the server, marked as a draft, so you can continue it in
+another mail program; each save replaces the earlier copy there, and
+sending or discarding the message removes it.
 
 Drafts survive closing Nail: open **Outbox** (`g` then `o`, or the command
 palette); under **Drafts** each saved
