@@ -55,8 +55,8 @@ for (const [width, height] of [
       data: icsEvent(
         "one-to-one@other.example",
         "1:1 with Grace",
-        icalTime(1, 15),
-        icalTime(1, 16),
+        icalTime(0, 15),
+        icalTime(0, 16),
         [
           "RRULE:FREQ=WEEKLY",
           "ORGANIZER;CN=Grace Hopper:mailto:grace@example.org",
@@ -70,11 +70,17 @@ for (const [width, height] of [
         ],
       ),
     });
-    // Today is in the shown week whatever the weekday, so the week has cards to check.
+    // Today is in the shown week whatever the weekday, so the week has cards to check
+    // (the 1:1 above is today too).
     await control(server, "dav-put", {
       collection: "personal",
       name: "planning-today.ics",
       data: icsEvent("planning-today@other.example", "Planning", icalTime(0, 9), icalTime(0, 10)),
+    });
+    await control(server, "dav-put", {
+      collection: "personal",
+      name: "retro-today.ics",
+      data: icsEvent("retro-today@other.example", "Retro", icalTime(0, 11), icalTime(0, 12)),
     });
     await openMail(page, server.url);
     const calendar = await openCalendar(page);

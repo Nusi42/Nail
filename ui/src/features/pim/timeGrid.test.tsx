@@ -347,8 +347,9 @@ describe("time grid: reading aids", () => {
   });
 
   it("shows short events on one line and marks what the core knows with icons", async () => {
+    // The week view always holds today (the lunch); the work week does not on weekends.
     const env = createEnv();
-    renderNode(widget("calendar", { options: { view: "work-week" } }), env);
+    renderNode(widget("calendar", { options: { view: "week" } }), env);
     await settleQueries(env);
     const standup = must((await screen.findAllByRole("button", { name: /Stand-up/ }))[0]);
     expect(standup).toHaveAttribute("data-size", "short");
