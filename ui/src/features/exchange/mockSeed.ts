@@ -174,6 +174,7 @@ function calendar(
       name,
       description: null,
       color,
+      color_picked: false,
       visible: true,
       reminders: true,
       default_alarms: [],

@@ -82,6 +82,7 @@
   "UI_STATE_COLLAPSED_SECTIONS": "folder-pane.collapsed",
   "UI_STATE_VIEW": "shell.view",
   "UI_STATE_SETTINGS_SECTION": "settings.section",
+  "UI_STATE_FOCUSED_INBOX_OFF": "exchange.focused-inbox-off",
   "DEFAULT_FAVORITES": ["all-inboxes","flagged","snoozed","drafts"],
   "LIST_FILTER_TERMS": {"all":null,"attachments":"has:attachment","flagged":"is:flagged","unread":"is:unread"},
   "ACCOUNT_COLOR_SLOTS": 8,

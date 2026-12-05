@@ -4371,4 +4371,6 @@ theme "default" mode="system" {
     part "sending.notice.error" { margin 0; font-size "$font-size.sm"; color "$color.danger"; }
     part "sending.notice.actions" { display "flex"; flex-wrap "wrap"; gap "$space.sm"; }
     // ---- end of R12 P4 ----
+    // ---- R14 P2 (ADR 0278): UI follow-ups (parts the PIM skin styles go into lookStyle.ts) ----
+    // ---- end of R14 P2 ----
 }

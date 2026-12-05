@@ -43,7 +43,13 @@ edit-action-select-all = Select all
 context-menu-key-ctrl = Ctrl
 context-menu-key-shift = Shift
 context-menu-key-alt = Alt
-context-menu-key-meta = Win
+# The Meta key (R14, ADR 0278): $os is the system of the keyboard that types
+# it, the viewer's system (in web mode too), not the core's.
+context-menu-key-meta = { $os ->
+    [macos] Cmd
+    [linux] Super
+   *[other] Win
+}
 context-menu-key-enter = Enter
 context-menu-key-escape = Esc
 context-menu-key-delete = Del

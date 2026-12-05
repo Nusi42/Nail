@@ -2068,3 +2068,13 @@ The contract, integration and review notes of each wave, in short; the ADRs name
   windows' selection in list units. The compact event editor's time-zone chip grows in
   `features/pim/lookStyle.ts` `LOOK_BASE_CSS` (the PIM skin owns `pim.compact.chip`, so `skin.test.ts` forbids a
   `theme.kdl` rule for it); the empty `R13 P2` theme block was removed.
+
+### R14
+
+- Contract (ADR 0278): `nail-store` v34 `outbox.message_id` (`send_copies.rs` `Store::claim_outbox_message_id`,
+  one Message-ID per outbox entry across copies and retries) and v35 `folders.keeps_keywords` (`triage.rs`
+  `set_folder_keeps_keywords` / `folder_keeps_keywords`, from IMAP `PERMANENTFLAGS`); the flowed preview backfill
+  marker (`flowed_backfill.rs` `flowed_previews_backfilled` / `mark_flowed_previews_backfilled`);
+  `CalendarSettings.color_picked`; `nail_api::views::UI_STATE_FOCUSED_INBOX_OFF`; Fluent `tag-states-failed`
+  (`mail-actions.ftl`) and `context-menu-key-meta` selecting on the viewer's `$os` (`menus.ftl`); theme block
+  `R14 P2` in `defaults/theme.kdl`.

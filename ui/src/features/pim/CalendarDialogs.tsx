@@ -284,6 +284,7 @@ function NewCalendarForm({
             name: values.name.trim(),
             description: null,
             color: values.color.trim() || null,
+            color_picked: false,
             visible: true,
             reminders: values.reminders,
             default_alarms: [],

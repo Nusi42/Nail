@@ -418,6 +418,9 @@ export const UI_STATE_VIEW = "shell.view" as const;
 /** UI-state key of the last settings section. */
 export const UI_STATE_SETTINGS_SECTION = "settings.section" as const;
 
+/** UI-state key of the accounts whose Focused Inbox switch is off. */
+export const UI_STATE_FOCUSED_INBOX_OFF = "exchange.focused-inbox-off" as const;
+
 /** The Favorites of the default layout. */
 export const DEFAULT_FAVORITES = ["all-inboxes","flagged","snoozed","drafts"] as const satisfies readonly FavoriteFolder[];
 

@@ -261,3 +261,13 @@ tag-selection-name-counting = { $unit ->
     [conversations] the selected conversations
    *[messages] the selected messages
 }
+
+## The label and category windows when the tag states cannot be read (R14)
+
+# GetTagStates failed: the boxes show as mixed, so a checked box adds to every
+# message and a cleared one removes from every message; $noun is "label"
+# (Gmail) or "category" (Exchange).
+tag-states-failed = { $noun ->
+    [label] Nail could not read which labels these messages carry. A label you check is added to all of them, one you clear is removed from all.
+   *[category] Nail could not read which categories these messages carry. A category you check is added to all of them, one you clear is removed from all.
+}

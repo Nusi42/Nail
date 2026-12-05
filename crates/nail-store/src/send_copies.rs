@@ -17,6 +17,11 @@
 //! ([`Store::claim_send_side_effects`]), so an attempt cut short by a crash,
 //! a retry that sends only the missing copies, or `DismissSend` still runs
 //! them, and nothing runs them twice.
+//!
+//! Schema v34 (R14, ADR 0278): `outbox.message_id` is the `Message-ID`
+//! (without angle brackets) of the entry's message, stored when the first
+//! attempt builds it ([`Store::claim_outbox_message_id`]); every copy and
+//! every retry of the entry carry it. `NULL` until then.
 
 use nail_api::compose::{SendCopy, SendCopyState};
 use nail_api::{OutboxEntry, OutboxId, OutboxState};
@@ -38,6 +43,9 @@ ALTER TABLE outbox ADD COLUMN side_effects_done INTEGER NOT NULL DEFAULT 0
     CHECK (side_effects_done IN (0, 1));
 UPDATE outbox SET side_effects_done = 1 WHERE state = 'sent';
 ";
+
+/// The v34 migration (R14, ADR 0278): the entry's stored `Message-ID`.
+pub(crate) const V34: &str = "ALTER TABLE outbox ADD COLUMN message_id TEXT;";
 
 /// Whether any copy of an entry went out.
 fn any_sent(entry: &OutboxEntry) -> bool {
@@ -116,6 +124,30 @@ fn check_sending(entry: &OutboxEntry) -> Result<()> {
 }
 
 impl Store {
+    /// The `Message-ID` of entry `id`'s message (R14, ADR 0278): the stored
+    /// one, else `candidate`, which is stored. The first attempt that builds
+    /// the message stores its id; every later build (a retry, the copies)
+    /// gets that id back, so all copies of one message share it.
+    pub fn claim_outbox_message_id(&self, id: &OutboxId, candidate: &str) -> Result<String> {
+        let n = parse_outbox_id(id)?;
+        self.with_tx(|tx| {
+            let changed = tx.execute(
+                &format!(
+                    "UPDATE outbox SET message_id = COALESCE(message_id, ?2),                      updated_at = {NOW} WHERE id = ?1"
+                ),
+                params![n, candidate],
+            )?;
+            if changed == 0 {
+                return Err(Error::not_found("outbox entry", id));
+            }
+            Ok(tx.query_row(
+                "SELECT message_id FROM outbox WHERE id = ?1",
+                [n],
+                |r| r.get(0),
+            )?)
+        })
+    }
+
     /// Records the copies of an entry being sent (before the first copy
     /// goes out and after each one). Fails with [`Error::Conflict`] unless
     /// the entry is `sending`.
@@ -227,6 +259,26 @@ mod tests {
             error: ErrorCode::Rejected,
             message: "550 no such user".into(),
         }
+    }
+
+    /// R14 (ADR 0278): the first build's `Message-ID` is stored and every
+    /// later build (a retry, after a failed attempt) gets it back.
+    #[test]
+    fn the_first_message_id_is_kept_for_retries() {
+        let (store, entry) = claimed();
+        let first = store
+            .claim_outbox_message_id(&entry.id, "first@example.com")
+            .unwrap();
+        assert_eq!(first, "first@example.com");
+        store.finish_send(&entry.id, &refused()).unwrap();
+        let again = store
+            .claim_outbox_message_id(&entry.id, "second@example.com")
+            .unwrap();
+        assert_eq!(again, "first@example.com", "a retry reuses the stored id");
+        assert!(matches!(
+            store.claim_outbox_message_id(&"outbox-999".into(), "x@example.com"),
+            Err(Error::NotFound { .. })
+        ));
     }
 
     /// R12 (ADR 0272): the copies survive with the entry; a retry makes

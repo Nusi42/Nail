@@ -369,6 +369,7 @@ describe("task lists", () => {
       name: id,
       description: null,
       color: null,
+      color_picked: false,
       visible: true,
       reminders: true,
       default_alarms: [],

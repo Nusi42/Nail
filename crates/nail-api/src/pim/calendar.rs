@@ -91,6 +91,13 @@ pub struct CalendarSettings {
     /// Colour (see [`super::is_color`]), `null` = the theme's default.
     #[serde(default)]
     pub color: Option<String>,
+    /// The user picked [`Self::color`] in Nail (a palette colour or one
+    /// typed as "Other colour"; R14, ADR 0278): the calendar views show it
+    /// exactly as stored, like a palette colour, never moved away from a
+    /// close colour of another calendar (ADR 0252). `false` for a server's
+    /// or a default colour and whenever `color` is `null`.
+    #[serde(default)]
+    pub color_picked: bool,
     /// Shown in calendar views (hidden calendars still sync and remind).
     #[serde(default = "yes")]
     pub visible: bool,
@@ -116,6 +123,7 @@ impl CalendarSettings {
             name: name.into(),
             description: None,
             color: None,
+            color_picked: false,
             visible: true,
             reminders: true,
             default_alarms: Vec::new(),
@@ -986,6 +994,24 @@ pub struct FreeSlot {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// R14 (ADR 0278): settings stored before `color_picked` read as not
+    /// picked; the field round-trips.
+    #[test]
+    fn color_picked_defaults_to_false() {
+        let old: CalendarSettings =
+            serde_json::from_value(json!({"name": "Home", "color": "#123456"})).unwrap();
+        assert!(!old.color_picked);
+        assert!(!CalendarSettings::named("Work").color_picked);
+        let picked = CalendarSettings {
+            color: Some("#123456".into()),
+            color_picked: true,
+            ..old
+        };
+        let back: CalendarSettings =
+            serde_json::from_value(serde_json::to_value(&picked).unwrap()).unwrap();
+        assert_eq!(back, picked);
+    }
 
     fn meeting() -> EventFields {
         EventFields::new(

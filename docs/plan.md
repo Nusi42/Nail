@@ -2406,6 +2406,15 @@ Gates: a retried Bcc copy carries the first Message-ID; keyword support comes fr
 installations waking one message leave no failed operation; empty wake-time labels go; old flowed previews read as
 paragraphs; the UI rows each have a Vitest or e2e check; every suite green.
 
+*Status (contract):* done (ADR 0278). Store v34 `outbox.message_id` (`Store::claim_outbox_message_id`: the first
+build's id for every copy and retry) and v35 `folders.keeps_keywords` (IMAP `PERMANENTFLAGS` with `\*`; the sweep
+relies on it only); wake writes for mail another installation moved count as done; wake-time labels / categories
+older than `WAKE_LABEL_GRACE_SECS` (24 h) that no message carries are deleted by the sweep; flowed preview
+backfill marker `mail.flowed-previews-backfilled` (`nail-store` `flowed_backfill.rs`). UI: `tag-states-failed`
+with every box mixed; UI-state key `exchange.focused-inbox-off` (`UI_STATE_FOCUSED_INBOX_OFF`);
+`CalendarSettings.color_picked` (no migration); `context-menu-key-meta` selects on the viewer's `$os` (Cmd on
+macOS). Theme block `R14 P2`; release notes and changelog items written.
+
 ## 11. Later milestones (outline; each gets a detailed section before it starts)
 
 - **M2:** detailed in section 7.

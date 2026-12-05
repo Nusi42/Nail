@@ -86,6 +86,32 @@ printing HTML mail as you see it.
   a week after the last wrong attempt instead of a week after the first,
   so slow guessing keeps its count and reaches the lockout. See
   [remote sign-in security](remote-sign-in-security.md).
+- **One message, one Message-ID** — when a message needs a second attempt,
+  every copy, also a Bcc copy sent by **Send the rest**, carries the same
+  Message-ID, so replies stay in one conversation.
+- **Snoozed mail on IMAP servers** — Nail asks the server whether it keeps
+  the keywords that mark snoozed mail before it brings unmarked mail back
+  from the hidden Snoozed folder.
+- **Two computers waking one message** — when two installations bring the
+  same snoozed message back at once, neither shows a failed operation.
+- **No pile of snooze labels** — the Gmail labels and Exchange categories
+  that store wake times are removed once no message carries them.
+- **Older flowed mail** — previews and search of plain-text mail stored
+  before this version read as paragraphs too.
+- **Label windows that cannot read the labels** — when Nail cannot read which
+  labels or categories the messages carry, the window says so and shows
+  every box as mixed, instead of all boxes cleared.
+- **Busy / Free in a narrow editor** — the Busy / Free choice of the compact
+  event editor fits at every window width.
+- **Cmd on a Mac** — shortcuts name the Command key "Cmd" on macOS, also
+  in the browser when Nail runs on another computer.
+- **Gmail API in the server settings** — the account setup's server editor
+  offers the Gmail API as a protocol.
+- **Focused Inbox remembered** — the Focused Inbox switch of each Exchange
+  account stays as you set it after a restart.
+- **Your own calendar colours** — a colour you type as **Other colour**
+  stays exactly as you chose it, even when another calendar's colour is
+  close to it.
 
 ## Nail 0.8.16 (`0.8.16`)
 

@@ -20,6 +20,14 @@ description: string | null,
  */
 color: string | null, 
 /**
+ * The user picked [`Self::color`] in Nail (a palette colour or one
+ * typed as "Other colour"; R14, ADR 0278): the calendar views show it
+ * exactly as stored, like a palette colour, never moved away from a
+ * close colour of another calendar (ADR 0252). `false` for a server's
+ * or a default colour and whenever `color` is `null`.
+ */
+color_picked: boolean, 
+/**
  * Shown in calendar views (hidden calendars still sync and remind).
  */
 visible: boolean, 

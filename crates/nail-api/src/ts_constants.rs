@@ -477,6 +477,11 @@ fn shell(c: Constants) -> Result<Constants, serde_json::Error> {
         "UI-state key of the last settings section.",
         &v::UI_STATE_SETTINGS_SECTION,
     )?
+    .add(
+        "UI_STATE_FOCUSED_INBOX_OFF",
+        "UI-state key of the accounts whose Focused Inbox switch is off.",
+        &v::UI_STATE_FOCUSED_INBOX_OFF,
+    )?
     .typed(
         "DEFAULT_FAVORITES",
         "The Favorites of the default layout.",

@@ -376,6 +376,32 @@ fn other_installations_snoozed_folders_are_hidden_too() {
     assert!(store.is_snoozed_folder(&"own".into()).unwrap());
 }
 
+/// R14 (ADR 0278): whether the server keeps keywords in a folder is
+/// recorded per folder; unknown until a sync reports it.
+#[test]
+fn keyword_support_is_recorded_per_folder() {
+    let store = with_messages();
+    let inbox = FolderId::from("inbox");
+    assert_eq!(store.folder_keeps_keywords(&inbox).unwrap(), None);
+    store.set_folder_keeps_keywords(&inbox, Some(true)).unwrap();
+    assert_eq!(store.folder_keeps_keywords(&inbox).unwrap(), Some(true));
+    store
+        .set_folder_keeps_keywords(&inbox, Some(false))
+        .unwrap();
+    assert_eq!(store.folder_keeps_keywords(&inbox).unwrap(), Some(false));
+    store.set_folder_keeps_keywords(&inbox, None).unwrap();
+    assert_eq!(store.folder_keeps_keywords(&inbox).unwrap(), None);
+    let ghost = FolderId::from("ghost");
+    assert!(matches!(
+        store.set_folder_keeps_keywords(&ghost, Some(true)),
+        Err(Error::NotFound { .. })
+    ));
+    assert!(matches!(
+        store.folder_keeps_keywords(&ghost),
+        Err(Error::NotFound { .. })
+    ));
+}
+
 #[test]
 fn junk_training_counts_each_message_once_and_moves_between_classes() {
     let store = with_messages();

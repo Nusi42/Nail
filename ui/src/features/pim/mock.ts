@@ -1858,6 +1858,7 @@ function saveSource(core: MockCore, config: PimSourceConfig, add: boolean): Resp
         name: config.name ?? id,
         description: null,
         color: config.settings.kind === "ics" ? config.settings.color : null,
+        color_picked: false,
         visible: true,
         reminders: config.settings.kind !== "ics" || config.settings.alarms,
         default_alarms: [],

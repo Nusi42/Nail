@@ -60,6 +60,7 @@ function calendar(id: string, source: string, order: number, extra: Partial<Cale
       name: id,
       description: null,
       color: null,
+      color_picked: false,
       visible: true,
       reminders: true,
       default_alarms: [],

@@ -90,6 +90,10 @@ pub const UI_STATE_COLLAPSED_SECTIONS: &str = "folder-pane.collapsed";
 pub const UI_STATE_VIEW: &str = "shell.view";
 /// UI-state key: the last settings section (a JSON string).
 pub const UI_STATE_SETTINGS_SECTION: &str = "settings.section";
+/// UI-state key: the accounts whose Focused Inbox switch is off (a JSON
+/// array of account ids; R14, ADR 0278). An account not listed shows the
+/// Focused / Other tabs.
+pub const UI_STATE_FOCUSED_INBOX_OFF: &str = "exchange.focused-inbox-off";
 
 labeled_enum! {
     /// A filter chip of the message list header.

@@ -7,6 +7,14 @@
 
 use std::collections::HashMap;
 
+/// Schema v35 (R14, ADR 0278): whether the server keeps keywords set in a
+/// folder, from the IMAP `PERMANENTFLAGS` of its last `SELECT` / `EXAMINE`
+/// (`1` with `\*`, `0` without; `NULL` = not reported or not IMAP). The
+/// snooze sweep returns mail from a hidden Snoozed folder only where it is
+/// `1` (IMAP) or the protocol always keeps keywords (Gmail, Exchange).
+pub(crate) const V35: &str = "ALTER TABLE folders
+    ADD COLUMN keeps_keywords INTEGER CHECK (keeps_keywords IN (0, 1));";
+
 /// Schema v26 (R8, ADR 0251): whether the classifier was unsure about a
 /// message (its score between the account's not-junk cutoff and its
 /// threshold). Earlier verdicts read as sure.
@@ -611,6 +619,35 @@ impl Store {
                 params![folder.as_str(), account.as_str()],
             )?;
             Ok(())
+        })
+    }
+
+    /// Records whether the server keeps keywords set in `folder` (R14, ADR
+    /// 0278: IMAP `PERMANENTFLAGS` with `\*`; `None` = not reported).
+    pub fn set_folder_keeps_keywords(&self, folder: &FolderId, keeps: Option<bool>) -> Result<()> {
+        self.with_tx(|tx| {
+            let changed = tx.execute(
+                "UPDATE folders SET keeps_keywords = ?2 WHERE id = ?1",
+                params![folder.as_str(), keeps],
+            )?;
+            if changed == 0 {
+                return Err(Error::not_found("folder", folder));
+            }
+            Ok(())
+        })
+    }
+
+    /// Whether the server keeps keywords set in `folder`, as last recorded
+    /// ([`Self::set_folder_keeps_keywords`]); `None` = not known.
+    pub fn folder_keeps_keywords(&self, folder: &FolderId) -> Result<Option<bool>> {
+        self.with_conn(|conn| {
+            conn.query_row(
+                "SELECT keeps_keywords FROM folders WHERE id = ?1",
+                [folder.as_str()],
+                |r| r.get(0),
+            )
+            .optional()?
+            .ok_or_else(|| Error::not_found("folder", folder))
         })
     }
 

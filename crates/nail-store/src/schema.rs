@@ -429,6 +429,12 @@ pub(crate) const MIGRATIONS: &[Migration] = &[
     // Schema v33 (R12 review, ADR 0273): whether a sent message's side
     // effects (Sent copy, answered flag, on-send rules) ran.
     Migration::sql(crate::send_copies::V33),
+    // Schema v34 (R14, ADR 0278): the stored `Message-ID` of an outbox
+    // entry, reused by every copy and retry.
+    Migration::sql(crate::send_copies::V34),
+    // Schema v35 (R14, ADR 0278): whether the server keeps keywords in a
+    // folder (IMAP `PERMANENTFLAGS`).
+    Migration::sql(crate::triage::V35),
 ];
 
 /// The schema version this build creates and understands.
@@ -574,8 +580,12 @@ mod tests {
         for column in ["attachment_count", "invitation", "warning"] {
             assert!(messages.iter().any(|c| c == column), "{column}");
         }
-        assert!(columns("outbox").iter().any(|c| c == "copies_json"));
-        assert_eq!(SCHEMA_VERSION, 33);
+        let outbox = columns("outbox");
+        for column in ["copies_json", "message_id"] {
+            assert!(outbox.iter().any(|c| c == column), "{column}");
+        }
+        assert!(columns("folders").iter().any(|c| c == "keeps_keywords"));
+        assert_eq!(SCHEMA_VERSION, 35);
     }
 
     #[test]

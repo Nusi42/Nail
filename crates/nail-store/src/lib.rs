@@ -101,6 +101,7 @@ mod error;
 pub mod exchange;
 pub mod exchange_sync;
 mod filter;
+mod flowed_backfill;
 mod folder_ops;
 pub mod gmail;
 pub mod lock;

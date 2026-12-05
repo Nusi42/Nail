@@ -8,6 +8,27 @@ decisions behind each change are in [`docs/adr/`](docs/adr/).
 
 ## [Unreleased]
 
+### Fixed — small follow-ups before v1.0, contract (ADR 0278)
+
+- Store v34: `outbox.message_id` keeps the first build's `Message-ID`
+  (`Store::claim_outbox_message_id`), so every copy and every retry of an
+  outbox entry carry one id.
+- Store v35: `folders.keeps_keywords` records the IMAP `PERMANENTFLAGS`
+  answer (`\*`); the snooze sweep of an IMAP account relies on it instead of
+  guessing from other messages' keywords.
+- Wake writes for a message another installation already woke count as
+  done; wake-time Gmail labels and Exchange categories no message carries
+  are removed a day after their time.
+- Previews and search entries of `format=flowed` mail stored before the
+  decoder are rebuilt once (marker `mail.flowed-previews-backfilled`).
+- `CalendarSettings.color_picked` records a colour the user picked in Nail;
+  the calendar views show it as stored. UI-state key
+  `exchange.focused-inbox-off` keeps the Focused Inbox switch per account.
+- UI: the label windows show `tag-states-failed` when the tag states cannot be
+  read; `context-menu-key-meta` reads "Cmd" on macOS (the viewer's system);
+  the compact event editor's Busy / Free select fits; the server editor
+  offers the Gmail API; shared e2e helpers for contact cards and work days.
+
 ### Fixed — small visible fixes before v1.0, contract (ADR 0277)
 
 - Rule conditions ignore system keywords (`nail_api::keywords::is_system_keyword`):

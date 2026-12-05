@@ -166,6 +166,7 @@ function cal(id: string, color: string | null, visible = true): Calendar {
       name: id,
       description: null,
       color,
+      color_picked: false,
       visible,
       reminders: true,
       default_alarms: [],
