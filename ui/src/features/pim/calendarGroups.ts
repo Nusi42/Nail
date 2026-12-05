@@ -5,7 +5,13 @@
  * "Subscriptions" at the end. Pure, so the rules are tested without
  * rendering.
  */
-import type { Calendar, PimSource, PimSourceId, PimSourceKind } from "../../api/generated";
+import type {
+  AccountId,
+  Calendar,
+  PimSource,
+  PimSourceId,
+  PimSourceKind,
+} from "../../api/generated";
 
 /** A group of the calendar list. */
 export interface CalendarGroup {
@@ -13,8 +19,15 @@ export interface CalendarGroup {
   key: string;
   /** What the header names: a source, the subscriptions, or all calendars. */
   kind: "source" | "subscriptions" | "all";
-  /** The source of a `source` group. */
+  /** The source of a `source` group (`null` while the core lists none for its id). */
   source: PimSource | null;
+  /** The source id of a `source` group, also when its source is not listed. */
+  sourceId: PimSourceId | null;
+  /**
+   * The mail account behind a `source` group (its source's, else its
+   * calendars'), which names it when its source has no name (ADR 0281).
+   */
+  accountId: AccountId | null;
   /** The source new calendars of this group go to (`null` = none can be added). */
   createIn: PimSourceId | null;
   calendars: Calendar[];
@@ -42,7 +55,17 @@ export function calendarGroups(
 ): CalendarGroup[] {
   const sorted = [...calendars].sort(byOrder);
   if (!bySource) {
-    return [{ key: "all", kind: "all", source: null, createIn: "local", calendars: sorted }];
+    return [
+      {
+        key: "all",
+        kind: "all",
+        source: null,
+        sourceId: null,
+        accountId: null,
+        createIn: "local",
+        calendars: sorted,
+      },
+    ];
   }
   const sourceOf = (id: PimSourceId) => sources.find((s) => s.id === id) ?? null;
   const groups = new Map<string, CalendarGroup>();
@@ -58,6 +81,8 @@ export function calendarGroups(
       key,
       kind: "source" as const,
       source,
+      sourceId: calendar.source_id,
+      accountId: source?.account_id ?? calendar.account_id,
       createIn: source && CREATABLE.includes(source.kind) ? source.id : null,
       calendars: [],
     };
@@ -71,6 +96,8 @@ export function calendarGroups(
       key: `source:${local.id}`,
       kind: "source",
       source: local,
+      sourceId: local.id,
+      accountId: null,
       createIn: local.id,
       calendars: [],
     });
@@ -83,6 +110,8 @@ export function calendarGroups(
       key: "subscriptions",
       kind: "subscriptions",
       source: null,
+      sourceId: null,
+      accountId: null,
       createIn: null,
       calendars: subscriptions,
     });

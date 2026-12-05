@@ -11,7 +11,7 @@ import {
   manualCandidate,
   preferredCandidate,
   secretsFor,
-  offersGmail,
+  gmailIncoming,
   withAccountSignIn,
   withSetupProtocol,
 } from "./AccountSetup";
@@ -69,6 +69,33 @@ async function accountSettings() {
   renderSettings(env, "account-settings");
   await screen.findByRole("textbox", { name: "Account name" });
   return { user, env };
+}
+
+/**
+ * In the setup's server editor: switches to the Gmail API (its host and
+ * port, no outgoing server, Google sign-in) and back to IMAP, which shows
+ * `imapHost` again.
+ */
+async function expectGmailSwitch(user: UserEvent, imapHost: string): Promise<void> {
+  const incoming = screen.getByRole("group", { name: "Incoming mail" });
+  const protocol = within(incoming).getByRole("combobox", { name: "Protocol" });
+  expect(
+    within(protocol)
+      .getAllByRole("option")
+      .map((o) => o.textContent),
+  ).toEqual(["IMAP", "POP3", "Gmail API"]);
+  await user.selectOptions(protocol, "Gmail API");
+  expect(protocol).toHaveValue("gmail");
+  expect(within(incoming).getByRole("textbox", { name: "Server" })).toHaveValue(GMAIL_API_HOST);
+  expect(within(incoming).getByRole("spinbutton", { name: "Port" })).toHaveValue(
+    defaultPort("gmail", "implicit"),
+  );
+  // Gmail sends through the API: no outgoing server; Google signs in.
+  expect(screen.queryByRole("group", { name: "Outgoing mail" })).toBeNull();
+  expect(screen.getByRole("combobox", { name: "Sign-in method" })).toHaveValue("oauth2:google");
+  await user.selectOptions(protocol, "IMAP");
+  expect(within(incoming).getByRole("textbox", { name: "Server" })).toHaveValue(imapHost);
+  expect(screen.getByRole("group", { name: "Outgoing mail" })).toBeVisible();
 }
 
 /** The account setup with a Gmail address entered and Continue pressed. */
@@ -230,13 +257,10 @@ describe("account-setup", () => {
     const host = within(incoming).getByRole("textbox", { name: "Server" });
     expect(host).toHaveValue("imap.home.invalid");
     // IMAP is the default (ADR 0180): selected, and the first choice offered.
-    const protocol = within(incoming).getByRole("combobox", { name: "Protocol" });
-    expect(protocol).toHaveValue("imap");
-    expect(
-      within(protocol)
-        .getAllByRole("option")
-        .map((o) => o.textContent),
-    ).toEqual(["IMAP", "POP3"]);
+    expect(within(incoming).getByRole("combobox", { name: "Protocol" })).toHaveValue("imap");
+    // R15 (ADR 0281): the Gmail API is offered for every new account, with
+    // its own settings when discovery proposed none; back to the guess.
+    await expectGmailSwitch(user, "imap.home.invalid");
     await user.clear(host);
     await user.type(host, "unreachable.home.invalid");
     fireEvent.change(within(incoming).getByRole("combobox", { name: "Security" }), {
@@ -266,27 +290,8 @@ describe("account-setup", () => {
     await user.click(screen.getByRole("button", { name: "Continue" }));
     await user.click(await screen.findByRole("radio", { name: /imap\.example\.org/ }));
     await user.click(screen.getByRole("button", { name: "Edit server settings" }));
-    const incoming = screen.getByRole("group", { name: "Incoming mail" });
-    const protocol = within(incoming).getByRole("combobox", { name: "Protocol" });
-    expect(
-      within(protocol)
-        .getAllByRole("option")
-        .map((o) => o.textContent),
-    ).toEqual(["IMAP", "POP3", "Gmail API"]);
-    await user.selectOptions(protocol, "Gmail API");
-    expect(protocol).toHaveValue("gmail");
-    expect(within(incoming).getByRole("textbox", { name: "Server" })).toHaveValue(
-      GMAIL_PROPOSAL.server.host,
-    );
-    // Gmail sends through the API: no outgoing server; Google signs in.
-    expect(screen.queryByRole("group", { name: "Outgoing mail" })).toBeNull();
-    expect(screen.getByRole("combobox", { name: "Sign-in method" })).toHaveValue("oauth2:google");
-    // Back to IMAP: the IMAP proposal again.
-    await user.selectOptions(protocol, "IMAP");
-    expect(within(incoming).getByRole("textbox", { name: "Server" })).toHaveValue(
-      "imap.example.org",
-    );
-    expect(screen.getByRole("group", { name: "Outgoing mail" })).toBeVisible();
+    // Gmail API as proposed, then the IMAP proposal again.
+    await expectGmailSwitch(user, "imap.example.org");
   });
 
   it("never preselects unverified settings and warns about them", async () => {
@@ -403,9 +408,16 @@ describe("account-setup", () => {
     expect(withProtocol(pop, "pop3")).toBe(pop);
     // R14: the setup's protocol switch, the Gmail API as discovery proposed it.
     const proposals = [{ ...candidate, incoming: GMAIL_PROPOSAL, outgoing: null }];
-    expect(offersGmail(proposals)).toBe(true);
-    expect(offersGmail([candidate])).toBe(false);
-    expect(withSetupProtocol(config, "gmail", [candidate])).toBe(config);
+    // R15 (ADR 0281): without a proposal, the API's own host, port and Google sign-in.
+    const unproposed = withSetupProtocol(config, "gmail", [candidate]);
+    expect(unproposed.incoming).toEqual(gmailIncoming("ada@x.example"));
+    expect(unproposed.incoming.server).toMatchObject({
+      host: GMAIL_API_HOST,
+      port: defaultPort("gmail", "implicit"),
+      tls: "implicit",
+    });
+    expect(unproposed.outgoing).toBeNull();
+    expect(accountSignIn(unproposed)).toEqual({ kind: "oauth2", provider: "google" });
     const gmail = withSetupProtocol(config, "gmail", proposals);
     expect(gmail.incoming).toEqual(GMAIL_PROPOSAL);
     expect(gmail.outgoing).toBeNull();

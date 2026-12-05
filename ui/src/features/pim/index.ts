@@ -46,7 +46,7 @@ import {
   TASK_DIALOG,
 } from "./names";
 import { openNewEvent, openNewTask } from "./newEvent";
-import { pimKeys } from "./queries";
+import { invalidateWhileLoading, pimKeys } from "./queries";
 import { EventFromTextDialog } from "./QuickAdd";
 import { PimToasts } from "./Reminders";
 import { EventPopoverHost } from "./EventPopover";
@@ -329,7 +329,7 @@ export const windows: NonNullable<Feature["windows"]> = {
  */
 export const handlePimEvent: FeatureEventHandler = (event, { queryClient, store }) => {
   if ((RECENT_MAIL_EVENTS as readonly string[]).includes(event.type)) {
-    void queryClient.invalidateQueries({ queryKey: pimKeys.allRecentMail });
+    void invalidateWhileLoading(queryClient, pimKeys.allRecentMail);
     return;
   }
   if (!(PIM_EVENTS as readonly string[]).includes(event.type)) return;

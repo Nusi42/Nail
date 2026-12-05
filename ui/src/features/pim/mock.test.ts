@@ -1,4 +1,5 @@
-import { QueryClient } from "@tanstack/react-query";
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
+import { waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type {
   CalendarEvent,
@@ -1019,6 +1020,42 @@ describe("contacts, tasks, reminders, sources, import (mock)", () => {
 });
 
 describe("pim events", () => {
+  it("reads recent mail again when new mail comes while the card still loads (R15)", async () => {
+    // The card's first Search was on its way when NewMail arrived; its answer
+    // came after the event and did not hold the new message.
+    const queryClient = new QueryClient();
+    const ctx = { queryClient, store: createUiStore() } as unknown as FeatureEventContext;
+    const answers = ["before the mail", "with the mail"];
+    const pending: (() => void)[] = [];
+    const observer = new QueryObserver(queryClient, {
+      queryKey: pimKeys.recentMail("grace@example.org"),
+      queryFn: () =>
+        new Promise<string>((resolve) => {
+          const answer = must(answers[pending.length]);
+          pending.push(() => {
+            resolve(answer);
+          });
+        }),
+    });
+    const unsubscribe = observer.subscribe(() => undefined);
+    await waitFor(() => {
+      expect(pending).toHaveLength(1);
+    });
+    handlePimEvent(
+      { type: "NewMail", account_id: "a1", folder_id: "f1", message_ids: ["m1"] },
+      ctx,
+    );
+    must(pending[0])();
+    await waitFor(() => {
+      expect(pending).toHaveLength(2);
+    });
+    must(pending[1])();
+    await waitFor(() => {
+      expect(observer.getCurrentResult().data).toBe("with the mail");
+    });
+    unsubscribe();
+  });
+
   it("refetches PIM queries and turns reminders and failed writes into toasts", () => {
     const queryClient = new QueryClient();
     const store = createUiStore();

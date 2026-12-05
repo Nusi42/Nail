@@ -13,6 +13,7 @@
 import { useEffect, useId, useState, type SubmitEvent } from "react";
 import { errorMessageId } from "../../api/client";
 import type {
+  Account,
   LocalizedMessage,
   PimSource,
   PimSourceConfig,
@@ -21,6 +22,7 @@ import type {
 import { useDateFormat } from "../../i18n/format";
 import { useT } from "../../i18n/I18nProvider";
 import { useAccounts } from "../../state/queries";
+import { accountName } from "../shell/accountMenu";
 import { Problem, problemOf, useChangeContext } from "./common";
 import { formatInstant } from "./fmt";
 import { usePim, usePimStore } from "./store";
@@ -47,13 +49,20 @@ export function sourceIdFor(name: string, taken: readonly string[]): string {
   return id;
 }
 
+/**
+ * The name a source shows: this computer's, its own, else its mail
+ * account's (`account`; an Exchange account's source, ADR 0281), else its id.
+ */
 export function sourceName(
   t: (id: string) => string,
   source: PimSource | undefined,
   id: string,
+  account?: Account,
 ): string {
-  if (!source) return id;
-  return source.kind === "local" ? t("pim-source-local") : source.name || source.id;
+  if (source?.kind === "local") return t("pim-source-local");
+  if (source?.name) return source.name;
+  if (account) return accountName(account, t("account-all"));
+  return source?.id ?? id;
 }
 
 // ---------------------------------------------------------------------------

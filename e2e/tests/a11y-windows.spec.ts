@@ -1,10 +1,12 @@
 import { expect, test, type Page } from "@playwright/test";
 import { axeViolations } from "../support/axe";
+import { SWEEP_STEP_DEADLINE, withOwnBudget } from "../support/budget";
 import { lengthenAutosave } from "../support/compose";
 import { nailPerTest } from "../support/nail";
 import { createUser, rpcOk } from "../support/remote";
 import {
   newMessageButton,
+  openMail,
   openSettings,
   READER_SUBJECT,
   runFromPalette,
@@ -136,9 +138,12 @@ for (const mode of MODES) {
       // The composer step closes it with unsaved changes: no autosave race.
       await lengthenAutosave(page);
 
-      await page.goto(new URL(mode.query, server.url).toString());
+      // The first load of a freshly started server waits as long as every
+      // spec's first load (`openMail`): the default 5 s ran out under load.
+      await openMail(page, new URL(mode.query, server.url).toString(), {
+        rows: DEMO_MULTI_CONVERSATIONS,
+      });
       const rows = messageRows(page);
-      await expect(rows).toHaveCount(DEMO_MULTI_CONVERSATIONS);
       await sweep.scan("main window");
       // The main window (rail + view host) shows the mail view's window.
       sweep.windows.add("main");
@@ -278,6 +283,13 @@ for (const mode of MODES) {
       await newTheme.getByRole("textbox", { name: "Name" }).fill("Sweep");
       await newTheme.getByRole("checkbox", { name: "Use the new theme now" }).uncheck();
       await newTheme.getByRole("button", { name: "Create" }).click();
+      // R15: the core's DuplicateTheme took 0.2 s alone but up to 4 s, and
+      // once over 5 s, beside the long sweeps (the dialog was still busy).
+      // The dialog closes once the core answered, then the editor shows the
+      // copy: the wait is a sweep step with its own deadline.
+      await withOwnBudget({ what: "creating a theme", deadlineMs: SWEEP_STEP_DEADLINE }, () =>
+        expect(newTheme).toBeHidden({ timeout: SWEEP_STEP_DEADLINE }),
+      );
       const themeEditor = sweep.window("theme-editor");
       await expect(themeEditor.getByLabel("Theme", { exact: true })).toHaveValue("sweep");
       await sweep.visit("theme-editor", "theme editor (colours)");

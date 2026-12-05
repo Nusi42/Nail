@@ -28,6 +28,10 @@ export async function openContactCard(
   return { contacts, row, card };
 }
 
+/** The button of a message in an open contact card's recent mail, by its subject. */
+export const recentMailButton = (card: Locator, subject: string) =>
+  card.getByRole("button", { name: new RegExp(`^Open “${subject}”`) });
+
 /** Every day of the week, Monday first (the core's list). */
 export const ALL_WEEKDAYS: readonly Weekday[] = WEEKDAY_VALUES;
 

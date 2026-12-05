@@ -5,7 +5,13 @@
  * what shows it (and the core's change events do the same for writes made
  * elsewhere).
  */
-import { keepPreviousData, useQuery, type QueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useQuery,
+  type Query,
+  type QueryClient,
+  type QueryKey,
+} from "@tanstack/react-query";
 import type {
   AddressBookId,
   CalendarEvent,
@@ -357,6 +363,28 @@ export function usePimSearch(query: string, contactsOnly = false) {
       ).hits,
     enabled: query.trim() !== "",
   });
+}
+
+/** A query still on its first fetch (no answer yet, one on the way). */
+function isLoadingFirst(query: Query): boolean {
+  return query.state.data === undefined && query.state.fetchStatus !== "idle";
+}
+
+/**
+ * Invalidates `queryKey` so that a query still on its first fetch reads
+ * again too (R15). TanStack Query hands such a query the answer it already
+ * waits for, which the change behind the event may have outdated: the
+ * contact card's recent mail missed new mail that arrived while the card
+ * loaded, and no later event came. Those fetches are cancelled first.
+ */
+export async function invalidateWhileLoading(
+  queryClient: QueryClient,
+  queryKey: QueryKey,
+): Promise<void> {
+  if (queryClient.getQueryCache().findAll({ queryKey }).some(isLoadingFirst)) {
+    await queryClient.cancelQueries({ queryKey, predicate: isLoadingFirst });
+  }
+  await queryClient.invalidateQueries({ queryKey });
 }
 
 /** How many recent messages the contact card shows (R8, ADR 0251). */

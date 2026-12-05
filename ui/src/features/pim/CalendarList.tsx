@@ -21,6 +21,7 @@ import { useId, useState } from "react";
 import type { Calendar, LocalizedMessage } from "../../api/generated";
 import { useT } from "../../i18n/I18nProvider";
 import { optionBool, optionString, type WidgetProps } from "../../layout/widgetRegistry";
+import { useAccounts } from "../../state/queries";
 import { useGeometry } from "../../theme/ThemeProvider";
 import { Icon } from "../../widgets/Icon";
 import {
@@ -69,6 +70,7 @@ export function CalendarListView({
   const ctx = useChangeContext();
   const calendars = useCalendars();
   const sources = usePimSources();
+  const accounts = useAccounts();
   const [problem, setProblem] = useState<LocalizedMessage | null>(null);
   const sourceList = sources.data ?? [];
   const groups = calendarGroups(calendars.data ?? [], sourceList, bySource);
@@ -92,7 +94,12 @@ export function CalendarListView({
       ? t("pim-calendar-group-subscriptions")
       : group.kind === "all"
         ? t("pim-calendars-label")
-        : sourceName(t, group.source ?? undefined, group.source?.id ?? "");
+        : sourceName(
+            t,
+            group.source ?? undefined,
+            group.sourceId ?? "",
+            accounts.data?.find((a) => a.id === group.accountId),
+          );
 
   const newIn = (group: CalendarGroup, component: "event" | "task") => {
     pim().setNewCalendar({ sourceId: group.createIn ?? "local", component });
@@ -173,7 +180,7 @@ export function CalendarListView({
             role="group"
             data-part="calendar-list.source"
             data-kind={group.kind}
-            data-source={group.source?.id}
+            data-source={group.sourceId ?? undefined}
             aria-labelledby={headingId}
           >
             <div data-part="calendar-list.source.header">

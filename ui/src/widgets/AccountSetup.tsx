@@ -7,8 +7,10 @@ import type {
   DiscoveredAccount,
   EndpointTestResult,
   ExchangeDiscoveryInfo,
+  IncomingServer,
   SecretInput,
 } from "../api/generated";
+import { GMAIL_API_HOST } from "../api/generated/constants";
 import {
   ExchangeAccountType,
   ExchangeServerReview,
@@ -32,6 +34,7 @@ import {
   OutgoingFields,
   SelectField,
   TextField,
+  defaultPort,
   parseSignIn,
   signInChoices,
   signInOf,
@@ -110,9 +113,34 @@ export function configFrom(
 }
 
 /**
- * A new account switched to `protocol` in the server editor (R14): to the
- * Gmail API as discovery proposed it (`candidates`; it sends through the
- * API, so no SMTP server), back from it to the first proposal of that
+ * The Gmail API for a new account whose discovery did not propose it (ADR
+ * 0281, e.g. a Google Workspace domain discovery cannot place): its host,
+ * its default port with implicit TLS, and Google sign-in as `email`.
+ */
+export function gmailIncoming(email: string): IncomingServer {
+  return {
+    protocol: "gmail",
+    server: {
+      host: GMAIL_API_HOST,
+      port: defaultPort("gmail", "implicit"),
+      tls: "implicit",
+      auth: {
+        method: "oauth2",
+        username: email,
+        provider: "google",
+        secret: null,
+        mechanism: null,
+      },
+    },
+    options: { poll_interval_secs: null, max_poll_interval_secs: null },
+  };
+}
+
+/**
+ * A new account switched to `protocol` in the server editor (R14, ADR
+ * 0281): to the Gmail API as discovery proposed it (`candidates`), else
+ * with the API's own settings ({@link gmailIncoming}); it sends through the
+ * API, so no SMTP server. Back from it to the first proposal of that
  * protocol, else the settings a guess would make. IMAP and POP3 switch
  * between each other with fresh options.
  */
@@ -124,18 +152,17 @@ export function withSetupProtocol(
   if (config.incoming.protocol === protocol) return config;
   const proposed = candidates.find((c) => c.incoming.protocol === protocol);
   if (protocol === "gmail") {
-    return proposed ? { ...config, incoming: proposed.incoming, outgoing: null } : config;
+    return {
+      ...config,
+      incoming: proposed?.incoming ?? gmailIncoming(config.email),
+      outgoing: null,
+    };
   }
   if (config.incoming.protocol === "gmail") {
     const base = proposed ?? manualCandidate(config.email);
     return { ...config, incoming: withProtocol(base.incoming, protocol), outgoing: base.outgoing };
   }
   return { ...config, incoming: withProtocol(config.incoming, protocol) };
-}
-
-/** Whether discovery proposed the Gmail API, so the server editor offers it (R14). */
-export function offersGmail(candidates: readonly DiscoveredAccount[]): boolean {
-  return candidates.some((c) => c.incoming.protocol === "gmail");
 }
 
 /** The account's sign-in method (taken from the incoming server). */
@@ -604,7 +631,7 @@ export function AccountSetup({ node }: WidgetProps) {
                 onChange={(incoming) => {
                   setConfig({ ...config, incoming });
                 }}
-                offerGmail={offersGmail(candidates)}
+                offerGmail
                 onProtocol={(protocol) => {
                   setConfig(withSetupProtocol(config, protocol, candidates));
                   setOAuth(null);

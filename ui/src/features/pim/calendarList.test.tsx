@@ -19,6 +19,7 @@ import {
   formColor,
 } from "./CalendarDialogs";
 import { calendarGroups, isTaskList, removalOf } from "./calendarGroups";
+import { sourceName } from "./Sources";
 import {
   CALENDAR_SETTINGS_DIALOG,
   IMPORT_DIALOG,
@@ -147,6 +148,43 @@ describe("calendar groups", () => {
     expect(flat[0]?.calendars.map((c) => c.id)).toEqual(["a", "b"]);
   });
 
+  it("knows each group's source id and account, also without a listed source", () => {
+    const exchange = { ...source("ews", "exchange"), account_id: "acc-ews" };
+    const groups = calendarGroups(
+      [
+        calendar("mailbox", "ews", 0),
+        calendar("orphan", "exchange:acc-x", 1, { account_id: "acc-x" }),
+        calendar("personal", "local", 2),
+      ],
+      [exchange, source("local", "local")],
+    );
+    expect(groups.map((g) => [g.sourceId, g.accountId, g.source?.id ?? null])).toEqual([
+      ["local", null, "local"],
+      ["ews", "acc-ews", "ews"],
+      ["exchange:acc-x", "acc-x", null],
+    ]);
+  });
+
+  it("names a source by itself, else by its account, else by its id", () => {
+    const t = (id: string) => (id === "pim-source-local" ? "On this computer" : id);
+    const account = {
+      id: "acc-x",
+      name: "Contoso",
+      email: "ada@example.com",
+      kind: "exchange",
+    } as const;
+    const unnamed = { ...source("exchange:acc-x", "exchange"), name: "" };
+    expect(sourceName(t, source("local", "local"), "local", account)).toBe("On this computer");
+    expect(sourceName(t, source("ews", "exchange"), "ews", account)).toBe("ews");
+    expect(sourceName(t, unnamed, unnamed.id, account)).toBe("Contoso");
+    expect(sourceName(t, undefined, "exchange:acc-x", account)).toBe("Contoso");
+    expect(sourceName(t, undefined, "exchange:acc-x", { ...account, name: "" })).toBe(
+      "ada@example.com",
+    );
+    expect(sourceName(t, unnamed, unnamed.id)).toBe("exchange:acc-x");
+    expect(sourceName(t, undefined, "exchange:acc-x")).toBe("exchange:acc-x");
+  });
+
   it("removes by deleting, unsubscribing or not at all", () => {
     expect(removalOf(calendar("p", "local", 0), sources)).toBe("delete");
     expect(removalOf(calendar("w", "dav", 0), sources)).toBe("delete");
@@ -200,6 +238,26 @@ describe("calendar list widget", () => {
         "data-state",
         "hidden",
       ),
+    );
+  });
+
+  it("names an Exchange group and its Add to button after the account when no source names it", async () => {
+    const env = createEnv();
+    const account = must(env.transport.data.accountsConfig.accounts[0]);
+    // The core lists no source for the account's calendars (before R15, ADR 0281).
+    pimOf(env).calendars.push(
+      calendar("mailbox", `exchange:${account.id}`, 20, { account_id: account.id }),
+    );
+    renderNode(widget("calendar-list"), env);
+    const label = account.name || account.email;
+    expect(await screen.findByRole("button", { name: `Add to ${label}` })).toBeVisible();
+    const group = must(
+      document.querySelector(
+        `[data-part="calendar-list.source"][data-source="exchange:${account.id}"]`,
+      ),
+    );
+    expect(within(group as HTMLElement).getByRole("heading", { level: 3 })).toHaveTextContent(
+      label,
     );
   });
 

@@ -1,10 +1,10 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { Weekday } from "../../ui/src/api/generated";
 import { openCalendar } from "../support/calendar";
-import { WORK } from "../support/invitations";
-import { control, nailPerTest } from "../support/nail";
+import { deliverFromGrace, FROM_GRACE_SUBJECT, waitUntilWorkWatches } from "../support/mailArrival";
+import { nailPerTest } from "../support/nail";
 import { paletteShortcuts } from "../support/palette";
-import { ALL_WEEKDAYS, openContactCard, setWorkDays } from "../support/pim";
+import { ALL_WEEKDAYS, openContactCard, recentMailButton, setWorkDays } from "../support/pim";
 import {
   DEMO_MULTI_CONVERSATIONS,
   openMail,
@@ -12,6 +12,7 @@ import {
   runFromPalette,
   windowById,
 } from "../support/views";
+import { slowAnswers } from "../support/slowCore";
 import { unsavedPrompt } from "../support/windowTour";
 
 /**
@@ -79,22 +80,14 @@ test("free-time pages follow on from the shown days with seven work days", async
 
 test("recent mail on an open contact card follows new mail", async ({ page }) => {
   await openApp(page);
+  // R15: mail delivered during Work's first sync pass waited for all of it;
+  // deliver once Work follows its inbox.
+  await waitUntilWorkWatches(page, server);
   const { card } = await openContactCard(page, "Grace Hopper");
-  const fresh = card.getByRole("button", { name: /^Open “Fresh compiler notes”/ });
+  const fresh = recentMailButton(card, FROM_GRACE_SUBJECT);
   await expect(fresh).toHaveCount(0);
   // New mail from her arrives while the card stays open.
-  await control(server, "imap-deliver", {
-    raw: [
-      "From: Grace Hopper <grace@navy.example>",
-      `To: ${WORK}`,
-      "Subject: Fresh compiler notes",
-      `Date: ${new Date().toUTCString()}`,
-      "Message-ID: <e2e-r13-recent@navy.example>",
-      "",
-      "The newest notes.",
-      "",
-    ].join("\r\n"),
-  });
+  await deliverFromGrace(server);
   await expect(fresh).toBeVisible({ timeout: 30_000 });
 });
 
@@ -147,11 +140,20 @@ test("closing the contact groups window asks about a typed New group name", asyn
 });
 
 test("the groups close question names a typed new group too", async ({ page }) => {
+  // The core answers Create group late, as on a busy machine (R15): the
+  // steps below must wait for the created group's editor.
+  await slowAnswers(page, "CreateContactGroup", 1500);
   const { groups, newGroup, name } = await groupsWithNewName(page, "Choir");
-  // A group with unsaved edits, then a typed new group.
+  // A group with unsaved edits, then a typed new group. The created group's
+  // editor is its own form: until the core answered, the first "Group name"
+  // field was the New group field, still holding "Choir", and the rename
+  // went there (R15, the flake under load).
   await newGroup.getByRole("button", { name: "Create group" }).click();
-  const editor = groups.getByLabel("Group name").first();
+  const editor = groups
+    .getByRole("form", { name: "Edit the group Choir" })
+    .getByLabel("Group name");
   await expect(editor).toHaveValue("Choir");
+  await expect(name).toHaveValue("");
   await editor.fill("Choir renamed");
   await name.fill("Band");
 

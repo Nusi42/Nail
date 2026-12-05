@@ -459,8 +459,9 @@ const GMAIL_PROTOCOL_CHOICES: readonly Choice[] = [
 ];
 
 /**
- * A new account's protocols when discovery proposed the Gmail API (R14):
- * IMAP, POP3 or the Gmail API; an account that exists keeps its kind.
+ * A new IMAP / POP3 account's protocols (ADR 0281): IMAP, POP3 or the
+ * Gmail API, whatever discovery proposed; an account that exists keeps its
+ * kind.
  */
 const SETUP_PROTOCOL_CHOICES: readonly Choice[] = [
   ...MAIL_PROTOCOL_CHOICES,
@@ -482,8 +483,8 @@ const EXCHANGE_PROTOCOL_CHOICES: readonly Choice[] = [
 
 /**
  * The protocol choices for an incoming server; `offerGmail` for a new
- * account whose discovery proposed the Gmail API, which may still become
- * any of IMAP, POP3 and the Gmail API (R14).
+ * account (the account setup), which may still become any of IMAP, POP3
+ * and the Gmail API (R14, ADR 0281).
  */
 export function protocolChoices(incoming: IncomingServer, offerGmail = false): readonly Choice[] {
   if (incoming.protocol === "exchange") return EXCHANGE_PROTOCOL_CHOICES;
@@ -502,8 +503,8 @@ function isEditorProtocol(value: string): value is EditorProtocol {
 /**
  * Editor for the incoming server (protocol + endpoint). Without
  * `onProtocol` it switches between IMAP and POP3 itself; the account setup
- * passes `onProtocol` (and `offerGmail` when discovery proposed the Gmail
- * API, R14), since a switch to or from the Gmail API also changes the
+ * passes `onProtocol` and `offerGmail` (a new account may become a
+ * Gmail API one, ADR 0281), since a switch to or from the Gmail API also changes the
  * outgoing server.
  */
 export function IncomingFields({
