@@ -2359,6 +2359,53 @@ the flowed encoder never writes a lone `--` as a soft line; free-time paging fol
 work days, and the calendar views share `calendarViewOptions`; one `isWorkingDay`; the groups close question
 names a typed new group; the palette shows Meta chords only on macOS.
 
+### Wave R14 (small follow-ups of R8–R13)
+
+Small rows of `docs/backlog.md`: the R12 / R13 mail follow-ups, five small UI rows and two flaky tests. Contract ADR
+0278 (next free number).
+
+#### Scope decisions for R14
+
+- **Label windows: failed tag states:** a failed `GetTagStates` shows an error line in the Gmail / Exchange label
+  windows (like the other tag windows), never all boxes unchecked without a word.
+- **Message-ID across send retries:** the Message-ID is stored with the outbox entry when the message is first built;
+  a retry reuses it, so every copy of one message carries one Message-ID.
+- **Snooze keyword support on IMAP:** the sweep reads `PERMANENTFLAGS` (`\*` or the keywords themselves) to decide
+  whether the server keeps keywords; the guess from other messages goes.
+- **Two installations waking at once:** a wake write for a message the other installation already moved counts as
+  done, not failed (test with two cores against one mock server).
+- **Wake-time labels and categories:** Gmail labels and Exchange categories of past wake times that no message
+  carries any more are removed by the sweep.
+- **Previews of older flowed mail:** previews and search entries of `format=flowed` mail stored before R13 are
+  rebuilt once (a backfill like R12's facts backfill, run to its end once).
+- **Busy / Free select:** no `undersized-control` in the compact event editor at any width.
+- **Palette key names on macOS:** the meta chord reads "Cmd" on macOS (`$os` selection, the viewer's system in web
+  mode; decide in the ADR).
+- **Gmail API in the server editor:** the account setup's server editor offers "Gmail API" as a protocol.
+- **Focused Inbox:** the switch is kept per account across sessions (a UI state or preference, decide).
+- **Colours picked in Nail:** a colour typed into "Other colour" is recorded as picked and kept as it is.
+- **Flaky tests:** `m1b` `nails_own_draft_copy_continues_its_draft` (the Drafts sync importing Nail's own copy before
+  the upload records it) and `mcp_mail` `read_tools_answer_like_the_core_and_hide_what_the_grant_leaves_out` (search
+  `total` under load): find the cause and fix the code or the test.
+- **Shared e2e helpers:** open a contact card and set the calendar's work days from `e2e/support`; the specs that
+  have their own steps use them.
+
+#### Packages of R14
+
+- **Contract:** ADR 0278; the outbox Message-ID field and any store migration number; the label window error state;
+  the Focused Inbox and picked-colour storage; the macOS key name rule; generated TS and mock answers; release slots
+  "Nail 0.8.17" stay.
+- **P1 — core mail (parallel):** Message-ID across retries, `PERMANENTFLAGS`, two installations waking, wake-time
+  label clean-up, the flowed preview backfill, the two flaky core tests; Rust tests incl. mock-server round trips.
+- **P2 — UI (parallel):** label window error line, Busy / Free select, macOS key names, Gmail API choice, Focused
+  Inbox, picked colours (UI and any core settings part), shared e2e helpers; Vitest, e2e `r14-p2-*.spec.ts`.
+- **Integration:** rebase, renumber ADRs, API and snapshots once, release notes, backlog rows removed, memory
+  `r14-status`, the full suite incl. `npm run e2e` and `npm run visual`.
+
+Gates: a retried Bcc copy carries the first Message-ID; keyword support comes from `PERMANENTFLAGS`; two
+installations waking one message leave no failed operation; empty wake-time labels go; old flowed previews read as
+paragraphs; the UI rows each have a Vitest or e2e check; every suite green.
+
 ## 11. Later milestones (outline; each gets a detailed section before it starts)
 
 - **M2:** detailed in section 7.
