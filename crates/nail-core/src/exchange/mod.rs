@@ -28,6 +28,7 @@ pub(crate) mod batch;
 pub(crate) mod pim;
 pub(crate) mod settings;
 pub(crate) mod setup;
+pub(crate) mod snoozed;
 pub(crate) mod sync;
 
 use std::collections::HashMap;

@@ -474,6 +474,7 @@ async fn appends_are_idempotent_and_drafts_use_the_drafts_api() {
             flagged: true,
             ..Flags::default()
         },
+        tags: vec!["Moved Tag".into()],
     };
     let WriteOutcome::Done {
         remote_id: Some(first),
@@ -483,7 +484,16 @@ async fn appends_are_idempotent_and_drafts_use_the_drafts_api() {
     };
     let stored = server.message(&first).unwrap();
     assert_eq!(stored.raw, message);
-    assert_eq!(stored.label_ids, ["INBOX", "UNREAD", "STARRED"]);
+    // R15: the tag became a user label, created for it.
+    let label = server
+        .labels()
+        .into_iter()
+        .find(|l| l.name == "Moved Tag")
+        .expect("the label was created");
+    assert_eq!(
+        stored.label_ids,
+        ["INBOX", "UNREAD", "STARRED", label.id.as_str()]
+    );
     assert_eq!(
         stored.thread_id, "18c0000000000001",
         "filed into the original's thread"
@@ -504,6 +514,7 @@ async fn appends_are_idempotent_and_drafts_use_the_drafts_api() {
         folder: "DRAFT".into(),
         raw: raw("draft-2@x", "Draft", ""),
         flags: Flags::default(),
+        tags: Vec::new(),
     };
     let WriteOutcome::Done {
         remote_id: Some(draft_id),
@@ -526,6 +537,7 @@ async fn appends_are_idempotent_and_drafts_use_the_drafts_api() {
             seen: true,
             ..Flags::default()
         },
+        tags: Vec::new(),
     };
     let WriteOutcome::Done {
         remote_id: Some(archived),

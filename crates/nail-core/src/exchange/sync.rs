@@ -571,6 +571,16 @@ async fn sync_mailbox(
     state: &mut LoopState,
 ) -> Result<()> {
     sync_hierarchy(service, account, engine.as_ref(), mailbox).await?;
+    if mailbox.is_none() {
+        // R15: the hidden Snoozed folder, which the hierarchy leaves out.
+        match super::snoozed::follow_hidden_folder(service, engine.as_ref(), &account.id).await {
+            Ok(_) => {}
+            Err(err) if err.code() == ErrorCode::Unsupported => {}
+            Err(err) => {
+                tracing::warn!(account = %account.id, %err, "cannot look up the Snoozed folder");
+            }
+        }
+    }
     let folders = mailbox_folders(service, &account.id, mailbox).await?;
     for f in &folders {
         let priority = mailbox.is_none() && f.well_known == Some(ExchangeWellKnownFolder::Inbox);
@@ -761,7 +771,9 @@ async fn apply_hierarchy(
         .call(move |s| {
             let mut out = Vec::new();
             for record in s.exchange_folders(&id)? {
-                if record.mailbox != key {
+                // R15: hidden Snoozed folders are not in the hierarchy;
+                // their records stay (a gone one is removed by its sync).
+                if record.mailbox != key || s.is_snoozed_folder(&record.folder_id)? {
                     continue;
                 }
                 let name = s
@@ -2341,7 +2353,15 @@ impl ExchangeExecutor<'_> {
                     )
                     .await;
                 }
-                let Some(to) = self.folder(target_folder_id).await? else {
+                // R15: the hidden Snoozed folder is found or created on
+                // the server by the first move into it.
+                let target = super::snoozed::snoozed_record(
+                    self.service,
+                    self.engine.as_ref(),
+                    target_folder_id,
+                )
+                .await?;
+                let Some(to) = target else {
                     return Err(EngineError::permanent(
                         ErrorCode::Unsupported,
                         "the target folder is not an Exchange folder",
@@ -2407,6 +2427,7 @@ impl ExchangeExecutor<'_> {
                     folder: folder.remote_id.clone(),
                     raw,
                     flags,
+                    tags: Vec::new(),
                 };
                 if let WriteOutcome::Done {
                     remote_id: Some(remote),
@@ -2465,9 +2486,14 @@ impl OpExecutor for ExchangeExecutor<'_> {
 /// A flag change as Exchange stores it: tags that are not category names
 /// stay local.
 fn category_change(change: &nail_store::FlagChange) -> nail_api::FlagChange {
+    // Wake-time keywords travel as categories too (ADR 0272), so another
+    // installation follows the snooze (R15, ADR 0281).
     let keep = |tags: &[String]| -> Vec<String> {
         tags.iter()
-            .filter(|t| nail_exchange::mapping::categories::is_category_name(t))
+            .filter(|t| {
+                nail_exchange::mapping::categories::is_category_name(t)
+                    || nail_api::triage::parse_snooze_until_keyword(t).is_some()
+            })
             .cloned()
             .collect()
     };
@@ -2484,6 +2510,19 @@ fn category_change(change: &nail_store::FlagChange) -> nail_api::FlagChange {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wake_times_travel_as_categories_other_system_keywords_stay() {
+        let wake = nail_api::triage::snooze_until_keyword(2_000_000_000);
+        let change = nail_store::FlagChange {
+            add_tags: vec!["Receipts".into(), "$Snoozed".into(), wake.clone()],
+            remove_tags: vec![r"\Seen".into(), wake.clone()],
+            ..nail_store::FlagChange::default()
+        };
+        let written = category_change(&change);
+        assert_eq!(written.add_tags, ["Receipts".to_owned(), wake.clone()]);
+        assert_eq!(written.remove_tags, [wake]);
+    }
 
     #[test]
     fn folders_listed_before_a_removal_are_synced_again() {

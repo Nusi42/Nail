@@ -76,14 +76,16 @@ pub enum TransferOutcome {
 }
 
 /// Moves a message from `source` to `folder` of `target` (see the module
-/// docs). Flags travel with the copy; tags (categories / labels) are the
-/// core's to reapply through the target's queue.
+/// docs). Flags and `tags` travel with the copy (R15, ADR 0281: the tags
+/// `nail_api::keywords::carried_tags` chose for the target, which stores
+/// them as its categories or labels).
 pub async fn transfer(
     source: ApiMailbox<'_>,
     remote_id: &str,
     target: ApiMailbox<'_>,
     folder: &str,
     flags: Flags,
+    tags: Vec<String>,
 ) -> Result<TransferOutcome, EngineError> {
     let raw = match source.fetch(remote_id).await {
         Ok(raw) => raw,
@@ -95,6 +97,7 @@ pub async fn transfer(
             folder: folder.to_owned(),
             raw,
             flags,
+            tags,
         })
         .await?;
     let new_id = match appended {
@@ -140,6 +143,8 @@ mod tests {
         next: Mutex<u32>,
         fail_delete: bool,
         writes: Mutex<Vec<String>>,
+        /// The tags of each append.
+        tags: Mutex<Vec<Vec<String>>>,
     }
 
     impl Fake {
@@ -167,8 +172,14 @@ mod tests {
         fn apply(&self, mailbox: Option<&str>, write: &W) -> Result<WriteOutcome, EngineError> {
             let key = |id: &str| (mailbox.map(str::to_owned), id.to_owned());
             match write {
-                W::Append { folder, raw, flags } => {
+                W::Append {
+                    folder,
+                    raw,
+                    flags,
+                    tags,
+                } => {
                     self.writes.lock().unwrap().push("append".into());
+                    self.tags.lock().unwrap().push(tags.clone());
                     // Idempotent by content (stands in for Message-ID).
                     let mut items = self.items.lock().unwrap();
                     if let Some(((_, id), _)) = items.iter().find(|((m, _), (f, r, _))| {
@@ -304,6 +315,7 @@ mod tests {
             },
             "inbox",
             seen(),
+            vec!["Receipts".into()],
         )
         .await
         .unwrap();
@@ -313,6 +325,10 @@ mod tests {
         else {
             panic!("{outcome:?}");
         };
+        assert_eq!(
+            *exchange.tags.lock().unwrap(),
+            [vec!["Receipts".to_owned()]]
+        );
         assert!(exchange.get(None, "m1").is_none());
         let (folder, raw, flags) = exchange.get(Some("support@contoso.example"), &id).unwrap();
         assert_eq!(
@@ -335,9 +351,16 @@ mod tests {
             mailbox: None,
         };
         // The delete at the source fails: the move fails, the copy stays.
-        let err = transfer(from_gmail, "g1", to_exchange, "inbox", Flags::default())
-            .await
-            .unwrap_err();
+        let err = transfer(
+            from_gmail,
+            "g1",
+            to_exchange,
+            "inbox",
+            Flags::default(),
+            Vec::new(),
+        )
+        .await
+        .unwrap_err();
         assert_eq!(err.code, ErrorCode::Network);
         assert!(gmail.get(None, "g1").is_some());
         let copies = exchange.items.lock().unwrap().len();
@@ -351,6 +374,7 @@ mod tests {
             to_exchange,
             "inbox",
             Flags::default(),
+            Vec::new(),
         )
         .await
         .unwrap();
@@ -380,6 +404,7 @@ mod tests {
             ApiMailbox::Api(&gmail_ok),
             "INBOX",
             seen(),
+            Vec::new(),
         )
         .await
         .unwrap();
@@ -413,6 +438,7 @@ mod tests {
             },
             "inbox",
             Flags::default(),
+            Vec::new(),
         )
         .await
         .unwrap();

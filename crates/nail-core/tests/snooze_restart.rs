@@ -12,6 +12,10 @@
 //! other's snoozed mail early: each keeps the other's snoozes hidden until
 //! their time, follows a new time, and the mail comes back once.
 //!
+//! R15 (ADR 0281): a snooze is stored in the transaction that queues the
+//! writes hiding its message, so a stop at any step of a snooze, or a
+//! snooze poll running beside it, never forgets it or its wake folder.
+//!
 //! R14 (ADR 0278): the sweep returns stray mail only where the server's
 //! `PERMANENTFLAGS` lists `\*`; a wake write for a message the other
 //! installation already brought back counts as done (no failed operation in
@@ -62,10 +66,22 @@ impl Fixture {
     /// Opens a service on other directories: another installation on the
     /// same accounts.
     fn open_in(&self, data: &TempDir, config: &TempDir) -> Service {
+        self.open_with(data, config, |_| {})
+    }
+
+    /// Opens a service on `data` and `config` with options changed by
+    /// `change`.
+    fn open_with(
+        &self,
+        data: &TempDir,
+        config: &TempDir,
+        change: impl FnOnce(&mut ServiceOptions),
+    ) -> Service {
         self.demo.write_config(config.path()).unwrap();
-        let options = self
+        let mut options = self
             .demo
             .service_options(ServiceOptions::new(data.path(), config.path()));
+        change(&mut options);
         Service::open(options).unwrap()
     }
 
@@ -198,15 +214,33 @@ async fn assert_hidden_folder_stays_hidden(service: &Service) {
     );
 }
 
+/// The synced work Inbox, its Archive and the Inbox's mail.
+async fn inbox_and_archive(service: &Service) -> (Folder, Folder, Vec<nail_api::MessageSummary>) {
+    let inbox = synced_inbox(service).await;
+    let archive = folder(service, FolderRole::Archive)
+        .await
+        .expect("demo-multi work has an Archive folder");
+    let mail = messages(service, &inbox.id).await;
+    (inbox, archive, mail)
+}
+
+/// Waits until every message of `mail` is back in `folder`; then nothing
+/// is snoozed.
+async fn all_back(service: &Service, folder: &Folder, mail: &[&nail_api::MessageSummary]) {
+    eventually("all are back in their wake folder", || async {
+        let there = messages(service, &folder.id).await;
+        mail.iter()
+            .all(|m| there.iter().any(|a| a.subject == m.subject))
+    })
+    .await;
+    assert_eq!(snoozed(service).await, Vec::new());
+}
+
 #[tokio::test]
 async fn pending_snoozes_survive_restarts_and_wake_on_time() {
     let f = Fixture::new().await;
     let service = f.open();
-    let inbox = synced_inbox(&service).await;
-    let archive = folder(&service, FolderRole::Archive)
-        .await
-        .expect("demo-multi work has an Archive folder");
-    let mut inbox_mail = messages(&service, &inbox.id).await;
+    let (inbox, archive, mut inbox_mail) = inbox_and_archive(&service).await;
     let first = inbox_mail.remove(0);
     let second = inbox_mail.remove(0);
     let now = f.now();
@@ -230,10 +264,6 @@ async fn pending_snoozes_survive_restarts_and_wake_on_time() {
             .all(|s| hidden.iter().any(|(subject, flag)| subject == *s && *flag))
     })
     .await;
-    // The moves on the server are not the end of their operations: stop
-    // only once the queue has finished them, so the restart below starts
-    // from settled snoozes (failed once under load, R14 review).
-    no_failed_operation(&service).await;
     service.shutdown().await;
     drop(service);
 
@@ -799,6 +829,21 @@ async fn stray_mail_with(flags: PermanentFlags, returns: bool) -> Option<bool> {
     // One more sync: the hidden folder's keyword support is learned.
     sync_now(&a).await;
     let keeps = a.store().folder_keeps_keywords(&hidden).unwrap();
+    if keeps.is_some() {
+        // Known support is not asked again: once the writes (a sweep's
+        // too) are done, later syncs send no SELECT (R15, ADR 0281).
+        no_failed_operation(&a).await;
+        tokio::time::sleep(Duration::from_millis(1200)).await;
+        no_failed_operation(&a).await;
+        let selects = f.demo.work.command_count("SELECT");
+        sync_now(&a).await;
+        sync_now(&a).await;
+        assert_eq!(
+            f.demo.work.command_count("SELECT"),
+            selects,
+            "no repeated SELECT"
+        );
+    }
     a.shutdown().await;
     drop(a);
 
@@ -843,8 +888,231 @@ async fn stray_mail_stays_where_the_server_keeps_only_listed_keywords() {
     assert_eq!(stray_mail_with(listed, false).await, Some(false));
 }
 
-/// R14 (ADR 0278): no `PERMANENTFLAGS` at all: unknown, nothing comes back.
+/// R15 (ADR 0281): no `PERMANENTFLAGS` at all means every flag persists
+/// (RFC 3501 7.1): the support is learned with one `SELECT`, and the sweep
+/// returns the stray mail.
 #[tokio::test]
-async fn stray_mail_stays_where_the_server_reports_no_permanent_flags() {
-    assert_eq!(stray_mail_with(PermanentFlags::Omitted, false).await, None);
+async fn stray_mail_returns_where_the_server_reports_no_permanent_flags() {
+    assert_eq!(
+        stray_mail_with(PermanentFlags::Omitted, true).await,
+        Some(true)
+    );
+}
+
+/// Stops `service` (as closing Nail does).
+async fn stop(service: Service) {
+    service.shutdown().await;
+    drop(service);
+}
+
+/// The number of queued operations of `service` not finished yet.
+fn unfinished_operations(service: &Service) -> usize {
+    let store = service.store();
+    [OpState::Pending, OpState::InFlight]
+        .into_iter()
+        .map(|state| store.list_ops(Some(state)).unwrap().len())
+        .sum()
+}
+
+/// Moves the message with `subject` from the server's `from` to `to`
+/// with `flags` added, as a replayed move does on the server (or another
+/// client): copied, then expunged from `from`.
+fn move_on_server(f: &Fixture, subject: &str, from: &str, to: &str, flags: &[String]) {
+    let server = f.demo.work.store();
+    let header = format!("Subject: {subject}\r\n");
+    let message = server
+        .mailbox(from)
+        .unwrap()
+        .messages
+        .into_iter()
+        .find(|m| m.raw.windows(header.len()).any(|w| w == header.as_bytes()))
+        .unwrap_or_else(|| panic!("{subject} is in the server's {from}"));
+    if server.mailbox(to).is_none() {
+        server.add_mailbox(to, FolderRole::Other);
+    }
+    let mut kept = message.flags.clone();
+    kept.extend(flags.iter().cloned());
+    server.append(to, &message.raw, &kept).unwrap();
+    assert!(server.expunge(from, message.uid));
+}
+
+/// R15 (ADR 0281): Nail stops at each step of a snooze. A refused snooze
+/// stores and queues nothing and leaves the mail where it was; a snooze
+/// stopped with its move still queued, one whose move the server carried
+/// out before the operation finished, and a finished one are each still
+/// listed after the restart with their time and wake folder, stay hidden
+/// and come back on time to the chosen folder.
+#[tokio::test]
+async fn a_snooze_survives_a_stop_at_each_step() {
+    let f = Fixture::new().await;
+    let service = f.open();
+    let (inbox, archive, mut mail) = inbox_and_archive(&service).await;
+    let (refused, queued, moved, finished) = (
+        mail.remove(0),
+        mail.remove(0),
+        mail.remove(0),
+        mail.remove(0),
+    );
+    let until = f.now() + 3600;
+    let wake = Some(archive.id.clone());
+
+    // The snooze is refused (its time passed): nothing stored or queued.
+    let before = unfinished_operations(&service);
+    let past = chrono::DateTime::from_timestamp(f.now() - 60, 0)
+        .unwrap()
+        .to_rfc3339();
+    let answer = service
+        .handle(Request::SnoozeMessages {
+            message_ids: vec![refused.id.clone()],
+            until: past,
+            wake_folder_id: wake.clone(),
+        })
+        .await;
+    assert!(matches!(answer, Response::Error { .. }), "{answer:?}");
+    assert_eq!(snoozed(&service).await, Vec::new());
+    assert_eq!(unfinished_operations(&service), before, "nothing queued");
+    assert!(
+        contains(&service, &inbox.id, &refused.id).await,
+        "still visible"
+    );
+
+    // Committed, its move still queued (the server is out of reach): stop.
+    f.demo.work.set_offline(true);
+    snooze(&service, &queued.id, until, wake.clone()).await;
+    assert!(unfinished_operations(&service) > 0, "the move waits");
+    stop(service).await;
+    // The same, then the server carries out the move but Nail stops
+    // before the operation finishes.
+    let service = f.open();
+    snooze(&service, &moved.id, until, wake.clone()).await;
+    stop(service).await;
+    let keywords = [
+        "$Snoozed".to_owned(),
+        nail_api::triage::snooze_until_keyword(until),
+    ];
+    move_on_server(&f, &moved.subject, "INBOX", "Snoozed", &keywords);
+    f.demo.work.set_offline(false);
+    // Finished: the queue replayed everything before the stop.
+    let service = f.open();
+    snooze(&service, &finished.id, until, wake.clone()).await;
+    no_failed_operation(&service).await;
+    stop(service).await;
+
+    let service = f.open();
+    let mut expected: Vec<(String, i64)> = [&queued, &moved, &finished]
+        .iter()
+        .map(|m| (m.subject.clone(), until))
+        .collect();
+    expected.sort();
+    assert_eq!(
+        snoozed_subjects(&service).await,
+        expected,
+        "every snooze kept"
+    );
+    for s in snoozed(&service).await {
+        assert_eq!(
+            s.wake_folder_id, archive.id,
+            "{}: its wake folder",
+            s.message.subject
+        );
+    }
+    no_failed_operation(&service).await;
+    sync_now(&service).await;
+    eventually("the polls keep every snooze", || async {
+        snoozed_subjects(&service).await == expected
+    })
+    .await;
+    for m in [&queued, &moved, &finished] {
+        assert_eq!(
+            f.server_copies("Snoozed", &m.subject).len(),
+            1,
+            "{} hidden once",
+            m.subject
+        );
+        assert!(
+            f.server_copies("INBOX", &m.subject).is_empty(),
+            "{}",
+            m.subject
+        );
+    }
+    assert_hidden_folder_stays_hidden(&service).await;
+
+    // On time, each comes back to the chosen folder, once.
+    f.demo.clock.advance(3601);
+    all_back(&service, &archive, &[&queued, &moved, &finished]).await;
+    no_failed_operation(&service).await;
+    for m in [&queued, &moved, &finished] {
+        assert_eq!(
+            f.server_copies(&archive.path, &m.subject).len(),
+            1,
+            "{}",
+            m.subject
+        );
+        assert!(
+            f.server_copies("Snoozed", &m.subject).is_empty(),
+            "{}",
+            m.subject
+        );
+    }
+    service.shutdown().await;
+}
+
+/// R15 (ADR 0281): snoozes set while the snooze poll runs all the time
+/// (through `SnoozeMessages` and through mail actions) are never forgotten
+/// and keep their wake folders: no poll sees a snooze before its writes.
+#[tokio::test]
+async fn snoozes_set_while_the_poll_runs_keep_their_wake_folders() {
+    let f = Fixture::new().await;
+    let service = f.open_with(&f.data_dir, &f.config_dir, |options| {
+        // The shortest wait the wake task takes.
+        options.timing.snooze_poll = Duration::from_millis(50);
+    });
+    let (_, archive, mail) = inbox_and_archive(&service).await;
+    let mail: Vec<_> = mail.into_iter().take(8).collect();
+    let until = f.now() + 3600;
+    let at = chrono::DateTime::from_timestamp(until, 0)
+        .unwrap()
+        .to_rfc3339();
+    for (n, m) in mail.iter().enumerate() {
+        if n % 2 == 0 {
+            snooze(&service, &m.id, until, Some(archive.id.clone())).await;
+        } else {
+            let answer = service
+                .handle(Request::ApplyMailAction {
+                    targets: vec![nail_api::MessageTarget::message(m.id.clone())],
+                    action: nail_api::MailAction::Snooze {
+                        until: at.clone(),
+                        wake_folder_id: Some(archive.id.clone()),
+                    },
+                })
+                .await;
+            assert!(
+                matches!(answer, Response::MailActionQueued { .. }),
+                "{answer:?}"
+            );
+        }
+        assert_eq!(
+            snoozed(&service).await.len(),
+            n + 1,
+            "{} listed at once",
+            m.subject
+        );
+    }
+    let mut expected: Vec<(String, i64)> =
+        mail.iter().map(|m| (m.subject.clone(), until)).collect();
+    expected.sort();
+    // Many polls run while the writes replay: none forgets a snooze.
+    no_failed_operation(&service).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(snoozed_subjects(&service).await, expected);
+    assert!(
+        snoozed(&service)
+            .await
+            .iter()
+            .all(|s| s.wake_folder_id == archive.id),
+        "every wake folder kept"
+    );
+    f.demo.clock.advance(3601);
+    all_back(&service, &archive, &mail.iter().collect::<Vec<_>>()).await;
+    service.shutdown().await;
 }

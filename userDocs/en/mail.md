@@ -357,6 +357,12 @@ The window never guesses where to move:
   at once, so `Enter` moves there.
 - Otherwise `Enter` does nothing and the window says how to choose.
 
+Mail moved or copied into another account keeps its tags, as that account
+stores them: as keywords on an IMAP server (unless the folder there keeps
+only a fixed list of them), as labels on Gmail and as categories on
+Exchange. Marks Nail uses itself, such as `$Snoozed` or junk verdicts, stay
+behind.
+
 Moving into **Drafts**, **Trash** or **Junk** asks first, in the same window,
 how many messages will go there (for example "Move 9 messages to Drafts?").
 **Cancel** (which has the focus) goes back to the list; **Move** moves exactly

@@ -291,6 +291,7 @@ pub trait ExchangeMailEngine: Send + Sync + fmt::Debug {
                         folder: to_folder.to_owned(),
                         raw,
                         flags,
+                        tags: Vec::new(),
                     },
                 )
                 .await?;

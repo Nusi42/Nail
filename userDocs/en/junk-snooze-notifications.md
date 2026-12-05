@@ -85,14 +85,21 @@ the message goes to the Inbox.
 - If you already have a folder called **Snoozed** (made by you or another
   mail program), Nail leaves it alone and keeps showing it; its own hidden
   folder is then called **Nail Snoozed**.
+- On Exchange the hidden folder is hidden on the server too: Outlook and
+  other mail programs do not show it. Nail creates it with the first
+  snooze and finds it again on every computer.
+- A snooze is saved together with the change that hides the message, so a
+  message snoozed just before Nail closes keeps its wake-up time and the
+  folder it returns to.
 - Mail that ends up in Nail's hidden folder without a wake-up time (for
   example moved there by another program) comes back to the Inbox the next
   time Nail starts, so nothing stays hidden for good. Nail only does this
   where the server keeps marks like `$Snoozed` and new ones like the
   wake-up time: always on Gmail and Exchange, and on an IMAP server when
-  the server says so for the hidden folder (it allows any new mark there).
-  Elsewhere such mail stays in the hidden folder and keeps being listed as
-  snoozed.
+  the server says so for the hidden folder (it allows any new mark there,
+  or names no limits at all, which the IMAP standard reads as "every mark
+  is kept"). Elsewhere such mail stays in the hidden folder and keeps being
+  listed as snoozed.
 
 ### Snoozing on several computers
 

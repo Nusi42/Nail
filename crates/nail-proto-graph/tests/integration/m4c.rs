@@ -370,6 +370,7 @@ async fn large_appends_are_created_from_parts_and_not_drafts() {
             folder: "inbox".into(),
             raw: raw.clone(),
             flags,
+            tags: Vec::new(),
         },
     )
     .await
@@ -395,6 +396,7 @@ async fn large_appends_are_created_from_parts_and_not_drafts() {
             folder: "inbox".into(),
             raw,
             flags,
+            tags: Vec::new(),
         },
     )
     .await

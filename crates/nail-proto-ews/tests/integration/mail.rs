@@ -159,6 +159,69 @@ async fn folder_hierarchy_with_sync_states() {
     );
 }
 
+/// R15 (ADR 0281): Nail's Snoozed folder is a hidden folder below the
+/// root (`PR_ATTR_HIDDEN`): found by any installation, created once, left
+/// out of the hierarchy; a visible folder of that name is the user's.
+#[tokio::test]
+async fn the_hidden_snoozed_folder_is_found_or_created_hidden() {
+    let server = MockEwsServer::start().await.unwrap();
+    let engine = engine(&server);
+    assert_eq!(
+        engine.hidden_folder(None, "Snoozed", false).await.unwrap(),
+        None
+    );
+    let id = engine
+        .hidden_folder(None, "Snoozed", true)
+        .await
+        .unwrap()
+        .expect("created");
+    let folder = server
+        .mailbox(None)
+        .unwrap()
+        .folders
+        .into_iter()
+        .find(|f| f.id == id)
+        .unwrap();
+    assert!(folder.hidden, "created hidden");
+    assert_eq!(folder.parent, server.folder_id(None, "msgfolderroot"));
+    assert_eq!(
+        engine.hidden_folder(None, "SNOOZED", true).await.unwrap(),
+        Some(id.clone()),
+        "found again, not created twice"
+    );
+    assert_eq!(
+        server
+            .mailbox(None)
+            .unwrap()
+            .folders
+            .iter()
+            .filter(|f| f.name.eq_ignore_ascii_case("snoozed"))
+            .count(),
+        1
+    );
+    let all = hierarchy(engine.folder_hierarchy(None, None).await.unwrap());
+    assert!(
+        !all.upserted.iter().any(|f| f.remote_id == id),
+        "not in the hierarchy"
+    );
+
+    let root = server.folder_id(None, "msgfolderroot").unwrap();
+    server.add_folder(&root, "Nail Snoozed", "IPF.Note");
+    assert_eq!(
+        engine
+            .hidden_folder(None, "Nail Snoozed", false)
+            .await
+            .unwrap(),
+        None,
+        "the user's folder"
+    );
+    let err = engine
+        .hidden_folder(None, "Nail Snoozed", true)
+        .await
+        .unwrap_err();
+    assert_eq!(err.code, ErrorCode::Conflict);
+}
+
 #[tokio::test]
 async fn folder_items_full_and_incremental() {
     let server = MockEwsServer::start().await.unwrap();
@@ -480,6 +543,7 @@ async fn mime_and_replayed_writes() {
             flagged: true,
             ..Flags::default()
         },
+        tags: vec!["Receipts".into(), "Q4 Plans".into()],
     };
     let WriteOutcome::Done {
         remote_id: Some(appended),
@@ -491,6 +555,13 @@ async fn mime_and_replayed_writes() {
     assert_eq!(item.mime.as_deref(), Some(raw.as_slice()));
     assert_eq!(item.props.child_text("IsDraft"), Some("false"));
     assert_eq!(item.props.child_text("IsRead"), Some("true"));
+    // R15: the tags became its categories.
+    let categories: Vec<&str> = item
+        .props
+        .child("Categories")
+        .map(|c| c.children.iter().map(|s| s.text.trim()).collect())
+        .unwrap_or_default();
+    assert_eq!(categories, ["Receipts", "Q4 Plans"]);
     assert_eq!(
         engine.write(None, &append).await.unwrap(),
         WriteOutcome::Done {

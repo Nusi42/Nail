@@ -17,8 +17,8 @@ use crate::client::{EwsClient, Operation};
 use crate::error::EwsError;
 use crate::soap::{self, ResponseMessage};
 use crate::types::{
-    Field, FolderRef, ItemRef, LAST_VERB, MESSAGE_FLAGS, Update, extended_property, extended_value,
-    unix,
+    ATTR_HIDDEN, ATTR_HIDDEN_TAG, Field, FolderRef, ItemRef, LAST_VERB, MESSAGE_FLAGS, Update,
+    extended_property, extended_value, unix,
 };
 use crate::xml::{Element, el, escape};
 
@@ -74,8 +74,18 @@ pub const FOLDER_SHAPE: &str = concat!(
     r#"<t:FieldURI FieldURI="folder:TotalCount"/>"#,
     r#"<t:FieldURI FieldURI="folder:UnreadCount"/>"#,
     r#"<t:FieldURI FieldURI="folder:ChildFolderCount"/>"#,
+    // `ATTR_HIDDEN` (pinned by a test): hidden folders stay out of the
+    // hierarchy (R15, ADR 0281).
+    r#"<t:ExtendedFieldURI PropertyTag="0x10F4" PropertyType="Boolean"/>"#,
     "</t:AdditionalProperties></m:FolderShape>"
 );
+
+/// Whether a folder element carries `PR_ATTR_HIDDEN` set (a folder other
+/// clients do not show, such as Nail's Snoozed folder).
+pub fn is_hidden_folder(folder: &Element) -> bool {
+    extended_property(folder, ATTR_HIDDEN_TAG)
+        .is_some_and(|v| v.trim().eq_ignore_ascii_case("true"))
+}
 
 /// Folder changes of a `SyncFolderHierarchy` call.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -157,6 +167,58 @@ impl EwsClient {
                     .ok_or_else(|| EwsError::Protocol("GetFolder without a folder".to_owned()))
             })
             .collect())
+    }
+
+    /// The folders right below the mailbox root (`FindFolder`, shallow),
+    /// hidden ones included, with [`FOLDER_SHAPE`].
+    pub async fn top_folders(&self, mailbox: Option<&str>) -> Result<Vec<Element>, EwsError> {
+        let body = format!(
+            r#"<m:FindFolder Traversal="Shallow">{FOLDER_SHAPE}<m:ParentFolderIds>{}</m:ParentFolderIds></m:FindFolder>"#,
+            FolderRef::distinguished("msgfolderroot", mailbox).xml()
+        );
+        let response = self
+            .call(&Operation::read("FindFolder", body).anchored(mailbox))
+            .await?;
+        let messages = soap::response_messages(&response.body);
+        let message = messages
+            .first()
+            .ok_or_else(|| EwsError::Protocol("FindFolder without an answer".into()))?;
+        message.check()?;
+        Ok(message
+            .element
+            .path(&["RootFolder", "Folders"])
+            .map(|f| f.children.clone())
+            .unwrap_or_default())
+    }
+
+    /// Creates a hidden mail folder (`PR_ATTR_HIDDEN`) right below the
+    /// mailbox root; answers its id. A name taken by another folder there
+    /// is [`EwsError::Conflict`].
+    pub async fn create_hidden_folder(
+        &self,
+        mailbox: Option<&str>,
+        name: &str,
+    ) -> Result<String, EwsError> {
+        let body = format!(
+            "<m:CreateFolder><m:ParentFolderId>{}</m:ParentFolderId><m:Folders><t:Folder><t:FolderClass>IPF.Note</t:FolderClass>{}{}</t:Folder></m:Folders></m:CreateFolder>",
+            FolderRef::distinguished("msgfolderroot", mailbox).xml(),
+            el("t:DisplayName", name),
+            extended_value(&ATTR_HIDDEN, "true"),
+        );
+        let response = self
+            .call(&Operation::write("CreateFolder", body).anchored(mailbox))
+            .await?;
+        let messages = soap::response_messages(&response.body);
+        let message = messages
+            .first()
+            .ok_or_else(|| EwsError::Protocol("CreateFolder without an answer".into()))?;
+        message.check()?;
+        message
+            .element
+            .path(&["Folders", "Folder", "FolderId"])
+            .and_then(|f| f.attr("Id"))
+            .map(str::to_owned)
+            .ok_or_else(|| EwsError::Protocol("CreateFolder without a folder id".into()))
     }
 
     /// `SyncFolderHierarchy` below the mailbox root (`msgfolderroot`).
@@ -1129,6 +1191,18 @@ pub fn header_block(text: &[u8]) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn folders_are_read_with_their_hidden_mark() {
+        assert!(FOLDER_SHAPE.contains(&ATTR_HIDDEN.xml()));
+        let hidden = parse(&format!(
+            "<Folder>{}</Folder>",
+            extended_value(&ATTR_HIDDEN, "true")
+        ))
+        .unwrap();
+        assert!(is_hidden_folder(&hidden));
+        assert!(!is_hidden_folder(&parse("<Folder/>").unwrap()));
+    }
     use crate::xml::parse;
     use pretty_assertions::assert_eq;
 

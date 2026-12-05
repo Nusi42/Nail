@@ -534,6 +534,65 @@ impl Service {
     }
 }
 
+/// A part's batch as the store records it ([`MailBatchPlan`]), owned so a
+/// blocking call can take it.
+struct PartPlan {
+    actor: String,
+    kind: MailActionKind,
+    into: Option<i64>,
+    conversations: u32,
+    undoable: bool,
+    now: i64,
+}
+
+impl PartPlan {
+    /// The batch of a part: `who` = the batch, the action's conversations
+    /// and whether it is still undoable.
+    fn of(now: i64, who: (Batch<'_>, u32, bool)) -> Self {
+        let (Batch { actor, kind, into }, conversations, undoable) = who;
+        Self {
+            actor: actor.to_owned(),
+            kind,
+            into,
+            conversations,
+            undoable,
+            now,
+        }
+    }
+
+    /// Applies, queues and records `operations` (with `snoozes`) in one
+    /// store transaction.
+    fn commit(
+        &self,
+        store: &nail_store::Store,
+        operations: &[Operation],
+        snoozes: &[nail_store::NewSnooze],
+    ) -> nail_store::Result<MailBatchApplied> {
+        store.apply_mail_batch_part(
+            &MailBatchPlan {
+                actor: &self.actor,
+                kind: self.kind.as_str(),
+                conversations: self.conversations,
+                undoable: self.undoable,
+                now: self.now,
+                snoozes,
+            },
+            self.into,
+            operations,
+        )
+    }
+}
+
+/// The operations of a part that were queued: operations on messages that
+/// vanished in the transaction were never queued, and the answer names
+/// what was done.
+fn done_operations(operations: Vec<Operation>, applied: &MailBatchApplied) -> Vec<Operation> {
+    operations
+        .into_iter()
+        .filter(|op| !applied.gone.contains(op.message_id()))
+        .collect()
+}
+
 impl Service {
     /// The per-message operations of `action` on `messages`.
     async fn plan_mail_action(
@@ -602,20 +661,9 @@ impl Service {
                 }
                 flags(change)
             }
-            MailAction::Snooze {
-                until,
-                wake_folder_id,
-            } => {
-                let ops = self
-                    .plan_snooze(ids.clone(), until, wake_folder_id.clone())
-                    .await?;
-                match self.triage_operations(ops).await {
-                    Ok(operations) => operations,
-                    Err(err) => {
-                        drop(self.forget_snoozes(ids).await);
-                        return Err(err);
-                    }
-                }
+            // Planned with its records ([`Self::snooze_part`]).
+            MailAction::Snooze { .. } => {
+                return Err(ApiError::internal("a snooze is planned with its records").into());
             }
             MailAction::Junk { junk } => {
                 let (ops, _) = self.plan_mark_junk(ids, *junk).await?;
@@ -797,7 +845,6 @@ impl Service {
         }
         let Batch { actor, kind, into } = target;
         let now = self.triage_now();
-        let snooze = matches!(action, MailAction::Snooze { .. });
         let mut batch: Option<i64> = into;
         let mut undoable = action.undoable();
         let mut op_ids = Vec::new();
@@ -807,7 +854,6 @@ impl Service {
         let mut left_out = 0_usize;
         let parts: Vec<&[TargetMessage]> = resolved.messages.chunks(part_size.max(1)).collect();
         for (n, part) in parts.iter().copied().enumerate() {
-            let part_ids = || part.iter().map(|m| m.id.clone()).collect::<Vec<_>>();
             let into = Batch {
                 actor,
                 kind,
@@ -817,9 +863,6 @@ impl Service {
             let applied = match self.apply_part(part, &action, now, who).await {
                 Ok(applied) => applied,
                 Err(err) => {
-                    if snooze {
-                        drop(self.forget_snoozes(part_ids()).await);
-                    }
                     if n == 0 {
                         return Err(err);
                     }
@@ -831,9 +874,6 @@ impl Service {
                 }
             };
             let Some((operations, applied)) = applied else {
-                if snooze {
-                    drop(self.forget_snoozes(part_ids()).await);
-                }
                 continue;
             };
             if !applied.undoable || !undoable {
@@ -899,10 +939,21 @@ impl Service {
             if stored.is_empty() {
                 return Ok(None);
             }
-            match self.plan_mail_action(&stored, action).await {
-                Ok(operations) => {
-                    return self.apply_planned(operations, now, who).await;
+            let applied = match action {
+                MailAction::Snooze {
+                    until,
+                    wake_folder_id,
+                } => {
+                    self.snooze_part(&stored, until, wake_folder_id.clone(), now, who)
+                        .await
                 }
+                _ => match self.plan_mail_action(&stored, action).await {
+                    Ok(operations) => return self.apply_planned(operations, now, who).await,
+                    Err(err) => Err(err),
+                },
+            };
+            match applied {
+                Ok(applied) => return Ok(applied),
                 Err(err) if !retried && err.code() == ErrorCode::NotFound => retried = true,
                 Err(err) => return Err(err),
             }
@@ -937,33 +988,46 @@ impl Service {
         if operations.is_empty() {
             return Ok(None);
         }
-        let (Batch { actor, kind, into }, conversations, undoable) = who;
-        let actor = actor.to_owned();
+        let part = PartPlan::of(now, who);
         let planned = operations.clone();
         let applied = self
             .inner
             .store
-            .call(move |s| {
-                s.apply_mail_batch_part(
-                    &MailBatchPlan {
-                        actor: &actor,
-                        kind: kind.as_str(),
-                        conversations,
-                        undoable,
-                        now,
-                    },
-                    into,
-                    &planned,
-                )
+            .call(move |s| part.commit(s, &planned, &[]))
+            .await?;
+        Ok(Some((done_operations(operations, &applied), applied)))
+    }
+
+    /// Snoozes one part of a snooze action (R15, ADR 0281): the snooze
+    /// records are stored in the transaction that applies and queues the
+    /// part's writes and records its batch ([`Service::snooze_now`]), so a
+    /// failed part stores nothing. A snooze that only repeats a stored one
+    /// plans no write: its record is stored, and the part answers `None`.
+    async fn snooze_part(
+        &self,
+        part: &[TargetMessage],
+        until: &str,
+        wake_folder: Option<FolderId>,
+        now: i64,
+        who: (Batch<'_>, u32, bool),
+    ) -> Result<Option<(Vec<Operation>, MailBatchApplied)>> {
+        let ids: Vec<MessageId> = part.iter().map(|m| m.id.clone()).collect();
+        let until = crate::snooze::snooze_time(until, &ids)?;
+        let batch = PartPlan::of(now, who);
+        let (applied, operations) = self
+            .blocking(move |service| {
+                service.snooze_now(&ids, until, wake_folder.as_ref(), |store, snoozes, ops| {
+                    if ops.is_empty() {
+                        store.snooze_hidden(snoozes, &[])?;
+                        return Ok((None, Vec::new()));
+                    }
+                    let applied = batch.commit(store, ops, snoozes)?;
+                    let gone = applied.gone.clone();
+                    Ok((Some(applied), gone))
+                })
             })
             .await?;
-        // Operations on messages that vanished in the transaction were
-        // never queued: the answer names what was done.
-        let operations = operations
-            .into_iter()
-            .filter(|op| !applied.gone.contains(op.message_id()))
-            .collect();
-        Ok(Some((operations, applied)))
+        Ok(applied.map(|applied| (done_operations(operations, &applied), applied)))
     }
 
     /// `UndoMailAction` as `actor`: the actor's own batch only, or for the

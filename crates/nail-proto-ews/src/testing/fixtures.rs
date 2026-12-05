@@ -182,6 +182,7 @@ impl Builder {
                 name: "Top of Information Store".into(),
                 class: "IPF.Note".into(),
                 distinguished: Some("msgfolderroot".into()),
+                hidden: false,
             }],
             items: Vec::new(),
         });
@@ -209,6 +210,7 @@ impl Builder {
             name: name.to_owned(),
             class: class.to_owned(),
             distinguished: distinguished.map(str::to_owned),
+            hidden: false,
         });
         id
     }

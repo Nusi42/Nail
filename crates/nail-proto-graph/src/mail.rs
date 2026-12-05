@@ -23,6 +23,8 @@ use nail_api::ops::FlagChange;
 use reqwest::Method;
 use serde_json::{Value, json};
 
+use nail_exchange::engine_glue::TopFolder;
+
 use crate::batch::BatchRequest;
 use crate::engine::{GraphEngine, WellKnown};
 use crate::error::GraphError;
@@ -422,12 +424,29 @@ impl GraphEngine {
                 )
                 .await
                 .map(|_| WriteOutcome::Done { remote_id: None }),
-            RemoteWrite::Append { folder, raw, flags } => self
-                .append(mailbox, folder, raw, *flags)
-                .await
-                .map(|id| WriteOutcome::Done {
+            RemoteWrite::Append {
+                folder,
+                raw,
+                flags,
+                tags,
+            } => match self.append(mailbox, folder, raw, *flags).await {
+                // R15: the tags it takes along become its categories.
+                Ok(id) if !tags.is_empty() => {
+                    let change = FlagChange {
+                        add_tags: tags.clone(),
+                        ..FlagChange::default()
+                    };
+                    self.set_flags(mailbox, &id, &change)
+                        .await
+                        .map(|()| WriteOutcome::Done {
+                            remote_id: Some(id),
+                        })
+                }
+                Ok(id) => Ok(WriteOutcome::Done {
                     remote_id: Some(id),
                 }),
+                Err(err) => Err(err),
+            },
         };
         match result {
             Err(GraphError::NotFound(_)) => Ok(WriteOutcome::Gone),
@@ -717,6 +736,89 @@ impl GraphEngine {
         Ok(folder.id)
     }
 
+    /// The top-level mail folders of a mailbox, hidden ones included
+    /// (`includeHiddenFolders`), every page.
+    async fn top_folders_with_hidden(
+        &self,
+        mailbox: Option<&str>,
+    ) -> Result<Vec<TopFolder>, GraphError> {
+        let what = "GET mailFolders (hidden too)";
+        let mut out = Vec::new();
+        let mut page: Page<MailFolder> = self
+            .client
+            .get_json(
+                &format!("{}/mailFolders", mailbox_path(mailbox)),
+                &[
+                    ("includeHiddenFolders", "true".to_owned()),
+                    ("$select", "displayName,isHidden".to_owned()),
+                    ("$top", "250".to_owned()),
+                ],
+                &[],
+                what,
+            )
+            .await?;
+        for _ in 0..MAX_FOLDER_PAGES {
+            out.extend(page.value.drain(..).map(|f| TopFolder {
+                hidden: f.is_hidden == Some(true),
+                name: f.display_name.unwrap_or_default(),
+                id: f.id,
+            }));
+            let Some(next) = page.next_link.take() else {
+                return Ok(out);
+            };
+            page = self.client.get_link_json(&next, &[], what).await?;
+        }
+        Err(GraphError::Protocol(
+            "the folder listing does not end".into(),
+        ))
+    }
+
+    /// Nail's hidden top-level folder `name` (R15, ADR 0281; see
+    /// [`nail_api::exchange::engine::ExchangeMailEngine::hidden_folder`]):
+    /// the hidden folder of that name, else, with `create`, a new one
+    /// created with `isHidden: true` (a create that lost a race answers
+    /// the folder that won). A visible folder of that name is the user's:
+    /// never answered, and a create fails with [`GraphError::Conflict`].
+    pub async fn hidden_folder(
+        &self,
+        mailbox: Option<&str>,
+        name: &str,
+        create: bool,
+    ) -> Result<Option<String>, GraphError> {
+        nail_exchange::engine_glue::hidden_folder(
+            name,
+            create,
+            || self.top_folders_with_hidden(mailbox),
+            || self.create_hidden_folder(mailbox, name),
+            |e| matches!(e, GraphError::Conflict(_)),
+            || GraphError::Conflict(format!("a visible folder named {name:?} is the user's")),
+        )
+        .await
+    }
+
+    /// Creates a hidden top-level mail folder (`isHidden: true`); answers
+    /// its id.
+    async fn create_hidden_folder(
+        &self,
+        mailbox: Option<&str>,
+        name: &str,
+    ) -> Result<String, GraphError> {
+        let answer = self
+            .client
+            .send_json(
+                Method::POST,
+                &format!("{}/mailFolders", mailbox_path(mailbox)),
+                Some(&json!({ "displayName": name, "isHidden": true })),
+                &[],
+                false,
+                "POST mailFolders (hidden)",
+            )
+            .await?;
+        let folder: MailFolder = serde_json::from_value(answer)
+            .map_err(|e| GraphError::Protocol(format!("create folder: {e}")))?;
+        Ok(folder.id)
+    }
+
     /// Renames a mail folder.
     pub async fn rename_folder(
         &self,
@@ -998,6 +1100,9 @@ pub(crate) fn stored_flags(flags: Flags) -> FlagChange {
         ..FlagChange::default()
     }
 }
+
+/// Most pages of a folder listing read.
+const MAX_FOLDER_PAGES: usize = 50;
 
 #[cfg(test)]
 mod tests {

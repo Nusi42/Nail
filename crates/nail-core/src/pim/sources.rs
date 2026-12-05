@@ -139,7 +139,70 @@ fn source_view(
     config: Option<&PimSourceConfig>,
     record: Option<&PimSourceRecord>,
 ) -> PimSource {
-    let enabled = config.is_none_or(|c| c.enabled);
+    let name = config
+        .and_then(|c| c.name.clone())
+        .unwrap_or_else(|| match kind {
+            PimSourceKind::Local => String::new(),
+            _ => id.to_string(),
+        });
+    let owner = SourceOwner {
+        name,
+        account_id: config.and_then(|c| c.account().cloned()),
+        enabled: config.is_none_or(|c| c.enabled),
+    };
+    owned_source_view(id, kind, owner, config, record)
+}
+
+/// The status view of an Exchange account's source (R15, ADR 0281): named
+/// after the account (its display name, else its address), enabled with
+/// it, without a configuration of its own.
+fn exchange_source_view(
+    account: &nail_api::AccountConfig,
+    record: Option<&PimSourceRecord>,
+) -> PimSource {
+    let name = if account.name.trim().is_empty() {
+        account.email.clone()
+    } else {
+        account.name.clone()
+    };
+    let owner = SourceOwner {
+        name,
+        account_id: Some(account.id.clone()),
+        enabled: account.enabled,
+    };
+    let id = nail_api::exchange::exchange_pim_source_id(&account.id);
+    owned_source_view(&id, PimSourceKind::Exchange, owner, None, record)
+}
+
+/// The Exchange accounts of `config`, whose sources follow them (M3c).
+fn exchange_accounts(
+    config: &nail_api::AccountsConfig,
+) -> impl Iterator<Item = &nail_api::AccountConfig> {
+    config
+        .accounts
+        .iter()
+        .filter(|a| matches!(a.incoming, nail_api::IncomingServer::Exchange { .. }))
+}
+
+/// What a source view shows of the source's owner.
+struct SourceOwner {
+    name: String,
+    account_id: Option<nail_api::AccountId>,
+    enabled: bool,
+}
+
+fn owned_source_view(
+    id: &PimSourceId,
+    kind: PimSourceKind,
+    owner: SourceOwner,
+    config: Option<&PimSourceConfig>,
+    record: Option<&PimSourceRecord>,
+) -> PimSource {
+    let SourceOwner {
+        name,
+        account_id,
+        enabled,
+    } = owner;
     let state = if enabled {
         record.map_or(PimSourceState::Idle, |r| r.state)
     } else {
@@ -149,13 +212,8 @@ fn source_view(
     PimSource {
         id: id.clone(),
         kind,
-        name: config
-            .and_then(|c| c.name.clone())
-            .unwrap_or_else(|| match kind {
-                PimSourceKind::Local => String::new(),
-                _ => id.to_string(),
-            }),
-        account_id: config.and_then(|c| c.account().cloned()),
+        name,
+        account_id,
         enabled,
         config: config.cloned(),
         state,
@@ -263,12 +321,8 @@ impl Service {
             .map(|s| (s.id.clone(), s.kind()))
             .collect();
         // M3c: the sources of Exchange accounts follow their accounts.
-        let exchange: Vec<nail_api::AccountId> = config
-            .accounts
-            .iter()
-            .filter(|a| matches!(a.incoming, nail_api::IncomingServer::Exchange { .. }))
-            .map(|a| a.id.clone())
-            .collect();
+        let exchange: Vec<nail_api::AccountId> =
+            exchange_accounts(&config).map(|a| a.id.clone()).collect();
         let result = self
             .inner
             .store
@@ -330,6 +384,15 @@ impl Service {
                 source.kind(),
                 Some(source),
                 records.iter().find(|r| r.id == source.id),
+            ));
+        }
+        // R15 (ADR 0281): each Exchange account's source, after the
+        // configured ones.
+        for account in exchange_accounts(&config) {
+            let id = nail_api::exchange::exchange_pim_source_id(&account.id);
+            out.push(exchange_source_view(
+                account,
+                records.iter().find(|r| r.id == id),
             ));
         }
         Ok(out)
@@ -973,5 +1036,29 @@ mod tests {
         assert_eq!(view.state, PimSourceState::Disabled);
         assert_eq!(view.name, "hol");
         assert!(Service::pim_secret_ref(&config).is_none());
+    }
+
+    /// R15 (ADR 0281): an Exchange account's source is named after the
+    /// account and enabled with it.
+    #[test]
+    fn exchange_sources_follow_their_accounts() {
+        let mut account = nail_api::testing::imap_account();
+        account.name = "Work".into();
+        let view = exchange_source_view(&account, None);
+        assert_eq!(
+            view.id,
+            nail_api::exchange::exchange_pim_source_id(&account.id)
+        );
+        assert_eq!(view.kind, PimSourceKind::Exchange);
+        assert_eq!(view.name, "Work");
+        assert_eq!(view.account_id.as_ref(), Some(&account.id));
+        assert!(view.enabled && view.config.is_none());
+        assert_eq!(view.state, PimSourceState::Idle);
+        account.name = " ".into();
+        account.enabled = false;
+        let view = exchange_source_view(&account, None);
+        assert_eq!(view.name, account.email, "the address without a name");
+        assert!(!view.enabled);
+        assert_eq!(view.state, PimSourceState::Disabled);
     }
 }

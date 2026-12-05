@@ -18,6 +18,13 @@
 //!   so the messages are due again after the restart — never stranded in
 //!   the hidden folder without a record.
 //!
+//! * **Atomic snooze** (R15, ADR 0281): [`SnoozeScheduler::plan`] does
+//!   not touch the store either. The caller stores the records in the
+//!   transaction that queues the writes hiding the messages, then
+//!   [`SnoozeScheduler::take`]s them, holding the scheduler meanwhile, so
+//!   no poll ever sees a record whose message is not hidden yet and no stop
+//!   leaves a record without its writes.
+//!
 //! * **Offline**: the wake time is local, so a message comes back on time
 //!   without a connection; the moves replay when the server is reachable.
 //! * **Restart**: [`SnoozeScheduler::load`] rebuilds the wheel from the
@@ -221,13 +228,28 @@ impl<S: SnoozeStore, C: Clock> SnoozeScheduler<S, C> {
         self.wheel.next_deadline()
     }
 
-    /// Snoozes messages: records the wake times and plans the writes.
-    /// Messages already snoozed only get the new wake time (and keep their
-    /// wake folder unless a new one is given).
+    /// Snoozes messages: records the wake times and plans the writes
+    /// ([`Self::plan`], then saves every entry and [`Self::take`]s it).
+    /// Callers that queue the writes use `plan` and store the records in
+    /// the transaction that queues them instead (see the module docs).
     pub fn snooze(
         &mut self,
         requests: &[SnoozeRequest],
     ) -> Result<SnoozePlan, SnoozeError<S::Error>> {
+        let plan = self.plan(requests)?;
+        for entry in &plan.entries {
+            self.store.save(entry).map_err(SnoozeError::Store)?;
+        }
+        self.take(&plan.entries);
+        Ok(plan)
+    }
+
+    /// Plans snoozes without recording anything: the entries and the
+    /// writes that hide the messages. Messages already snoozed only get
+    /// the new wake time (and keep their wake folder unless a new one is
+    /// given). The caller stores the entries together with the writes and
+    /// then [`Self::take`]s them, while no poll runs in between.
+    pub fn plan(&self, requests: &[SnoozeRequest]) -> Result<SnoozePlan, SnoozeError<S::Error>> {
         let now = self.clock.unix();
         for r in requests {
             if r.until <= now {
@@ -289,13 +311,20 @@ impl<S: SnoozeStore, C: Clock> SnoozeScheduler<S, C> {
                 }
                 Some(_) => {}
             }
-            self.store.save(&entry).map_err(SnoozeError::Store)?;
-            self.wheel.insert(entry.message_id.clone(), entry.until);
-            self.entries.insert(entry.message_id.clone(), entry.clone());
             plan.entries.push(entry);
         }
         plan.ops = group_ops(plan.ops);
         Ok(plan)
+    }
+
+    /// Schedules entries the caller stored (planned by [`Self::plan`] and
+    /// committed with their writes), replacing earlier snoozes of their
+    /// messages.
+    pub fn take(&mut self, entries: &[SnoozeEntry]) {
+        for entry in entries {
+            self.wheel.insert(entry.message_id.clone(), entry.until);
+            self.entries.insert(entry.message_id.clone(), entry.clone());
+        }
     }
 
     /// Wakes messages now (the user's "Unsnooze"). Unknown ids are
@@ -622,6 +651,37 @@ mod tests {
 
     fn all_exist(_: &FolderId) -> bool {
         true
+    }
+
+    #[test]
+    fn a_planned_snooze_is_neither_stored_nor_scheduled_until_taken() {
+        let (mut s, store, clock) = setup();
+        s.snooze(&[req("old", T0 + 600)]).unwrap();
+        let plan = s.plan(&[req("m1", T0 + 60), req("old", T0 + 30)]).unwrap();
+        assert_eq!(plan.entries.len(), 2);
+        assert_eq!(plan.ops.len(), 6, "{:?}", plan.ops);
+        assert_eq!(store.len(), 1, "planning stores nothing");
+        assert!(s.get(&"m1".into()).is_none());
+        assert_eq!(s.next_wake(), Some(T0 + 600), "nothing new is scheduled");
+        // Refused requests plan nothing.
+        assert!(matches!(
+            s.plan(&[req("m2", T0)]),
+            Err(SnoozeError::NotInFuture)
+        ));
+        s.take(&plan.entries);
+        assert_eq!(
+            s.next_wake(),
+            Some(T0 + 30),
+            "a taken entry replaces the old time"
+        );
+        clock.advance(Duration::seconds(30));
+        let woke = s.poll(&all_exist).unwrap();
+        assert_eq!(woke.woken.len(), 1);
+        assert_eq!(woke.woken[0].entry.message_id, MessageId::from("old"));
+        clock.advance(Duration::seconds(570));
+        let woke = s.poll(&all_exist).unwrap();
+        assert_eq!(woke.woken.len(), 1, "the old time no longer fires twice");
+        assert_eq!(woke.woken[0].entry.message_id, MessageId::from("m1"));
     }
 
     #[test]

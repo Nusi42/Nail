@@ -451,11 +451,13 @@ fn mailbox_route(
             })
         }
         ("GET", ["mailFolders"]) => {
+            // Hidden folders only with `includeHiddenFolders=true` (R15).
+            let hidden = req.query("includeHiddenFolders") == Some("true");
             let root = mailbox.root();
             let value: Vec<Value> = mailbox
                 .folders
                 .values()
-                .filter(|f| f.parent.as_deref() == Some(root.as_str()))
+                .filter(|f| f.parent.as_deref() == Some(root.as_str()) && (hidden || !f.hidden))
                 .map(|f| mailbox.folder_json(f))
                 .collect();
             Ok(Reply::ok(&json!({ "value": value })))
@@ -464,6 +466,11 @@ fn mailbox_route(
             let body = req.json()?;
             let name = body["displayName"].as_str().unwrap_or_default();
             let id = mailbox.add_folder(ids, None, name)?;
+            if body["isHidden"].as_bool() == Some(true)
+                && let Some(folder) = mailbox.folders.get_mut(&id)
+            {
+                folder.hidden = true;
+            }
             Ok(Reply::json(
                 201,
                 &mailbox.folder_json(&mailbox.folders[&id]),

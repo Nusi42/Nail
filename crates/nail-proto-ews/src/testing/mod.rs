@@ -594,6 +594,7 @@ impl MockEwsServer {
             name: name.to_owned(),
             class: class.to_owned(),
             distinguished: None,
+            hidden: false,
         });
         id
     }

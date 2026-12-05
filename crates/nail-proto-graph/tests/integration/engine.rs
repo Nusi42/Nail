@@ -560,6 +560,7 @@ async fn appends_are_idempotent() {
             flagged: true,
             ..Flags::default()
         },
+        tags: vec!["Receipts".into()],
     };
     let WriteOutcome::Done {
         remote_id: Some(id),
@@ -570,6 +571,11 @@ async fn appends_are_idempotent() {
     let stored = server.message(None, &id).unwrap();
     assert_eq!(stored.raw, message);
     assert!(stored.is_read && stored.flag == "flagged" && stored.is_draft);
+    assert_eq!(
+        stored.categories,
+        ["Receipts"],
+        "R15: tags become categories"
+    );
     let posts = server
         .requests()
         .into_iter()
@@ -924,6 +930,61 @@ async fn folders_are_created_renamed_and_deleted() {
     engine.delete_folder(None, &id).await.unwrap();
     engine.delete_folder(None, &id).await.unwrap();
     assert!(server.with_mailbox(None, |mb, _| !mb.folders.contains_key(&child)));
+}
+
+/// R15 (ADR 0281): Nail's Snoozed folder is a hidden top-level folder,
+/// found by any installation, created hidden once, invisible to plain
+/// folder listings and the hierarchy; a visible folder of that name is the
+/// user's and never used.
+#[tokio::test]
+async fn the_hidden_snoozed_folder_is_found_or_created_hidden() {
+    let (server, engine) = demo().await;
+    let mail: &dyn ExchangeMailEngine = &engine;
+    assert_eq!(
+        mail.hidden_folder(None, "Snoozed", false).await.unwrap(),
+        None
+    );
+    let id = mail
+        .hidden_folder(None, "Snoozed", true)
+        .await
+        .unwrap()
+        .expect("created");
+    assert!(server.with_mailbox(None, |mb, _| mb.folders[&id].hidden));
+    // Found again (another installation; names compare case-insensitively),
+    // never created twice.
+    assert_eq!(
+        mail.hidden_folder(None, "snoozed", true).await.unwrap(),
+        Some(id.clone())
+    );
+    assert_eq!(
+        mail.hidden_folder(None, "Snoozed", false).await.unwrap(),
+        Some(id.clone())
+    );
+    let named = server.with_mailbox(None, |mb, _| {
+        mb.folders
+            .values()
+            .filter(|f| f.name.eq_ignore_ascii_case("snoozed"))
+            .count()
+    });
+    assert_eq!(named, 1);
+    // The hierarchy does not list it.
+    let HierarchyOutcome::Delta(delta) = mail.folder_hierarchy(None, None).await.unwrap() else {
+        panic!("a delta");
+    };
+    assert!(!delta.upserted.iter().any(|f| f.remote_id == id));
+    // A visible folder of that name is the user's.
+    server.add_folder(None, None, "Nail Snoozed");
+    assert_eq!(
+        mail.hidden_folder(None, "Nail Snoozed", false)
+            .await
+            .unwrap(),
+        None
+    );
+    let err = mail
+        .hidden_folder(None, "Nail Snoozed", true)
+        .await
+        .unwrap_err();
+    assert_eq!(err.code, ErrorCode::Conflict);
 }
 
 #[tokio::test]

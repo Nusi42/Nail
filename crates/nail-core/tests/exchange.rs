@@ -46,6 +46,21 @@ struct Env {
     ews: Option<MockEwsServer>,
     _oauth: MockOAuthServer,
     _temp: TempService,
+    /// The accounts file, for another installation on the same accounts.
+    accounts: String,
+}
+
+/// The secrets of the test accounts.
+const SECRETS: [(&str, SecretKind, &str); 2] = [
+    (GRAPH, SecretKind::OAuth2, "refresh-ex"),
+    (EWS, SecretKind::Password, "ews-secret"),
+];
+
+impl Env {
+    /// Another installation on the same accounts (its own data).
+    fn another_installation(&self) -> TempService {
+        api_service(&self.accounts, &SECRETS)
+    }
 }
 
 async fn setup(with_ews: bool, extra: &str) -> Env {
@@ -85,29 +100,25 @@ async fn setup_with(
             url = ews.url()
         )
     });
-    let temp = api_service(
-        &format!(
-            r#"{provider}account "{GRAPH}" email="ada@contoso.example" name="Contoso" {{
+    let accounts = format!(
+        r#"{provider}account "{GRAPH}" email="ada@contoso.example" name="Contoso" {{
     exchange host="127.0.0.1" port={port} tls="plaintext" poll-interval=10 max-poll-interval=10 {{
         auth "oauth2" provider="mockms"
     }}
     identity "ada@contoso.example" name="Ada Lovelace"
 }}
 {ews_node}{extra}"#,
-            provider = oauth_provider("mockms", &oauth, "graph"),
-            port = graph.addr().port(),
-        ),
-        &[
-            (GRAPH, SecretKind::OAuth2, "refresh-ex"),
-            (EWS, SecretKind::Password, "ews-secret"),
-        ],
+        provider = oauth_provider("mockms", &oauth, "graph"),
+        port = graph.addr().port(),
     );
+    let temp = api_service(&accounts, &SECRETS);
     Env {
         service: temp.service.clone(),
         graph,
         ews,
         _oauth: oauth,
         _temp: temp,
+        accounts,
     }
 }
 
@@ -693,6 +704,43 @@ async fn graph_calendar_colours_are_kept_or_assigned() {
         .collect();
     assert_ne!(defaults, Vec::<String>::new());
     assert_distinct_palette_colors(&defaults);
+}
+
+/// R15 (ADR 0281): `ListPimSources` lists each Exchange account's source
+/// after the configured ones, named after the account, so the calendar
+/// list can name its group.
+#[tokio::test(flavor = "multi_thread")]
+async fn exchange_accounts_have_their_pim_source_listed() {
+    let env = setup(true, "").await;
+    let Response::PimSources { sources } = ok(&env.service, Request::ListPimSources).await else {
+        panic!("not the PIM sources");
+    };
+    let exchange: Vec<(String, String, Option<AccountId>)> = sources
+        .iter()
+        .filter(|s| s.kind == nail_api::pim::PimSourceKind::Exchange)
+        .map(|s| (s.id.to_string(), s.name.clone(), s.account_id.clone()))
+        .collect();
+    assert_eq!(
+        exchange,
+        [
+            (
+                nail_api::exchange::exchange_pim_source_id(&AccountId::new(GRAPH)).to_string(),
+                "Contoso".to_owned(),
+                Some(AccountId::new(GRAPH))
+            ),
+            (
+                nail_api::exchange::exchange_pim_source_id(&AccountId::new(EWS)).to_string(),
+                "Corp".to_owned(),
+                Some(AccountId::new(EWS))
+            ),
+        ]
+    );
+    assert!(
+        sources
+            .iter()
+            .all(|s| s.kind != nail_api::pim::PimSourceKind::Exchange
+                || (s.enabled && s.config.is_none()))
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -2225,4 +2273,190 @@ async fn empty_wake_time_categories_are_deleted() {
     assert!(listed().await.contains(&carried));
     assert_eq!(failed(), 0, "a delete of a category already gone is done");
     env.service.shutdown().await;
+}
+
+/// The snoozes `service` lists: `(subject, wake folder)`.
+async fn snoozed_subjects(service: &Service) -> Vec<(String, nail_api::FolderId)> {
+    match ok(service, Request::ListSnoozed { account_id: None }).await {
+        Response::Snoozed { messages } => messages
+            .into_iter()
+            .map(|s| (s.message.subject, s.wake_folder_id))
+            .collect(),
+        other => panic!("unexpected {other:?}"),
+    }
+}
+
+/// Every queued write of `service` replayed, none failed.
+async fn queue_settled(service: &Service) {
+    eventually("the queue is replayed", || async {
+        service.store().pending_op_count().unwrap() == 0
+    })
+    .await;
+    let failed = service
+        .store()
+        .list_ops(Some(nail_store::OpState::Failed))
+        .unwrap();
+    assert!(failed.is_empty(), "failed operations: {failed:?}");
+}
+
+/// The subjects of the messages in the server's folder `remote` of
+/// `account` (Graph or EWS).
+fn server_subjects(env: &Env, account: &str, remote: &str) -> Vec<String> {
+    let subject = |raw: &[u8]| {
+        String::from_utf8_lossy(raw)
+            .lines()
+            .find_map(|l| l.strip_prefix("Subject: ").map(str::to_owned))
+            .unwrap_or_default()
+    };
+    if account == GRAPH {
+        env.graph
+            .messages_in(None, remote)
+            .iter()
+            .map(|m| subject(&m.raw))
+            .collect()
+    } else {
+        let ews = env.ews.as_ref().unwrap();
+        ews.items_in(remote)
+            .iter()
+            .filter_map(|i| i.mime.as_deref().map(subject))
+            .collect()
+    }
+}
+
+/// The hidden top-level folders of the account's server mailbox:
+/// `(remote id, name)`.
+fn server_hidden_folders(env: &Env, account: &str) -> Vec<(String, String)> {
+    if account == GRAPH {
+        env.graph.with_mailbox(None, |mb, _| {
+            mb.folders
+                .values()
+                .filter(|f| f.hidden)
+                .map(|f| (f.id.clone(), f.name.clone()))
+                .collect()
+        })
+    } else {
+        env.ews
+            .as_ref()
+            .unwrap()
+            .mailbox(None)
+            .unwrap()
+            .folders
+            .into_iter()
+            .filter(|f| f.hidden)
+            .map(|f| (f.id, f.name))
+            .collect()
+    }
+}
+
+/// The remote id of the server's Inbox of `account`.
+fn server_inbox(env: &Env, account: &str) -> String {
+    if account == GRAPH {
+        env.graph.folder_id(None, "inbox")
+    } else {
+        env.ews.as_ref().unwrap().folder_id(None, "inbox").unwrap()
+    }
+}
+
+/// R15 (ADR 0281): snoozing Exchange mail (Graph and EWS) creates the
+/// hidden Snoozed folder on the server and moves the mail there; another
+/// installation shares that folder and follows the snooze; unsnoozing
+/// brings the mail back to the server's Inbox.
+#[tokio::test(flavor = "multi_thread")]
+async fn exchange_mail_is_snoozed_into_a_shared_hidden_folder_and_back() {
+    let env = setup(true, "").await;
+    let service = &env.service;
+    graph_synced(service).await;
+    ews_synced(service).await;
+    let until = (chrono::Utc::now() + chrono::Duration::hours(1)).to_rfc3339();
+    for account in [GRAPH, EWS] {
+        let inbox = common::folder(service, account, FolderRole::Inbox)
+            .await
+            .unwrap();
+        let message = folder_messages(service, &inbox).await.remove(0);
+        let answer = ok(
+            service,
+            Request::SnoozeMessages {
+                message_ids: vec![message.id.clone()],
+                until: until.clone(),
+                wake_folder_id: None,
+            },
+        )
+        .await;
+        assert!(matches!(answer, Response::Queued { .. }), "{answer:?}");
+        queue_settled(service).await;
+        let hidden = server_hidden_folders(&env, account);
+        assert_eq!(hidden.len(), 1, "{account}: one hidden folder {hidden:?}");
+        let (remote, name) = hidden[0].clone();
+        assert_eq!(name, "Snoozed");
+        assert_eq!(
+            server_subjects(&env, account, &remote),
+            std::slice::from_ref(&message.subject),
+            "{account}: hidden on the server"
+        );
+        assert!(
+            !server_subjects(&env, account, &server_inbox(&env, account))
+                .contains(&message.subject)
+        );
+        assert!(
+            !folders(service, account)
+                .await
+                .iter()
+                .any(|f| f.path == "Snoozed"),
+            "{account}: not listed"
+        );
+        // Later passes keep the folder and the snooze.
+        ok(
+            service,
+            Request::SyncNow {
+                account_id: Some(AccountId::new(account)),
+            },
+        )
+        .await;
+        assert!(
+            snoozed_subjects(service)
+                .await
+                .contains(&(message.subject.clone(), inbox.id.clone()))
+        );
+    }
+
+    // Another installation finds the hidden folders and follows both
+    // snoozes, without a folder of its own.
+    let other = env.another_installation();
+    let b = &other.service;
+    eventually("B follows both snoozes", || async {
+        snoozed_subjects(b).await.len() == 2
+    })
+    .await;
+    for account in [GRAPH, EWS] {
+        assert_eq!(
+            server_hidden_folders(&env, account).len(),
+            1,
+            "{account}: shared"
+        );
+    }
+    b.shutdown().await;
+    drop(other);
+
+    // Unsnoozed: back in the server's Inbox, the hidden folder empty.
+    let snoozed: Vec<nail_api::MessageId> =
+        match ok(service, Request::ListSnoozed { account_id: None }).await {
+            Response::Snoozed { messages } => messages.into_iter().map(|s| s.message.id).collect(),
+            other => panic!("unexpected {other:?}"),
+        };
+    ok(
+        service,
+        Request::UnsnoozeMessages {
+            message_ids: snoozed,
+        },
+    )
+    .await;
+    queue_settled(service).await;
+    for account in [GRAPH, EWS] {
+        let (remote, _) = server_hidden_folders(&env, account).remove(0);
+        assert!(
+            server_subjects(&env, account, &remote).is_empty(),
+            "{account}"
+        );
+    }
+    assert_eq!(snoozed_subjects(service).await, Vec::new());
 }

@@ -34,9 +34,11 @@ use crate::contacts::{
     CONTACT_SHAPE, contact_create_xml, contact_tag, contact_updates, parse_contact,
 };
 use crate::error::EwsError;
+use nail_exchange::engine_glue::TopFolder;
+
 use crate::mail::{
-    self, DISTINGUISHED, MAX_SYNC_CHANGES, SyncOutcome, exchange_folder, message_shape,
-    remote_change, remote_message, with_envelope_recipients,
+    self, DISTINGUISHED, MAX_SYNC_CHANGES, SyncOutcome, exchange_folder, is_hidden_folder,
+    message_shape, remote_change, remote_message, with_envelope_recipients,
 };
 use crate::notify::StreamingWatcher;
 use crate::settings::{CategoryEdit, RuleOperation, new_guid, parse_category_list, same_rule};
@@ -260,6 +262,40 @@ impl EwsEngine {
         self.client.get_mime(mailbox, remote_id).await
     }
 
+    /// Nail's hidden top-level folder `name` (R15, ADR 0281; see
+    /// [`ExchangeMailEngine::hidden_folder`]): the hidden folder of that
+    /// name right below the root (`FindFolder`), else, with `create`, a new
+    /// one with `PR_ATTR_HIDDEN` (a create that lost a race answers the
+    /// folder that won). A visible folder of that name is the user's.
+    async fn hidden_folder_ews(
+        &self,
+        mailbox: Option<&str>,
+        name: &str,
+        create: bool,
+    ) -> Result<Option<String>, EwsError> {
+        nail_exchange::engine_glue::hidden_folder(
+            name,
+            create,
+            || async move {
+                let folders = self.client.top_folders(mailbox).await?;
+                Ok(folders
+                    .iter()
+                    .filter_map(|f| {
+                        Some(TopFolder {
+                            id: f.child("FolderId")?.attr("Id")?.to_owned(),
+                            name: f.child_text("DisplayName").unwrap_or_default().to_owned(),
+                            hidden: is_hidden_folder(f),
+                        })
+                    })
+                    .collect())
+            },
+            || self.client.create_hidden_folder(mailbox, name),
+            |e| matches!(e, EwsError::Conflict(_)),
+            || EwsError::Conflict(format!("a visible folder named {name:?} is the user's")),
+        )
+        .await
+    }
+
     async fn hierarchy(
         &self,
         mailbox: Option<&str>,
@@ -277,6 +313,7 @@ impl EwsEngine {
             upserted: changes
                 .upserted
                 .iter()
+                .filter(|f| !is_hidden_folder(f))
                 .filter_map(|f| exchange_folder(f, known.root.as_deref(), &lookup))
                 .collect(),
             removed: changes.deleted,
@@ -519,7 +556,12 @@ impl EwsEngine {
                     .await
                     .map(|()| WriteOutcome::Done { remote_id: None }),
             ),
-            RemoteWrite::Append { folder, raw, flags } => {
+            RemoteWrite::Append {
+                folder,
+                raw,
+                flags,
+                tags,
+            } => {
                 let target = FolderRef::named(mailbox, folder);
                 // Idempotent: a replay after a crash finds the first copy.
                 if let Some(id) = mail::message_id(raw)
@@ -534,6 +576,16 @@ impl EwsEngine {
                     .client
                     .create_mime_item(mailbox, target, raw, *flags)
                     .await?;
+                // R15: the tags it takes along become its categories.
+                if !tags.is_empty() {
+                    let change = nail_api::ops::FlagChange {
+                        add_tags: tags.clone(),
+                        ..nail_api::ops::FlagChange::default()
+                    };
+                    self.client
+                        .apply_flag_change(mailbox, &created.id, &change)
+                        .await?;
+                }
                 Ok(WriteOutcome::Done {
                     remote_id: Some(created.id),
                 })
@@ -1367,6 +1419,15 @@ nail_exchange::exchange_mail_engine!(
                 focused_inbox: self.options.focused_inbox,
             })
         })
+    }
+
+    fn hidden_folder<'a>(
+        &'a self,
+        mailbox: Option<&'a str>,
+        name: &'a str,
+        create: bool,
+    ) -> BoxFuture<'a, Result<Option<String>, EngineError>> {
+        Box::pin(async move { engine(self.hidden_folder_ews(mailbox, name, create).await) })
     }
 
     fn wait_for_changes<'a>(

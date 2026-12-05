@@ -92,6 +92,21 @@ pub struct SnoozeRecord {
     pub rfc_message_id: Option<String>,
 }
 
+/// A snooze to record ([`Store::snooze_hidden`], a snooze's part of a mail
+/// action); its account and `Message-ID` come from the message's row.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewSnooze {
+    /// The message (still where it is; the writes stored with the snooze
+    /// hide it).
+    pub message_id: MessageId,
+    /// Wake time (Unix seconds); after `snoozed_at`.
+    pub until: i64,
+    /// Where it returns to (a folder of its account).
+    pub wake_folder_id: FolderId,
+    /// When it was snoozed (Unix seconds).
+    pub snoozed_at: i64,
+}
+
 /// A message in a hidden Snoozed folder ([`Store::hidden_folder_messages`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HiddenMessage {
@@ -305,6 +320,67 @@ fn bound_junk_storage(tx: &Transaction<'_>, account: &AccountId) -> Result<()> {
     Ok(())
 }
 
+/// Records (or replaces) a snooze in `tx`. `None` when its message is
+/// gone; the message's account and `Message-ID` come from its row.
+pub(crate) fn snooze_in_tx(
+    tx: &Transaction<'_>,
+    snooze: &NewSnooze,
+) -> Result<Option<SnoozeRecord>> {
+    let NewSnooze {
+        message_id: message,
+        until,
+        wake_folder_id: wake_folder,
+        snoozed_at: now,
+    } = snooze;
+    if until <= now {
+        return Err(Error::InvalidData(
+            "a snooze must end in the future".to_owned(),
+        ));
+    }
+    let row: Option<(String, Option<String>)> = tx
+        .query_row(
+            "SELECT account_id, message_id FROM messages WHERE id = ?1",
+            [message.as_str()],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    let Some((account, rfc)) = row else {
+        return Ok(None);
+    };
+    let folder_account: Option<String> = tx
+        .query_row(
+            "SELECT account_id FROM folders WHERE id = ?1",
+            [wake_folder.as_str()],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if folder_account.as_deref() != Some(account.as_str()) {
+        return Err(Error::InvalidData(format!(
+            "wake folder {wake_folder} is not a folder of account {account}"
+        )));
+    }
+    tx.execute(
+        "INSERT INTO snoozed_messages (message_id, account_id, until, wake_folder_id,
+             snoozed_at, rfc_message_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+         ON CONFLICT (message_id) DO UPDATE SET until = excluded.until,
+             wake_folder_id = excluded.wake_folder_id, snoozed_at = excluded.snoozed_at",
+        params![
+            message.as_str(),
+            account,
+            until,
+            wake_folder.as_str(),
+            now,
+            rfc
+        ],
+    )?;
+    Ok(Some(tx.query_row(
+        &format!("SELECT {SNOOZE_COLS} FROM snoozed_messages WHERE message_id = ?1"),
+        [message.as_str()],
+        snooze_from_row,
+    )?))
+}
+
 /// Removes the snoozes of `messages`; returns the removed records.
 fn remove_snoozes(tx: &Transaction<'_>, messages: &[MessageId]) -> Result<Vec<SnoozeRecord>> {
     let mut out = Vec::new();
@@ -423,52 +499,38 @@ impl Store {
         wake_folder: &FolderId,
         now: i64,
     ) -> Result<SnoozeRecord> {
-        if until <= now {
-            return Err(Error::InvalidData(
-                "a snooze must end in the future".to_owned(),
-            ));
-        }
+        let snooze = NewSnooze {
+            message_id: message.clone(),
+            until,
+            wake_folder_id: wake_folder.clone(),
+            snoozed_at: now,
+        };
         self.with_tx(|tx| {
-            let row: Option<(String, Option<String>)> = tx
-                .query_row(
-                    "SELECT account_id, message_id FROM messages WHERE id = ?1",
-                    [message.as_str()],
-                    |r| Ok((r.get(0)?, r.get(1)?)),
-                )
-                .optional()?;
-            let (account, rfc) = row.ok_or_else(|| Error::not_found("message", message))?;
-            let folder_account: Option<String> = tx
-                .query_row(
-                    "SELECT account_id FROM folders WHERE id = ?1",
-                    [wake_folder.as_str()],
-                    |r| r.get(0),
-                )
-                .optional()?;
-            if folder_account.as_deref() != Some(account.as_str()) {
-                return Err(Error::InvalidData(format!(
-                    "wake folder {wake_folder} is not a folder of account {account}"
-                )));
+            snooze_in_tx(tx, &snooze)?.ok_or_else(|| Error::not_found("message", message))
+        })
+    }
+
+    /// Snoozes messages atomically (R15, ADR 0281), as
+    /// [`Self::wake_snoozed`] wakes them: applies and queues the writes
+    /// that hide the messages and records their snoozes in one
+    /// transaction, so a crash, a stop or a snooze poll never finds a
+    /// record without its writes. A snooze whose message is gone is left
+    /// out; when anything else fails, nothing is stored or queued. Returns
+    /// the queued operations.
+    pub fn snooze_hidden(
+        &self,
+        snoozes: &[NewSnooze],
+        operations: &[crate::queue::Operation],
+    ) -> Result<Vec<crate::queue::Enqueued>> {
+        self.with_tx(|tx| {
+            let queued = operations
+                .iter()
+                .map(|op| crate::queue::enqueue_in_tx(tx, op))
+                .collect::<Result<Vec<_>>>()?;
+            for snooze in snoozes {
+                snooze_in_tx(tx, snooze)?;
             }
-            tx.execute(
-                "INSERT INTO snoozed_messages (message_id, account_id, until, wake_folder_id,
-                     snoozed_at, rfc_message_id)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-                 ON CONFLICT (message_id) DO UPDATE SET until = excluded.until,
-                     wake_folder_id = excluded.wake_folder_id, snoozed_at = excluded.snoozed_at",
-                params![
-                    message.as_str(),
-                    account,
-                    until,
-                    wake_folder.as_str(),
-                    now,
-                    rfc
-                ],
-            )?;
-            Ok(tx.query_row(
-                &format!("SELECT {SNOOZE_COLS} FROM snoozed_messages WHERE message_id = ?1"),
-                [message.as_str()],
-                snooze_from_row,
-            )?)
+            Ok(queued)
         })
     }
 

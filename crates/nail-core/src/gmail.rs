@@ -957,6 +957,7 @@ impl GmailExecutor<'_> {
                         folder: folder.path,
                         raw,
                         flags,
+                        tags: Vec::new(),
                     })
                     .await?
                 {

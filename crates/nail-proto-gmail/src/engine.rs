@@ -605,7 +605,12 @@ impl GmailEngine {
             RemoteWrite::Delete { remote_id } => {
                 gone_on_not_found(self.client.delete_message(remote_id).await)
             }
-            RemoteWrite::Append { folder, raw, flags } => {
+            RemoteWrite::Append {
+                folder,
+                raw,
+                flags,
+                tags,
+            } => {
                 let target = GmailFolder::from_path(folder).ok_or_else(|| {
                     GmailError::Rejected(format!("unknown Gmail folder {folder:?}"))
                 })?;
@@ -625,8 +630,12 @@ impl GmailEngine {
                         .message
                         .id
                 } else {
+                    // R15: the tags it takes along become user labels,
+                    // created when missing (as tagging does).
+                    let mut labels = labels_for_insert(target, *flags);
+                    labels.extend(self.label_ids_for_tags(tags, true).await?);
                     self.client
-                        .insert_message(raw, &labels_for_insert(target, *flags), thread.as_deref())
+                        .insert_message(raw, &labels, thread.as_deref())
                         .await?
                         .id
                 };

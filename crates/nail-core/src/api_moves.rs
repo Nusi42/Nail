@@ -5,13 +5,15 @@
 //! target, then remove from the source; a source that is gone is not
 //! copied). Moves between mailboxes of one Exchange account use the
 //! engine's [`ExchangeMailEngine::move_to_mailbox`](nail_api::exchange::engine::ExchangeMailEngine::move_to_mailbox) in the Exchange
-//! executor. Tags (categories / labels) are not carried over.
+//! executor. Tags travel as the target stores them (R15, ADR 0281,
+//! [`carried_tags`]): categories on Exchange, user labels on Gmail.
 
 use std::sync::Arc;
 
 use nail_api::accounts::IncomingServer;
 use nail_api::engine::{EngineError, MailApiEngine};
 use nail_api::exchange::engine::ExchangeEngine;
+use nail_api::keywords::{TagTarget, carried_tags};
 use nail_api::{ErrorCode, FolderId, MessageId};
 use nail_exchange::transfer::{ApiMailbox, TransferOutcome};
 
@@ -51,6 +53,31 @@ impl ApiTarget {
             Self::Exchange { folder, .. } | Self::Gmail { folder, .. } => folder,
         }
     }
+}
+
+/// How a target stores the tags a message takes along.
+fn tag_target(target: &ApiTarget) -> TagTarget {
+    match target {
+        ApiTarget::Exchange { .. } => TagTarget::Exchange,
+        ApiTarget::Gmail { .. } => TagTarget::Gmail,
+    }
+}
+
+/// The flags of a stored message and the tags it takes into `target`.
+pub(crate) async fn flags_and_tags(
+    service: &Service,
+    message: &MessageId,
+    target: &ApiTarget,
+) -> Result<(nail_api::Flags, Vec<String>), EngineError> {
+    let (id, tags_to) = (message.clone(), tag_target(target));
+    service
+        .store()
+        .call(move |s| {
+            let summary = s.get_message(&id)?.summary;
+            Ok((summary.flags, carried_tags(&summary.tags, tags_to)))
+        })
+        .await
+        .map_err(|e| engine_err(e.into()))
 }
 
 fn engine_err(err: CoreError) -> EngineError {
@@ -110,18 +137,14 @@ pub(crate) async fn move_out(
     remote_id: &str,
     target: &ApiTarget,
 ) -> Result<(), EngineError> {
-    let id = message.clone();
-    let flags = service
-        .store()
-        .call(move |s| Ok(s.get_message(&id)?.summary.flags))
-        .await
-        .map_err(|e| engine_err(e.into()))?;
+    let (flags, tags) = flags_and_tags(service, message, target).await?;
     match nail_exchange::transfer::transfer(
         source,
         remote_id,
         target.mailbox(),
         target.folder(),
         flags,
+        tags,
     )
     .await?
     {
@@ -148,17 +171,20 @@ pub(crate) fn unsupported_target() -> EngineError {
     )
 }
 
-/// Files a copy of a local message's bytes in an API target (moves from
-/// IMAP / POP3 accounts into Exchange or Gmail); answers the new remote id.
+/// Files a copy of a local message's bytes with its flags and `tags` in an
+/// API target (moves from IMAP / POP3 accounts into Exchange or Gmail);
+/// answers the new remote id.
 pub(crate) async fn append_raw(
     target: &ApiTarget,
     raw: Vec<u8>,
     flags: nail_api::Flags,
+    tags: Vec<String>,
 ) -> Result<Option<String>, EngineError> {
     let write = nail_api::engine::RemoteWrite::Append {
         folder: target.folder().to_owned(),
         raw,
         flags,
+        tags,
     };
     let outcome = match target {
         ApiTarget::Exchange {

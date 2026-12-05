@@ -424,6 +424,11 @@ pub enum RemoteWrite {
         raw: Vec<u8>,
         /// Its flags.
         flags: Flags,
+        /// The tags it takes along (R15, ADR 0281): keywords on IMAP,
+        /// user labels on Gmail (created when missing), categories on
+        /// Exchange, as [`crate::keywords::carried_tags`] chose them for
+        /// the target. Empty for Nail's own uploads (sent copies, drafts).
+        tags: Vec<String>,
     },
 }
 
@@ -775,6 +780,7 @@ mod tests {
             folder: "INBOX".into(),
             raw: b"Subject: x\r\n\r\n".to_vec(),
             flags: Flags::default(),
+            tags: Vec::new(),
         }))
         .unwrap();
         assert_eq!(

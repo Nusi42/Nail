@@ -305,65 +305,71 @@ impl Service {
     /// The queue operations for planned triage writes (creates the hidden
     /// Snoozed folder locally when an op needs it).
     pub(crate) async fn triage_operations(&self, ops: Vec<TriageOp>) -> Result<Vec<Operation>> {
-        debug_assert!(!ops.iter().any(TriageOp::targets_trash));
-        self.blocking(move |service| {
-                let store = service.store();
-                let mut out = Vec::new();
-                for op in ops {
-                    match op {
-                        TriageOp::EnsureSnoozedFolder { account_id } => {
-                            snoozed_folder(store, &account_id)?;
-                        }
-                        TriageOp::AddKeyword {
-                            message_ids,
-                            keyword,
-                        } => out.extend(message_ids.into_iter().map(|message_id| {
-                            Operation::UpdateFlags {
-                                message_id,
-                                change: nail_store::FlagChange {
-                                    add_tags: vec![keyword.clone()],
-                                    ..nail_store::FlagChange::default()
-                                },
-                            }
-                        })),
-                        TriageOp::RemoveKeyword {
-                            message_ids,
-                            keyword,
-                        } => out.extend(message_ids.into_iter().map(|message_id| {
-                            Operation::UpdateFlags {
-                                message_id,
-                                change: nail_store::FlagChange {
-                                    remove_tags: vec![keyword.clone()],
-                                    ..nail_store::FlagChange::default()
-                                },
-                            }
-                        })),
-                        TriageOp::Move { message_ids, to } => {
-                            for message_id in message_ids {
-                                let Ok(message) = store.get_message(&message_id) else {
-                                    continue;
-                                };
-                                let Some(target) =
-                                    resolve_target(store, &to, &message.summary.account_id)?
-                                else {
-                                    tracing::info!(message = %message_id, ?to, "no target folder; the message stays");
-                                    continue;
-                                };
-                                if target != message.summary.folder_id {
-                                    out.push(Operation::MoveMessage {
-                                        message_id,
-                                        target_folder_id: target,
-                                        source: None,
-                                    });
-                                }
-                            }
-                        }
-                    }
-                }
-                Ok(out)
-            })
+        self.blocking(move |service| triage_operations_in(service.store(), ops))
             .await
     }
+}
+
+/// The queue operations for planned triage writes (blocking; creates the
+/// hidden Snoozed folder locally when an op needs it).
+pub(crate) fn triage_operations_in(store: &Store, ops: Vec<TriageOp>) -> Result<Vec<Operation>> {
+    debug_assert!(!ops.iter().any(TriageOp::targets_trash));
+    let mut out = Vec::new();
+    for op in ops {
+        match op {
+            TriageOp::EnsureSnoozedFolder { account_id } => {
+                snoozed_folder(store, &account_id)?;
+            }
+            TriageOp::AddKeyword {
+                message_ids,
+                keyword,
+            } => out.extend(
+                message_ids
+                    .into_iter()
+                    .map(|message_id| Operation::UpdateFlags {
+                        message_id,
+                        change: nail_store::FlagChange {
+                            add_tags: vec![keyword.clone()],
+                            ..nail_store::FlagChange::default()
+                        },
+                    }),
+            ),
+            TriageOp::RemoveKeyword {
+                message_ids,
+                keyword,
+            } => out.extend(
+                message_ids
+                    .into_iter()
+                    .map(|message_id| Operation::UpdateFlags {
+                        message_id,
+                        change: nail_store::FlagChange {
+                            remove_tags: vec![keyword.clone()],
+                            ..nail_store::FlagChange::default()
+                        },
+                    }),
+            ),
+            TriageOp::Move { message_ids, to } => {
+                for message_id in message_ids {
+                    let Ok(message) = store.get_message(&message_id) else {
+                        continue;
+                    };
+                    let Some(target) = resolve_target(store, &to, &message.summary.account_id)?
+                    else {
+                        tracing::info!(message = %message_id, ?to, "no target folder; the message stays");
+                        continue;
+                    };
+                    if target != message.summary.folder_id {
+                        out.push(Operation::MoveMessage {
+                            message_id,
+                            target_folder_id: target,
+                            source: None,
+                        });
+                    }
+                }
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// The folder a [`FolderTarget`] names for a message of `account`.
@@ -419,27 +425,37 @@ pub(crate) fn snoozed_folder(store: &Store, account: &AccountId) -> nail_store::
         store.mark_snoozed_folder(&id)?;
         return Ok(id);
     }
+    let folder = new_snoozed_folder(account, &free_snoozed_name(store, account)?);
+    store.upsert_folder(&folder)?;
+    store.mark_snoozed_folder(&folder.id)?;
+    Ok(folder.id)
+}
+
+/// The name a new hidden Snoozed folder of `account` gets: the first of
+/// [`snoozed_folder_names`] that no folder of the account has.
+pub(crate) fn free_snoozed_name(store: &Store, account: &AccountId) -> nail_store::Result<String> {
     for name in snoozed_folder_names() {
-        if store.find_folder_by_path(account, &name)?.is_some() {
-            continue;
+        if store.find_folder_by_path(account, &name)?.is_none() {
+            return Ok(name);
         }
-        let folder = nail_api::Folder {
-            id: crate::ids::folder_id(account, &name),
-            account_id: account.clone(),
-            parent_id: None,
-            name: name.clone(),
-            path: name,
-            role: FolderRole::Other,
-            unread: 0,
-            total: 0,
-        };
-        store.upsert_folder(&folder)?;
-        store.mark_snoozed_folder(&folder.id)?;
-        return Ok(folder.id);
     }
     Err(nail_store::Error::InvalidData(
         "no free name for the Snoozed folder".to_owned(),
     ))
+}
+
+/// The row of a new hidden Snoozed folder `name` of `account` (top level).
+pub(crate) fn new_snoozed_folder(account: &AccountId, name: &str) -> nail_api::Folder {
+    nail_api::Folder {
+        id: crate::ids::folder_id(account, name),
+        account_id: account.clone(),
+        parent_id: None,
+        name: name.to_owned(),
+        path: name.to_owned(),
+        role: FolderRole::Other,
+        unread: 0,
+        total: 0,
+    }
 }
 
 /// Whether a folder is one of Nail's hidden Snoozed folders (marked by

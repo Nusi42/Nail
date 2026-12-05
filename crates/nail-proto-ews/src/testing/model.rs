@@ -44,6 +44,8 @@ pub struct MockFolder {
     pub class: String,
     /// The distinguished id, if any.
     pub distinguished: Option<String>,
+    /// Hidden (`PR_ATTR_HIDDEN`).
+    pub hidden: bool,
 }
 
 impl MockFolder {

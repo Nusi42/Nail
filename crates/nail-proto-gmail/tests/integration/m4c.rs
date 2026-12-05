@@ -105,6 +105,7 @@ async fn appended_replies_join_their_thread() {
                 Some("a-root@example.org"),
             ),
             flags: Flags::default(),
+            tags: Vec::new(),
         })
         .await
         .unwrap();

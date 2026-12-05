@@ -44,7 +44,7 @@ use std::sync::{Arc, Mutex};
 
 use nail_api::triage::{SNOOZE_KEYWORD, parse_snooze_until_keyword, snooze_until_of};
 use nail_api::{AccountId, ApiError, Event, FolderId, FolderRole, IncomingServer, MessageId, OpId};
-use nail_store::{HiddenMessage, Store};
+use nail_store::{HiddenMessage, NewSnooze, Operation, Store};
 use nail_triage::snooze::{SnoozeRequest, WakePlan};
 use nail_triage::{Clock, SnoozeEntry, SnoozeScheduler, SnoozeStore};
 use nail_triage::{FolderTarget, TriageOp};
@@ -77,11 +77,13 @@ impl SnoozeStore for StoreSnooze {
     }
 
     fn save(&self, entry: &SnoozeEntry) -> nail_store::Result<()> {
-        // The store refuses past times; the scheduler checked the time with
-        // its own clock, which may run ahead of the system clock (tests).
-        let now = entry.snoozed_at.min(entry.until - 1);
-        self.0
-            .snooze(&entry.message_id, entry.until, &entry.wake_folder_id, now)?;
+        let snooze = new_snooze(entry);
+        self.0.snooze(
+            &snooze.message_id,
+            snooze.until,
+            &snooze.wake_folder_id,
+            snooze.snoozed_at,
+        )?;
         Ok(())
     }
 
@@ -93,6 +95,30 @@ impl SnoozeStore for StoreSnooze {
     fn rebind(&self, old: &MessageId, new: &MessageId) -> nail_store::Result<bool> {
         self.0.rebind_snooze(old, new)
     }
+}
+
+/// A scheduler entry as the store records it. The store refuses past
+/// times; the scheduler checked the time with its own clock, which may run
+/// ahead of the system clock (tests).
+fn new_snooze(entry: &SnoozeEntry) -> NewSnooze {
+    NewSnooze {
+        message_id: entry.message_id.clone(),
+        until: entry.until,
+        wake_folder_id: entry.wake_folder_id.clone(),
+        snoozed_at: entry.snoozed_at.min(entry.until - 1),
+    }
+}
+
+/// A snooze's wake time from the API (RFC 3339) as Unix seconds; refuses
+/// an empty request.
+pub(crate) fn snooze_time(until: &str, ids: &[MessageId]) -> Result<i64> {
+    let until = chrono::DateTime::parse_from_rfc3339(until)
+        .map_err(|_| ApiError::invalid_request(format!("invalid time {until:?}")))?
+        .timestamp();
+    if ids.is_empty() {
+        return Err(ApiError::invalid_request("no messages to snooze").into());
+    }
+    Ok(until)
 }
 
 type Scheduler = SnoozeScheduler<StoreSnooze, Arc<dyn Clock>>;
@@ -136,76 +162,88 @@ impl Service {
         work(guard.insert(scheduler))
     }
 
-    /// `SnoozeMessages`.
+    /// `SnoozeMessages`: snoozes `ids` atomically ([`Self::snooze_now`],
+    /// [`Store::snooze_hidden`]).
     pub(crate) async fn snooze_messages(
         &self,
         ids: Vec<MessageId>,
         until: &str,
         wake_folder: Option<FolderId>,
     ) -> Result<Vec<OpId>> {
-        let ops = self.plan_snooze(ids, until, wake_folder).await?;
-        let op_ids = self.run_triage_ops(ops).await?;
+        let until = snooze_time(until, &ids)?;
+        let (queued, _) = self
+            .blocking(move |service| {
+                service.snooze_now(&ids, until, wake_folder.as_ref(), |store, snoozes, ops| {
+                    Ok((store.snooze_hidden(snoozes, ops)?, Vec::new()))
+                })
+            })
+            .await?;
+        let op_ids = self.announce_enqueued(&queued);
         self.inner.snooze.wake.notify_one();
         self.broadcast(Event::SnoozeChanged);
         Ok(op_ids)
     }
 
-    /// Schedules the snoozes of [`Self::snooze_messages`] (the records are
-    /// stored at once) and answers the writes that hide the messages.
-    pub(crate) async fn plan_snooze(
+    /// Snoozes `ids` until `until` (blocking; R15, ADR 0281): plans the
+    /// snoozes and the writes that hide the messages, has `commit` store
+    /// both in one store transaction (answering its result and the
+    /// messages it left out as gone), then schedules the stored snoozes,
+    /// all under the scheduler's lock, so no snooze poll sees a record
+    /// whose writes are not queued yet. When `commit` fails nothing is
+    /// scheduled. Answers `commit`'s result and the planned operations.
+    pub(crate) fn snooze_now<T>(
         &self,
-        ids: Vec<MessageId>,
-        until: &str,
-        wake_folder: Option<FolderId>,
-    ) -> Result<Vec<TriageOp>> {
-        let until = chrono::DateTime::parse_from_rfc3339(until)
-            .map_err(|_| ApiError::invalid_request(format!("invalid time {until:?}")))?
-            .timestamp();
-        if ids.is_empty() {
-            return Err(ApiError::invalid_request("no messages to snooze").into());
-        }
-        let plan = self
-            .blocking(move |service| {
-                let store = service.store();
-                let mut requests = Vec::with_capacity(ids.len());
-                for id in &ids {
-                    let message = store.get_message(id)?;
-                    if let Some(folder) = &wake_folder {
-                        let folder = store.get_folder(folder)?;
-                        if folder.account_id != message.summary.account_id {
-                            return Err(ApiError::invalid_request(format!(
-                                "folder {} is not in the account of message {id}",
-                                folder.id
-                            ))
-                            .into());
-                        }
-                    }
-                    requests.push(SnoozeRequest {
-                        message_id: id.clone(),
-                        account_id: message.summary.account_id.clone(),
-                        folder_id: message.summary.folder_id.clone(),
-                        rfc_message_id: store.message_meta(id)?.message_id,
-                        until,
-                        wake_folder_id: wake_folder.clone(),
-                    });
+        ids: &[MessageId],
+        until: i64,
+        wake_folder: Option<&FolderId>,
+        commit: impl FnOnce(&Store, &[NewSnooze], &[Operation]) -> Result<(T, Vec<MessageId>)>,
+    ) -> Result<(T, Vec<Operation>)> {
+        let store = self.store();
+        let mut requests = Vec::with_capacity(ids.len());
+        for id in ids {
+            let message = store.get_message(id)?;
+            if let Some(folder) = wake_folder {
+                let folder = store.get_folder(folder)?;
+                if folder.account_id != message.summary.account_id {
+                    return Err(ApiError::invalid_request(format!(
+                        "folder {} is not in the account of message {id}",
+                        folder.id
+                    ))
+                    .into());
                 }
-                let plan = service.with_scheduler(|s| {
-                    s.snooze(&requests).map_err(|err| {
-                        let id = err.message_id();
-                        ApiError::invalid_localized(err.to_string(), id).into()
-                    })
-                })?;
-                // Wake times other than the new one leave the message.
-                let mut ops = stale_until_keywords(
-                    store,
-                    requests.iter().map(|r| (&r.message_id, Some(r.until))),
-                    &plan.ops,
-                );
-                ops.extend(plan.ops);
-                Ok(ops)
-            })
-            .await?;
-        Ok(plan)
+            }
+            requests.push(SnoozeRequest {
+                message_id: id.clone(),
+                account_id: message.summary.account_id.clone(),
+                folder_id: message.summary.folder_id.clone(),
+                rfc_message_id: store.message_meta(id)?.message_id,
+                until,
+                wake_folder_id: wake_folder.cloned(),
+            });
+        }
+        self.with_scheduler(|s| {
+            let plan = s.plan(&requests).map_err(|err| {
+                let id = err.message_id();
+                ApiError::invalid_localized(err.to_string(), id)
+            })?;
+            // Wake times other than the new one leave the message.
+            let mut ops = stale_until_keywords(
+                store,
+                requests.iter().map(|r| (&r.message_id, Some(r.until))),
+                &plan.ops,
+            );
+            ops.extend(plan.ops);
+            let operations = crate::junk::triage_operations_in(store, ops)?;
+            let snoozes: Vec<NewSnooze> = plan.entries.iter().map(new_snooze).collect();
+            let (out, gone) = commit(store, &snoozes, &operations)?;
+            let stored: Vec<SnoozeEntry> = plan
+                .entries
+                .into_iter()
+                .filter(|e| !gone.contains(&e.message_id))
+                .collect();
+            s.take(&stored);
+            Ok((out, operations))
+        })
     }
 
     /// Cancels the snoozes of `ids` without bringing anything back (an

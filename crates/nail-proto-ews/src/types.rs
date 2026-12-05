@@ -170,6 +170,16 @@ pub const MESSAGE_FLAGS: Field = Field::Extended {
     kind: "Integer",
 };
 
+/// `PR_ATTR_HIDDEN`: a folder other clients do not show (Nail's hidden
+/// Snoozed folder, R15, ADR 0281).
+pub const ATTR_HIDDEN: Field = Field::Extended {
+    tag: ATTR_HIDDEN_TAG,
+    kind: "Boolean",
+};
+
+/// The property tag of [`ATTR_HIDDEN`].
+pub const ATTR_HIDDEN_TAG: &str = "0x10F4";
+
 /// One change of an `UpdateItem` / `UpdateFolder`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Update {

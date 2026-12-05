@@ -184,8 +184,10 @@ are in the [accounts reference](accounts-reference.md#gmail-gmail).
 - Conversations are Gmail's own: messages Gmail puts in one conversation
   are one conversation in Nail, also without reply headers.
 - Moving a message to another Gmail or an Exchange account copies it there
-  (with its read and starred state) and removes it from this account;
-  labels are not carried over.
+  (with its read and starred state) and removes it from this account; its
+  labels go along, as labels on Gmail and as categories on Exchange. Mail
+  moved here from an IMAP or Exchange account keeps its tags as labels
+  (Nail creates a label that is missing).
 
 ## Gmail labels
 

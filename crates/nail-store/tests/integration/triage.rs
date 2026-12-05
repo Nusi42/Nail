@@ -236,6 +236,70 @@ fn waking_removes_records_and_queues_writes_in_one_transaction() {
     assert_eq!(store.list_snoozed(None).unwrap().len(), 1);
 }
 
+/// R15 (ADR 0281): snoozing is one transaction, as waking is: the records
+/// are stored with the writes that hide the messages, or nothing is.
+#[test]
+fn snoozing_records_and_queues_writes_in_one_transaction() {
+    let store = with_messages();
+    let archive = FolderId::from("archive");
+    let snooze = |id: &str| nail_store::NewSnooze {
+        message_id: id.into(),
+        until: T0 + 60,
+        wake_folder_id: "inbox".into(),
+        snoozed_at: T0,
+    };
+    let hide = |id: &str| Operation::MoveMessage {
+        message_id: id.into(),
+        target_folder_id: archive.clone(),
+        source: None,
+    };
+    let nothing_stored = || {
+        assert_eq!(store.list_snoozed(None).unwrap(), Vec::new());
+        assert_eq!(
+            store.pending_ops_for_message(&"m1".into()).unwrap(),
+            Vec::new()
+        );
+    };
+    // A write that fails (unknown message): nothing stored, nothing
+    // queued, the message stays where it was.
+    let err = store.snooze_hidden(&[snooze("m1")], &[hide("m1"), hide("ghost")]);
+    assert!(err.is_err());
+    nothing_stored();
+    assert_eq!(
+        store.get_message(&"m1".into()).unwrap().summary.folder_id,
+        FolderId::from("inbox")
+    );
+    // A snooze that fails (a past time): nothing queued either.
+    let past = nail_store::NewSnooze {
+        until: T0,
+        ..snooze("m2")
+    };
+    assert!(
+        store
+            .snooze_hidden(&[snooze("m1"), past], &[hide("m1")])
+            .is_err()
+    );
+    nothing_stored();
+
+    // Both together; a snooze of a message that is gone is left out.
+    let queued = store
+        .snooze_hidden(&[snooze("m1"), snooze("ghost")], &[hide("m1")])
+        .unwrap();
+    assert_eq!(queued.len(), 1);
+    let records = store.list_snoozed(None).unwrap();
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0].message_id, MessageId::from("m1"));
+    assert_eq!(
+        records[0].rfc_message_id.as_deref(),
+        Some("one@example.org")
+    );
+    assert_eq!(
+        store.get_message(&"m1".into()).unwrap().summary.folder_id,
+        archive,
+        "hidden locally with its record"
+    );
+}
+
 #[test]
 fn orphans_in_the_snoozed_folder_are_found() {
     let store = with_messages();

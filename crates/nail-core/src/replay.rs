@@ -31,6 +31,7 @@
 use std::sync::Arc;
 
 use nail_api::engine::{BoxFuture, EngineError};
+use nail_api::keywords::{TagTarget, carried_tags};
 use nail_api::{AccountId, ErrorCode, Event, Folder, IncomingServer, MessageId};
 use nail_proto_imap::{Flag, ImapClient, MessageFlags};
 use nail_store::{
@@ -573,13 +574,16 @@ pub(crate) async fn stored_raw(
         .map_err(store_error)
 }
 
-/// The raw bytes and flags of a local message, for `APPEND`; `None` when
-/// the row is gone.
+/// The raw bytes and flags of a local message, for an `APPEND` into
+/// `target`; `None` when the row is gone. The flags are its system flags
+/// and the tags it takes along as keywords (R15, ADR 0281,
+/// [`carried_tags`]: none where the folder keeps only listed keywords).
 async fn raw_message(
     service: &Service,
     message: &MessageId,
+    target: &Folder,
 ) -> Result<Option<(Vec<u8>, Vec<Flag>)>, EngineError> {
-    let id = message.clone();
+    let (id, folder) = (message.clone(), target.id.clone());
     let blobs = service.blobs().clone();
     let found = service
         .store()
@@ -591,11 +595,13 @@ async fn raw_message(
                 Some(hash) if blobs.contains(hash) => blobs.get(hash)?,
                 _ => Vec::new(),
             };
-            Ok(Some((raw, m.summary.flags)))
+            let keeps_keywords = s.folder_keeps_keywords(&folder)?;
+            let tags = carried_tags(&m.summary.tags, TagTarget::Imap { keeps_keywords });
+            Ok(Some((raw, m.summary.flags, tags)))
         })
         .await
         .map_err(store_error)?;
-    let Some((raw, flags)) = found else {
+    let Some((raw, flags, keywords)) = found else {
         return Ok(None);
     };
     if raw.is_empty() {
@@ -609,6 +615,7 @@ async fn raw_message(
     // `EditDraftMessage` after the next sync.
     let imap_flags = MessageFlags {
         flags,
+        keywords,
         ..MessageFlags::default()
     }
     .to_imap();
@@ -658,19 +665,14 @@ async fn append_to_account(
         // M4c: into an Exchange or Gmail account through its engine.
         if let Some(api) = crate::api_moves::api_target(service, &target.id).await? {
             let message = op.operation.message_id();
-            let Some((raw, _)) = raw_message(service, message).await? else {
+            let Some((raw, _)) = raw_message(service, message, target).await? else {
                 return Err(EngineError::permanent(
                     ErrorCode::NotFound,
                     format!("message {message} is gone locally; it cannot be copied"),
                 ));
             };
-            let id = message.clone();
-            let flags = service
-                .store()
-                .call(move |s| Ok(s.get_message(&id)?.summary.flags))
-                .await
-                .map_err(store_error)?;
-            if let Some(remote) = crate::api_moves::append_raw(&api, raw, flags).await? {
+            let (flags, tags) = crate::api_moves::flags_and_tags(service, message, &api).await?;
+            if let Some(remote) = crate::api_moves::append_raw(&api, raw, flags, tags).await? {
                 let id = message.clone();
                 drop(
                     service
@@ -683,7 +685,7 @@ async fn append_to_account(
         return Ok((None, None));
     };
     let message = op.operation.message_id();
-    let Some((raw, flags)) = raw_message(service, message).await? else {
+    let Some((raw, flags)) = raw_message(service, message, target).await? else {
         return Err(EngineError::permanent(
             ErrorCode::NotFound,
             format!("message {message} is gone locally; it cannot be copied"),
@@ -919,11 +921,11 @@ impl ImapExecutor<'_> {
         folder_id: &nail_api::FolderId,
     ) -> Result<(), EngineError> {
         let message = op.operation.message_id();
-        let Some((raw, flags)) = raw_message(self.service, message).await? else {
+        let target = folder(self.service, folder_id).await?;
+        let Some((raw, flags)) = raw_message(self.service, message, &target).await? else {
             // Deleted locally before it was filed: nothing to file.
             return Ok(());
         };
-        let target = folder(self.service, folder_id).await?;
         let header = {
             let id = message.clone();
             self.service

@@ -84,8 +84,15 @@ works like any move (drag, **Move to…**): Exchange moves the message on
 the server. Moving a message into another account works too between
 Exchange and Gmail accounts (and from IMAP or POP3 accounts into them):
 Nail copies it with its read and flagged state into the other account and
-then removes it from the first. Categories and labels are not carried
-over.
+then removes it from the first. Its tags go along: categories become
+labels on Gmail and stay categories on another Exchange account, and the
+tags of mail from an IMAP account become categories here.
+
+**Snoozing** works as on other accounts (see
+[junk, snooze and notifications](junk-snooze-notifications.md#snooze)): the
+first snooze creates Nail's **Snoozed** folder on the server as a hidden
+folder, which Outlook and other mail programs do not show. Nail on another
+computer finds the same folder and follows the snoozes in it.
 
 **Sending from a shared mailbox**: add an identity with the mailbox's
 address to the account and choose how it sends (`send-as` in

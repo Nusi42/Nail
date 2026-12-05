@@ -248,6 +248,15 @@ nail_exchange::exchange_mail_engine!(
         Box::pin(async move { engine(GraphEngine::folder_write(self, mailbox, write).await) })
     }
 
+    fn hidden_folder<'a>(
+        &'a self,
+        mailbox: Option<&'a str>,
+        name: &'a str,
+        create: bool,
+    ) -> BoxFuture<'a, Result<Option<String>, EngineError>> {
+        Box::pin(async move { engine(GraphEngine::hidden_folder(self, mailbox, name, create).await) })
+    }
+
     fn wait_for_changes<'a>(
         &'a self,
         _mailbox: Option<&'a str>,

@@ -14,12 +14,14 @@ use base64::Engine as _;
 use chrono::NaiveDateTime;
 
 use super::model::{
-    Access, MeetingMessage, MockItem, Snapshot, State, Subscription, busy_periods, occurrence_id,
-    occurrences, split_occurrence,
+    Access, MeetingMessage, MockFolder, MockItem, Snapshot, State, Subscription, busy_periods,
+    occurrence_id, occurrences, split_occurrence,
 };
 use super::{FaultKind, LoggedRequest, SentMessage, Shared, fixtures, zones};
 use crate::soap::{MESSAGES_NS, SOAP_NS, TYPES_NS};
-use crate::types::{format_utc, parse_time};
+use crate::types::{
+    ATTR_HIDDEN, ATTR_HIDDEN_TAG, extended_property, extended_value, format_utc, parse_time,
+};
 use crate::xml::{self, Element, el, escape};
 
 /// What the HTTP layer sends.
@@ -119,6 +121,7 @@ fn error_text(code: &str) -> &'static str {
     match code {
         "ErrorItemNotFound" => "The specified object was not found in the store.",
         "ErrorFolderNotFound" => "The specified folder could not be found in the store.",
+        "ErrorFolderExists" => "A folder with the specified name already exists.",
         "ErrorAccessDenied" => "Access is denied. Check credentials and try again.",
         "ErrorNonExistentMailbox" => "The SMTP address has no mailbox associated with it.",
         "ErrorInvalidSyncStateData" => {
@@ -258,6 +261,8 @@ pub(crate) fn handle(
     };
     let result = match name.as_str() {
         "GetFolder" => Ok(get_folder(state, op)),
+        "FindFolder" => Ok(find_folder(state, op)),
+        "CreateFolder" => Ok(create_folder(state, op)),
         "SyncFolderHierarchy" => Ok(sync_folder_hierarchy(state, op)),
         "SyncFolderItems" => Ok(sync_folder_items(state, op)),
         "GetItem" => Ok(get_item(state, op)),
@@ -363,8 +368,14 @@ fn folder_xml(state: &State, m: usize, f: usize) -> String {
         .as_ref()
         .map(|p| format!(r#"<t:ParentFolderId Id="{p}"/>"#))
         .unwrap_or_default();
+    // PR_ATTR_HIDDEN (R15): set on hidden folders only.
+    let hidden = if folder.hidden {
+        extended_value(&ATTR_HIDDEN, "true")
+    } else {
+        String::new()
+    };
     format!(
-        r#"<t:{tag}><t:FolderId Id="{id}" ChangeKey="{key}"/>{parent}<t:FolderClass>{class}</t:FolderClass><t:DisplayName>{name}</t:DisplayName><t:TotalCount>{total}</t:TotalCount><t:ChildFolderCount>{children}</t:ChildFolderCount><t:UnreadCount>{unread}</t:UnreadCount></t:{tag}>"#,
+        r#"<t:{tag}><t:FolderId Id="{id}" ChangeKey="{key}"/>{parent}<t:FolderClass>{class}</t:FolderClass><t:DisplayName>{name}</t:DisplayName><t:TotalCount>{total}</t:TotalCount><t:ChildFolderCount>{children}</t:ChildFolderCount><t:UnreadCount>{unread}</t:UnreadCount>{hidden}</t:{tag}>"#,
         tag = folder.tag(),
         id = folder.id,
         key = folder.change_key,
@@ -372,6 +383,107 @@ fn folder_xml(state: &State, m: usize, f: usize) -> String {
         name = escape(&folder.name),
         total = items.len(),
     )
+}
+
+/// The folder the first child of `op`'s `parent` element names (mailbox,
+/// folder index), or the error answer of `op_name`.
+fn parent_folder(
+    state: &State,
+    op: &Element,
+    op_name: &str,
+    parent: &str,
+) -> Result<(usize, usize), String> {
+    let Some(reference) = op.child(parent).and_then(|p| p.children.first()) else {
+        return Err(messages(
+            op_name,
+            &[error_message(op_name, "ErrorInvalidRequest", "no folder")],
+        ));
+    };
+    resolve_folder(state, reference)
+        .map_err(|code| messages(op_name, &[error_message(op_name, code, error_text(code))]))
+}
+
+/// `FindFolder` (shallow): the folders right below the parent.
+fn find_folder(state: &State, op: &Element) -> String {
+    const OP: &str = "FindFolder";
+    let (m, f) = match parent_folder(state, op, OP, "ParentFolderIds") {
+        Ok(found) => found,
+        Err(answer) => return answer,
+    };
+    let parent = &state.mailboxes[m].folders[f].id;
+    let children: Vec<String> = state.mailboxes[m]
+        .folders
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| c.parent.as_ref() == Some(parent))
+        .map(|(i, _)| folder_xml(state, m, i))
+        .collect();
+    messages(
+        OP,
+        &[ok_message(
+            OP,
+            &format!(
+                r#"<m:RootFolder TotalItemsInView="{}" IncludesLastItemInRange="true"><t:Folders>{}</t:Folders></m:RootFolder>"#,
+                children.len(),
+                children.concat()
+            ),
+        )],
+    )
+}
+
+/// `CreateFolder`: one folder per `t:Folder`, `ErrorFolderExists` for a
+/// name a sibling has (case-insensitively); `PR_ATTR_HIDDEN` hides it.
+fn create_folder(state: &mut State, op: &Element) -> String {
+    const OP: &str = "CreateFolder";
+    let (m, f) = match parent_folder(state, op, OP, "ParentFolderId") {
+        Ok(found) => found,
+        Err(answer) => return answer,
+    };
+    let parent = state.mailboxes[m].folders[f].id.clone();
+    let mut out = Vec::new();
+    for folder in op
+        .child("Folders")
+        .map(|f| f.children.as_slice())
+        .unwrap_or_default()
+    {
+        let name = folder
+            .child_text("DisplayName")
+            .unwrap_or_default()
+            .to_owned();
+        let exists = state.mailboxes[m]
+            .folders
+            .iter()
+            .any(|c| c.parent.as_ref() == Some(&parent) && c.name.eq_ignore_ascii_case(&name));
+        if exists {
+            out.push(error_message(
+                OP,
+                "ErrorFolderExists",
+                error_text("ErrorFolderExists"),
+            ));
+            continue;
+        }
+        let id = state.new_id("AQMkFolder");
+        let key = state.new_key();
+        state.mailboxes[m].folders.push(MockFolder {
+            id: id.clone(),
+            change_key: key.clone(),
+            parent: Some(parent.clone()),
+            name,
+            class: folder
+                .child_text("FolderClass")
+                .unwrap_or("IPF.Note")
+                .to_owned(),
+            distinguished: None,
+            hidden: extended_property(folder, ATTR_HIDDEN_TAG) == Some("true"),
+        });
+        out.push(ok_message(
+            OP,
+            &format!(
+                r#"<m:Folders><t:Folder><t:FolderId Id="{id}" ChangeKey="{key}"/></t:Folder></m:Folders>"#
+            ),
+        ));
+    }
+    messages(OP, &out)
 }
 
 fn get_folder(state: &State, op: &Element) -> String {
@@ -903,7 +1015,7 @@ fn create_message(
     let (m, folder) = saved_or_default(state, saved_folder, own, "drafts")?;
     let read = item.child_bool("IsRead").unwrap_or(false);
     let mut props = fixtures::message_props(&raw, read, &item.strings("Categories", "String"));
-    let has_flags = crate::types::extended_property(item, "0x0E07").is_some();
+    let has_flags = extended_property(item, "0x0E07").is_some();
     props.children.retain(|c| c.name != "IsDraft");
     let mut draft = Element::new("IsDraft");
     draft.text = (!has_flags).to_string();
@@ -1428,12 +1540,9 @@ fn delete_item(state: &mut State, op: &Element) -> String {
 
 fn find_item(state: &State, op: &Element) -> String {
     const OP: &str = "FindItem";
-    let Some(reference) = op.child("ParentFolderIds").and_then(|p| p.children.first()) else {
-        return messages(OP, &[error_message(OP, "ErrorInvalidRequest", "no folder")]);
-    };
-    let (m, f) = match resolve_folder(state, reference) {
+    let (m, f) = match parent_folder(state, op, OP, "ParentFolderIds") {
         Ok(found) => found,
-        Err(code) => return messages(OP, &[error_message(OP, code, error_text(code))]),
+        Err(answer) => return answer,
     };
     let folder = state.mailboxes[m].folders[f].id.clone();
     let mut found: Vec<String> = Vec::new();

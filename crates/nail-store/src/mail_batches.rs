@@ -74,6 +74,10 @@ pub struct MailBatchPlan<'a> {
     pub undoable: bool,
     /// Now (Unix seconds).
     pub now: i64,
+    /// Snoozes recorded with the part's writes (a snooze action, R15, ADR
+    /// 0281: as [`Store::snooze_hidden`]); those of messages gone are left
+    /// out.
+    pub snoozes: &'a [crate::triage::NewSnooze],
 }
 
 /// What [`Store::apply_mail_batch`] did.
@@ -494,6 +498,11 @@ impl Store {
                     }
                 }
             }
+            for snooze in plan.snoozes {
+                if !gone.contains(&snooze.message_id) {
+                    crate::triage::snooze_in_tx(tx, snooze)?;
+                }
+            }
             let undoable = inverses.iter().all(|(_, _, inverse)| inverse.is_some());
             let keep = plan.undoable && undoable;
             let batch = match into {
@@ -675,6 +684,7 @@ mod tests {
             conversations: 1,
             undoable: true,
             now: NOW,
+            snoozes: &[],
         }
     }
 
@@ -1072,6 +1082,52 @@ mod tests {
             .unwrap();
         assert_eq!(later.batch, None);
         assert_eq!(later.queued.len(), 1);
+    }
+
+    /// R15 (ADR 0281): a snooze part stores its snoozes in the transaction
+    /// that queues its writes; a part that fails stores none.
+    #[test]
+    fn a_parts_snoozes_are_stored_with_its_writes() {
+        let store = store();
+        let snooze = |id: &str| crate::triage::NewSnooze {
+            message_id: MessageId(id.into()),
+            until: NOW + 60,
+            wake_folder_id: FolderId("a/INBOX".into()),
+            snoozed_at: NOW,
+        };
+        let snoozes = [snooze("m1"), snooze("gone")];
+        let applied = store
+            .apply_mail_batch_part(
+                &MailBatchPlan {
+                    snoozes: &snoozes,
+                    ..plan("user")
+                },
+                None,
+                &moves(&["m1"], "a/Archive"),
+            )
+            .unwrap();
+        assert_eq!(applied.queued.len(), 1);
+        let ids = |store: &Store| -> Vec<String> {
+            store
+                .list_snoozed(None)
+                .unwrap()
+                .into_iter()
+                .map(|r| r.message_id.0)
+                .collect()
+        };
+        assert_eq!(ids(&store), ["m1"], "the gone message's snooze is left out");
+        // Another actor's batch: the part fails, its snooze is not stored.
+        let other = [snooze("m2")];
+        let failed = store.apply_mail_batch_part(
+            &MailBatchPlan {
+                snoozes: &other,
+                ..plan("mcp:agent")
+            },
+            applied.batch,
+            &moves(&["m2"], "a/Archive"),
+        );
+        assert!(failed.is_err());
+        assert_eq!(ids(&store), ["m1"]);
     }
 
     #[test]

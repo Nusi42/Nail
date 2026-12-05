@@ -60,9 +60,10 @@ pub struct FolderStatus {
     /// (R14, ADR 0278): `Some(true)` when the untagged `PERMANENTFLAGS`
     /// lists `\*`, `Some(false)` when a read-write open (`SELECT`) lists
     /// flags without it (only the listed keywords persist, so a new
-    /// wake-time keyword would be lost), `None` when the server sent no
-    /// `PERMANENTFLAGS`, or a read-only open (`EXAMINE`, where servers list
-    /// none) did not list `\*`.
+    /// wake-time keyword would be lost), also `Some(true)` when a `SELECT`
+    /// got no `PERMANENTFLAGS` at all (RFC 3501 7.1: every flag can then
+    /// be changed permanently; R15, ADR 0281), `None` when a read-only open
+    /// (`EXAMINE`, where servers list none) did not list `\*`.
     pub keeps_keywords: Option<bool>,
 }
 
@@ -70,7 +71,11 @@ pub struct FolderStatus {
 /// `PERMANENTFLAGS` (`None` when there was none) of an open that was
 /// `read_only` or not.
 fn keeps_keywords(permanent_flags: Option<&[String]>, read_only: bool) -> Option<bool> {
-    let flags = permanent_flags?;
+    let Some(flags) = permanent_flags else {
+        // No `PERMANENTFLAGS`: all flags persist (RFC 3501 7.1), but a
+        // read-only open says nothing about writes.
+        return (!read_only).then_some(true);
+    };
     if flags.iter().any(|f| f == "\\*") {
         Some(true)
     } else if read_only {
@@ -1548,7 +1553,10 @@ mod tests {
         // EXAMINE lists no flags on most servers: that says nothing.
         assert_eq!(keeps_keywords(Some(&listed), true), None);
         assert_eq!(keeps_keywords(Some(&[]), true), None);
-        assert_eq!(keeps_keywords(None, false), None);
+        // No PERMANENTFLAGS: a SELECT may assume all flags persist (RFC
+        // 3501 7.1, R15); an EXAMINE still says nothing.
+        assert_eq!(keeps_keywords(None, false), Some(true));
+        assert_eq!(keeps_keywords(None, true), None);
     }
 
     #[test]
