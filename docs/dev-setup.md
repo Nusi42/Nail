@@ -346,7 +346,11 @@ Where shared things live (Q2, ADRs 0172–0177):
   `saveSettingsDone` (`features/settings/testing.tsx`); e2e specs press it
   with `saveSettings(page)` and answer a question with
   `answerQuestion(page, verb)` (`e2e/support/settings.ts`); a theme is
-  picked and saved with `pickTheme` (`e2e/support/appearance.ts`).
+  picked and saved with `pickTheme` (`e2e/support/appearance.ts`). A
+  contact card opens with `openContactCard` and the calendar's work days
+  are set through the core with `setWorkDays` (`e2e/support/pim.ts`); a
+  palette row's key chips come from `paletteShortcuts`
+  (`e2e/support/palette.ts`).
 - The a11y window sweep also checks the dialog pattern of every window it
   visits (`expectDialogPattern` in `e2e/support/windowTour.ts`: ×, Esc,
   the footer order of the mode's system, the focused button). A new dialog
