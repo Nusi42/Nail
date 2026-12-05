@@ -35,10 +35,10 @@ import {
 } from "react";
 import type { JsonValue, ResolvedMenuEntry } from "../../api/generated";
 import { useActions } from "../../actions/ActionsProvider";
-import { useLabel, useT } from "../../i18n/I18nProvider";
+import { useLabel } from "../../i18n/I18nProvider";
 import { useGeometry } from "../../theme/ThemeProvider";
 import { Icon } from "../../widgets/Icon";
-import { ariaShortcut, keyLabel } from "./keyLabels";
+import { ariaShortcut, useKeyLabel } from "./keyLabels";
 import { menuLabelText, type MenuSourceLoader } from "./sources";
 
 /** A menu entry that runs a command of the code that opened the menu. Texts come in localized. */
@@ -229,7 +229,7 @@ function MenuList({
   onBack,
   sources,
 }: ListProps) {
-  const t = useT();
+  const keyLabel = useKeyLabel();
   const label = useLabel();
   const { isEnabled } = useActions();
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -506,7 +506,7 @@ function MenuList({
             <span data-part="context-menu.item.label">{text}</span>
             {shortcut && (
               <span data-part="context-menu.item.shortcut" aria-hidden="true">
-                {keyLabel(shortcut, t)}
+                {keyLabel(shortcut)}
               </span>
             )}
           </button>

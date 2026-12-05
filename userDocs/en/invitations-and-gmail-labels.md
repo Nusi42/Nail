@@ -162,7 +162,9 @@ invited; **Cancel** closes it.
 Nail reads Gmail through the Gmail API (not IMAP) when you add an address
 of `gmail.com` or `googlemail.com`, or of a domain whose mail Google
 hosts (Google Workspace): **Add account** proposes "Gmail through the
-Gmail API" first and you sign in with Google. Details for `accounts.kdl`
+Gmail API" first and you sign in with Google. After **Edit server
+settings** the **Protocol** choice offers the Gmail API beside IMAP and POP3
+whenever Nail proposed it. Details for `accounts.kdl`
 are in the [accounts reference](accounts-reference.md#gmail-gmail).
 
 - **New mail** is fetched by asking Gmail for changes regularly (there is

@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
-import type { DiscoveredAccount } from "../api/generated";
+import type { DiscoveredAccount, IncomingServer } from "../api/generated";
 import { securityDemoBySender } from "../features/security/mock";
 import { createEnv, onPlatform, renderNode, widget, type Env } from "../test/harness";
 import { accountProblems, newIdentity, parseAuthservIds } from "./AccountSettings";
@@ -10,7 +10,9 @@ import {
   manualCandidate,
   preferredCandidate,
   secretsFor,
+  offersGmail,
   withAccountSignIn,
+  withSetupProtocol,
 } from "./AccountSetup";
 import { defaultPort, protocolChoices, withProtocol, withTls } from "./forms";
 import { pruneToMembers, virtualProblems, newVirtualAccount } from "./VirtualAccountEditor";
@@ -31,6 +33,24 @@ function expectFooterRoles(footer: HTMLElement, roles: readonly string[]): void 
   const shown = [...footer.querySelectorAll("button")].map((b) => b.getAttribute("data-role"));
   expect(shown.sort()).toEqual([...roles].sort());
 }
+
+/** The Gmail API as discovery proposes it for a Google-hosted address (test data). */
+const GMAIL_PROPOSAL: IncomingServer = {
+  protocol: "gmail",
+  server: {
+    host: "gmail.googleapis.com",
+    port: 443,
+    tls: "implicit",
+    auth: {
+      method: "oauth2",
+      username: "ada@example.org",
+      provider: "google",
+      secret: null,
+      mechanism: null,
+    },
+  },
+  options: { poll_interval_secs: null, max_poll_interval_secs: null },
+};
 
 /** Forwards OAuth results to the UI state, as the app's event handler does. */
 function forwardOAuth(env: Env) {
@@ -231,6 +251,43 @@ describe("account-setup", () => {
     expect(await screen.findByText("The server could not be reached.")).toBeInTheDocument();
   });
 
+  it("offers the Gmail API in the server editor when discovery proposed it (R14)", async () => {
+    const user = userEvent.setup();
+    const env = createEnv();
+    // A Google-hosted domain: the core proposes the Gmail API first, IMAP as an alternative.
+    const imap = manualCandidate("ada@example.org");
+    env.transport.data.discovery["example.org"] = [
+      { ...imap, source: "provider", incoming: GMAIL_PROPOSAL, outgoing: null },
+      { ...imap, source: "ispdb" },
+    ];
+    renderNode(widget("account-setup"), env);
+    await user.type(screen.getByRole("textbox", { name: "Email address" }), "ada@example.org");
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    await user.click(await screen.findByRole("radio", { name: /imap\.example\.org/ }));
+    await user.click(screen.getByRole("button", { name: "Edit server settings" }));
+    const incoming = screen.getByRole("group", { name: "Incoming mail" });
+    const protocol = within(incoming).getByRole("combobox", { name: "Protocol" });
+    expect(
+      within(protocol)
+        .getAllByRole("option")
+        .map((o) => o.textContent),
+    ).toEqual(["IMAP", "POP3", "Gmail API"]);
+    await user.selectOptions(protocol, "Gmail API");
+    expect(protocol).toHaveValue("gmail");
+    expect(within(incoming).getByRole("textbox", { name: "Server" })).toHaveValue(
+      GMAIL_PROPOSAL.server.host,
+    );
+    // Gmail sends through the API: no outgoing server; Google signs in.
+    expect(screen.queryByRole("group", { name: "Outgoing mail" })).toBeNull();
+    expect(screen.getByRole("combobox", { name: "Sign-in method" })).toHaveValue("oauth2:google");
+    // Back to IMAP: the IMAP proposal again.
+    await user.selectOptions(protocol, "IMAP");
+    expect(within(incoming).getByRole("textbox", { name: "Server" })).toHaveValue(
+      "imap.example.org",
+    );
+    expect(screen.getByRole("group", { name: "Outgoing mail" })).toBeVisible();
+  });
+
   it("never preselects unverified settings and warns about them", async () => {
     const user = userEvent.setup();
     const env = createEnv();
@@ -343,6 +400,22 @@ describe("account-setup", () => {
     const pop = withProtocol(candidate.incoming, "pop3");
     expect(pop).toMatchObject({ protocol: "pop3", server: { port: 995 } });
     expect(withProtocol(pop, "pop3")).toBe(pop);
+    // R14: the setup's protocol switch, the Gmail API as discovery proposed it.
+    const proposals = [{ ...candidate, incoming: GMAIL_PROPOSAL, outgoing: null }];
+    expect(offersGmail(proposals)).toBe(true);
+    expect(offersGmail([candidate])).toBe(false);
+    expect(withSetupProtocol(config, "gmail", [candidate])).toBe(config);
+    const gmail = withSetupProtocol(config, "gmail", proposals);
+    expect(gmail.incoming).toEqual(GMAIL_PROPOSAL);
+    expect(gmail.outgoing).toBeNull();
+    expect(accountSignIn(gmail)).toEqual({ kind: "oauth2", provider: "google" });
+    expect(withSetupProtocol(gmail, "gmail", proposals)).toBe(gmail);
+    // Back without an IMAP / POP3 proposal: the guess.
+    expect(withSetupProtocol(gmail, "pop3", proposals)).toMatchObject({
+      incoming: { protocol: "pop3", server: { host: "imap.x.example", port: 995 } },
+      outgoing: candidate.outgoing,
+    });
+    expect(withSetupProtocol(config, "pop3", proposals).incoming).toEqual(pop);
   });
 });
 

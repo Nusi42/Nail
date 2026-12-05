@@ -253,12 +253,12 @@ describe("command palette", () => {
     );
   });
 
-  it("shows Meta (Win) keys only where they reach Nail (R13 review)", async () => {
-    // The Meta key's text is the catalog's (`context-menu-key-meta`).
+  it("shows Meta keys only where they reach Nail, as Cmd on macOS (R13 review, R14)", async () => {
+    // The Meta key's text is the catalog's (`context-menu-key-meta`) for the viewer's keyboard.
     for (const [os, keys] of [
       ["windows", ["Ctrl+A"]],
       ["linux", ["Ctrl+A"]],
-      ["macos", ["Win+A", "Ctrl+A"]],
+      ["macos", ["Cmd+A", "Ctrl+A"]],
     ] as const) {
       const env = createEnv();
       const user = userEvent.setup({ delay: null });

@@ -68,6 +68,8 @@ describe("the compact event editor", () => {
     const options = screen.getByRole("group", { name: "Options" });
     await user.selectOptions(within(options).getByLabelText("Reminder"), "30");
     await user.selectOptions(within(options).getByLabelText("Show me as"), "free");
+    // Busy / Free keeps the width of its text, never left short of a stretched row (R14).
+    expect(within(options).getByLabelText("Show me as")).toHaveAttribute("data-width", "content");
     await user.selectOptions(within(options).getByLabelText("Repeats"), "weekly");
     // The repetition's details show only while it repeats.
     expect(screen.getByText(/^Every week on/)).toBeInTheDocument();

@@ -49,6 +49,26 @@ async function openApplyLabels(env: Env) {
   return close;
 }
 
+/** Saves the window, answers the one question with yes; the change it applied. */
+async function saveAfterQuestion(
+  user: ReturnType<typeof userEvent.setup>,
+  env: Env,
+  close: ReturnType<typeof vi.fn>,
+) {
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => {
+    expect(env.store.getState().windows).toContain(BULK_CONFIRM_DIALOG);
+  });
+  act(() => {
+    answerBulk(env.store, true);
+  });
+  await waitFor(() => {
+    expect(close).toHaveBeenCalled();
+  });
+  const [apply] = requestsOf(env, "ApplyMailAction");
+  return apply;
+}
+
 /** What the core counts over the Inbox (the rule the mock shares with it). */
 function inboxStates(env: Env) {
   const inbox = env.transport.data.messages.filter((m) => m.folder_id === INBOX);
@@ -96,17 +116,7 @@ describe("label window over a whole list", () => {
     // Checking the mixed label adds it where it is missing, after one question.
     await user.click(box);
     expect(box).toBeChecked();
-    await user.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() => {
-      expect(env.store.getState().windows).toContain(BULK_CONFIRM_DIALOG);
-    });
-    act(() => {
-      answerBulk(env.store, true);
-    });
-    await waitFor(() => {
-      expect(close).toHaveBeenCalled();
-    });
-    const [apply] = requestsOf(env, "ApplyMailAction");
+    const apply = await saveAfterQuestion(user, env, close);
     expect(apply?.action).toEqual({ type: "tags", add: [spelling], remove: [] });
     const target = must(apply?.targets[0]) as Extract<MessageTarget, { kind: "list" }>;
     expect(target.kind).toBe("list");
@@ -138,6 +148,32 @@ describe("label window over a whole list", () => {
     expect(must(closeGuardOf(env.store, MAIN_GUARD)).name()).toBe(
       `${String(conversations)} selected conversations`,
     );
+  });
+
+  it("says when the core could not count the states and acts on every target (R14)", async () => {
+    const user = userEvent.setup();
+    const env = selectWholeInbox();
+    const original = env.transport.send.bind(env.transport);
+    vi.spyOn(env.transport, "send").mockImplementation((request) =>
+      request.type === "GetTagStates"
+        ? Promise.reject(new Error("an older core"))
+        : original(request),
+    );
+    const close = await openApplyLabels(env);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Nail could not read which labels these messages carry.",
+    );
+    // Every box is mixed, never all unchecked without a word.
+    const travel = must(inboxStates(env).tags.find((s) => s.tag === "travel")?.spellings[0]);
+    for (const name of [travel, "Old newsletters"]) {
+      expect(screen.getByRole("checkbox", { name })).toHaveAttribute("data-mixed", "true");
+    }
+    // Checking one adds it to every target; clearing one (a second click) removes it from every target.
+    await user.click(screen.getByRole("checkbox", { name: "Old newsletters" }));
+    await user.click(screen.getByRole("checkbox", { name: travel }));
+    await user.click(screen.getByRole("checkbox", { name: travel }));
+    const apply = await saveAfterQuestion(user, env, close);
+    expect(apply?.action).toEqual({ type: "tags", add: ["Old newsletters"], remove: [travel] });
   });
 
   it("closes without a change when nothing was decided", async () => {

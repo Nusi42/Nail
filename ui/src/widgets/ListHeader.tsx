@@ -17,7 +17,7 @@ import {
   type Folder,
   type ListFilter,
 } from "../api/generated";
-import { ariaShortcut, keyLabel } from "../features/menus";
+import { ariaShortcut, useKeyLabel } from "../features/menus";
 import { useLabel, useT } from "../i18n/I18nProvider";
 import { useLayoutConfig } from "../layout/LayoutContext";
 import { optionBool, type WidgetProps } from "../layout/widgetRegistry";
@@ -90,6 +90,7 @@ export function accountCount(
 
 export function ListHeader({ node }: WidgetProps) {
   const t = useT();
+  const keyLabel = useKeyLabel();
   const label = useLabel();
   const layout = useLayoutConfig();
   const showSearch = optionBool(node, "search", true);
@@ -135,7 +136,7 @@ export function ListHeader({ node }: WidgetProps) {
           scope="account"
           showHints
           liveCheck
-          shortcut={binding === null ? null : keyLabel(binding, t)}
+          shortcut={binding === null ? null : keyLabel(binding)}
           keyShortcuts={binding === null ? undefined : ariaShortcut(binding)}
           placeholder={t("common-search-mail")}
         />

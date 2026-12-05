@@ -31,6 +31,8 @@ import {
   MAILBOX_EDITOR_DIALOG,
   MAILBOX_REMOVE_DIALOG,
 } from "./names";
+import { UI_STATE_FOCUSED_INBOX_OFF } from "../../api/generated";
+import { withFocusedInbox } from "./focusedInbox";
 import { exchangeStoreFor } from "./store";
 import { dialog, setup } from "./testing";
 import { must } from "../../test/must";
@@ -337,6 +339,43 @@ describe("Focused Inbox", () => {
     expect(screen.queryByRole("button", { name: "Other" })).toBeNull();
     // Switching off leaves the Focused view.
     expect(env.store.getState().search).toBeNull();
+  });
+
+  it("keeps the switch per account in the UI state, across sessions (R14)", async () => {
+    const env = setup();
+    const user = userEvent.setup();
+    const first = renderWithProviders(<NodeView node={widget("focused-tabs")} path="t/0" />, env);
+    await user.click(await screen.findByRole("switch", { name: "Focused Inbox" }));
+    await waitFor(() => {
+      expect(requestsOf(env, "SetUiState")).toContainEqual({
+        type: "SetUiState",
+        key: UI_STATE_FOCUSED_INBOX_OFF,
+        value: [EXCHANGE_ACCOUNT],
+      });
+    });
+    first.unmount();
+    // A new session reads the core's UI state again: the tabs stay off.
+    env.queryClient.clear();
+    const second = renderWithProviders(<NodeView node={widget("focused-tabs")} path="t/0" />, env);
+    const toggle = await screen.findByRole("switch", { name: "Focused Inbox" });
+    await waitFor(() => {
+      expect(toggle).toHaveAttribute("aria-checked", "false");
+    });
+    expect(screen.queryByRole("button", { name: "Other" })).toBeNull();
+    // The action switches it back on for the active account; nothing listed is stored as unset.
+    const handler = must(actions["exchange.toggle-focused"]);
+    await act(() => handler.run(actionContext(env), []));
+    await waitFor(() => {
+      expect(toggle).toHaveAttribute("aria-checked", "true");
+    });
+    expect(requestsOf(env, "SetUiState").at(-1)).toMatchObject({ value: null });
+    second.unmount();
+  });
+
+  it("switches one account without touching another's", () => {
+    expect(withFocusedInbox([], "a", false)).toEqual(["a"]);
+    expect(withFocusedInbox(["a", "b"], "a", true)).toEqual(["b"]);
+    expect(withFocusedInbox(["b", "a"], "a", false)).toEqual(["b", "a"]);
   });
 
   it("explains when the server does not classify, and is absent elsewhere", async () => {

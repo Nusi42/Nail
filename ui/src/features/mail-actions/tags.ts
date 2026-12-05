@@ -14,6 +14,7 @@ import {
   type ActionTargets,
 } from "../../actions/mailTargets";
 import type {
+  LocalizedMessage,
   MailActionResult,
   MailTargetResolution,
   MessageTarget,
@@ -62,15 +63,31 @@ export async function applyTags(
 /** No messages (yet): every tag unchecked. */
 export const NO_TAGS: TagStateCounts = { messages: 0, tags: [], as_of: null };
 
+/**
+ * The tag states a window works with: the core's counts, or `null` when
+ * `GetTagStates` failed (R14, ADR 0278) — unknown, so every tag is mixed.
+ */
+export type KnownTagStates = TagStateCounts | null;
+
 /** The counted state of `tag` (by its key, as the core groups tags). */
-function stateOf(counts: TagStateCounts, tag: string): TagState | undefined {
+function stateOf(counts: KnownTagStates, tag: string): TagState | undefined {
   const key = tag.toLowerCase();
-  return counts.tags.find((s) => s.tag === key);
+  return counts?.tags.find((s) => s.tag === key);
 }
 
-/** Whether all, some or none of the counted messages carry `tag`. */
-export function tagMark(counts: TagStateCounts, tag: string): TagMark {
+/**
+ * Whether all, some or none of the counted messages carry `tag`; `some`
+ * for every tag while the states are unknown (`null`), so checking adds
+ * the tag everywhere and clearing removes it everywhere.
+ */
+export function tagMark(counts: KnownTagStates, tag: string): TagMark {
+  if (counts === null) return "some";
   return stateOf(counts, tag)?.mark ?? "none";
+}
+
+/** The problem line's text when the tag states could not be read (`tag-states-failed`). */
+export function tagStatesFailed(noun: TagNoun): LocalizedMessage {
+  return { id: "tag-states-failed", args: { noun } };
 }
 
 /**
@@ -80,7 +97,7 @@ export function tagMark(counts: TagStateCounts, tag: string): TagMark {
  */
 export function tagChange(
   tags: readonly string[],
-  counts: TagStateCounts,
+  counts: KnownTagStates,
   decided: ReadonlyMap<string, boolean>,
 ): { add: string[]; remove: string[] } {
   const add: string[] = [];
@@ -105,7 +122,12 @@ export function tagChange(
  * the core's tag states over them (`GetTagStates`, R12 ADR 0272: a whole
  * list too, with the `as_of` mark the change is applied with).
  */
-export function useTargetTags(): { targets: ActionTargets; counts: TagStateCounts | undefined } {
+export function useTargetTags(): {
+  targets: ActionTargets;
+  counts: TagStateCounts | undefined;
+  /** Whether `GetTagStates` failed (R14): the states are unknown. */
+  failed: boolean;
+} {
   const store = useUiStoreApi();
   const client = useClient();
   const [targets] = useState(() => pendingTagTargets(store));
@@ -116,7 +138,7 @@ export function useTargetTags(): { targets: ActionTargets; counts: TagStateCount
         .counts,
     gcTime: 0,
   });
-  return { targets, counts: query.data };
+  return { targets, counts: query.data, failed: query.isError };
 }
 
 /** Whether targets are more than one conversation or message (picked rows, a whole list). */
@@ -197,7 +219,9 @@ export function useTagWindow(noun: TagNoun, close: () => void) {
     () => (messageId ? findSummary(queryClient, messageId) : undefined),
     [messageId, queryClient],
   );
-  const { targets, counts } = useTargetTags();
+  const { targets, counts, failed } = useTargetTags();
+  // Unknown when the core could not count them; nothing checked while it still counts.
+  const states: KnownTagStates = failed ? null : (counts ?? NO_TAGS);
   const listCount = useListCount(onlyList(targets.targets), null).data;
   const [decided, setDecided] = useState<ReadonlyMap<string, boolean>>(new Map());
   const { busy, problem, run } = useBusyAction();
@@ -212,9 +236,10 @@ export function useTagWindow(noun: TagNoun, close: () => void) {
      */
     selection: tagSelection(targets.targets, listCount, counts),
     busy,
-    problem,
-    /** Whether all, some or none of the targets carry `tag`. */
-    mark: (tag: string) => tagMark(counts ?? NO_TAGS, tag),
+    /** A refused apply, else the failed tag states (R14, ADR 0278), else `null`. */
+    problem: problem ?? (failed ? tagStatesFailed(noun) : null),
+    /** Whether all, some or none of the targets carry `tag` (all mixed while unknown). */
+    mark: (tag: string) => tagMark(states, tag),
     /** What the user chose for `tag`, if anything. */
     decision: (tag: string) => decided.get(tag),
     decide: (tag: string, checked: boolean) => {
@@ -222,7 +247,7 @@ export function useTagWindow(noun: TagNoun, close: () => void) {
     },
     /** Applies the decisions over `tags` (closes at once when nothing changes). */
     apply: async (tags: readonly string[]) => {
-      const { add, remove } = tagChange(tags, counts ?? NO_TAGS, decided);
+      const { add, remove } = tagChange(tags, states, decided);
       if (add.length === 0 && remove.length === 0) {
         close();
         return;

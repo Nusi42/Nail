@@ -122,8 +122,9 @@ list show **All**, **Focused** and **Other** for the inbox. You can also
 search with `focus:focused` or `focus:other`. **Move to Other** /
 **Move to Focused** moves a message, and **Always move messages from …**
 teaches the server to sort that sender's future mail the same way. The
-**Focused Inbox** switch hides the tabs (it changes nothing on the
-server).
+**Focused Inbox** switch hides the tabs of that account (it changes nothing
+on the server); Nail remembers it per account, in every window and after a
+restart.
 
 ## Automatic replies (out of office)
 

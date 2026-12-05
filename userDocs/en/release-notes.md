@@ -109,13 +109,15 @@ printing HTML mail as you see it.
   event editor fits at every window width.
 - **Cmd on a Mac** — shortcuts name the Command key "Cmd" on macOS, also
   in the browser when Nail runs on another computer.
-- **Gmail API in the server settings** — the account setup's server editor
-  offers the Gmail API as a protocol.
+- **Gmail API in the server settings** — when Nail proposes the Gmail API
+  for an address, the account setup's server editor offers it as a
+  protocol beside IMAP and POP3, so you can switch back to it after
+  editing the servers.
 - **Focused Inbox remembered** — the Focused Inbox switch of each Exchange
   account stays as you set it after a restart.
-- **Your own calendar colours** — a colour you type as **Other colour**
-  stays exactly as you chose it, even when another calendar's colour is
-  close to it.
+- **Your own calendar colours** — a colour you pick in Nail, from the
+  palette or typed as **Other colour**, stays exactly as you chose it, even
+  when another calendar's colour is close to it.
 
 ## Nail 0.8.16 (`0.8.16`)
 

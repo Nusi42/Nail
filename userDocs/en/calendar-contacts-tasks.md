@@ -83,7 +83,8 @@ Events are shown in their calendar's colour. When two calendars you show
 have colours too close to tell apart (for example a blue a server set next to
 Nail's blue), the one whose colour came from the server is shown in the next
 clearly different colour of Nail's palette; nothing is changed on the server.
-A colour you pick in Nail is always shown as you picked it. An event that
+A colour you pick in Nail, from the palette or typed as **Other colour**, is
+always shown as you picked it. An event that
 repeats says so when you move to it with a screen reader.
 
 Right-click an event (or press the menu key or **Shift+F10** on it) for

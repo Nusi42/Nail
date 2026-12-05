@@ -1,23 +1,18 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import type { Weekday } from "../../ui/src/api/generated";
 import { openCalendar } from "../support/calendar";
 import { WORK } from "../support/invitations";
 import { control, nailPerTest } from "../support/nail";
-import { saveSettings } from "../support/settings";
-import {
-  DEMO_MULTI_CONVERSATIONS,
-  openMail,
-  openSettings,
-  runFromPalette,
-  showView,
-  windowById,
-} from "../support/views";
+import { paletteShortcuts } from "../support/palette";
+import { ALL_WEEKDAYS, openContactCard, setWorkDays } from "../support/pim";
+import { DEMO_MULTI_CONVERSATIONS, openMail, runFromPalette, windowById } from "../support/views";
 import { unsavedPrompt } from "../support/windowTour";
 
 /**
  * Wave R13 (ADR 0277), the small visible fixes of the UI, against `nail
  * serve --seed demo-multi`:
  *
- * - the free-time view lists the work days of the calendar settings, not
+ * - the free-time view lists the work days of the calendar preferences, not
  *   the weekdays of the UI language;
  * - recent mail on an open contact card follows new mail;
  * - the command palette tells the list's "Select all" from a text field's;
@@ -34,18 +29,10 @@ const openApp = (page: Page) => openMail(page, server.url, { rows: DEMO_MULTI_CO
 
 const WEEK = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
-/** Sets the calendar settings' work days to `workDays` and opens the free-time view. */
-async function freeTimeWith(page: Page, workDays: readonly string[]): Promise<Locator> {
+/** Sets the calendar's work days to `workDays` and opens the free-time view. */
+async function freeTimeWith(page: Page, workDays: readonly Weekday[]): Promise<Locator> {
   await openApp(page);
-  const settings = await openSettings(page, "Calendar & contacts");
-  const days = settings
-    .getByRole("region", { name: "Calendar preferences" })
-    .getByRole("group", { name: "Work days" });
-  for (const name of WEEK) {
-    const box = days.getByRole("checkbox", { name });
-    await (workDays.includes(name) ? box.check() : box.uncheck());
-  }
-  await saveSettings(page);
+  await setWorkDays(server, workDays);
   const calendar = await openCalendar(page);
   await calendar.getByRole("button", { name: "Free time", exact: true }).click();
   return calendar;
@@ -61,14 +48,14 @@ async function shownWeekdays(calendar: Locator): Promise<string[]> {
 
 test("the free-time view lists the work days of the calendar settings", async ({ page }) => {
   // Work days Saturday and Sunday only: the locale's weekend.
-  const calendar = await freeTimeWith(page, ["Saturday", "Sunday"]);
+  const calendar = await freeTimeWith(page, ["sat", "sun"]);
   const shown = await shownWeekdays(calendar);
   expect(shown.length).toBeGreaterThan(0);
   for (const day of shown) expect(["Saturday", "Sunday"]).toContain(day);
 });
 
 test("free-time pages follow on from the shown days with seven work days", async ({ page }) => {
-  const calendar = await freeTimeWith(page, WEEK);
+  const calendar = await freeTimeWith(page, ALL_WEEKDAYS);
   const first = await shownWeekdays(calendar);
   expect(first.length).toBeGreaterThan(0);
   const heading = calendar.locator('[data-part="calendar.title"]');
@@ -86,13 +73,7 @@ test("free-time pages follow on from the shown days with seven work days", async
 
 test("recent mail on an open contact card follows new mail", async ({ page }) => {
   await openApp(page);
-  const view = await showView(page, "Contacts");
-  await view
-    .getByRole("option", { name: /Grace Hopper/ })
-    .first()
-    .click();
-  const card = page.locator('[data-part="contact-card"]');
-  await expect(card.getByRole("heading", { name: "Grace Hopper" })).toBeVisible();
+  const { card } = await openContactCard(page, "Grace Hopper");
   const fresh = card.getByRole("button", { name: /^Open “Fresh compiler notes”/ });
   await expect(fresh).toHaveCount(0);
   // New mail from her arrives while the card stays open.
@@ -128,11 +109,8 @@ test("the command palette names the two Select all commands apart", async ({ pag
 test("the palette shows no Win+ key off macOS", async ({ page }) => {
   test.skip(process.platform === "darwin", "macOS keeps the Cmd key");
   await openApp(page);
-  await page.keyboard.press("Control+k");
-  const palette = page.getByRole("dialog", { name: "Command palette" });
-  await palette.getByRole("combobox").fill("select all in list");
-  const row = palette.getByRole("option").filter({ hasText: /^Select all in list/ });
-  await expect(row.locator('[data-part="palette.shortcut"]')).toHaveText(["Ctrl+A"]);
+  const keys = await paletteShortcuts(page, "select all in list", "Select all in list");
+  await expect(keys).toHaveText(["Ctrl+A"]);
 });
 
 /** Opens the contact groups window with `typed` in its New group name. */

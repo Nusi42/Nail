@@ -37,7 +37,7 @@ import { Icon } from "../../widgets/Icon";
 import { accountTags } from "../../widgets/MessageList";
 import { anchorOf, usePopoverPosition, type AnchorRect } from "../../widgets/Popover";
 import { initialsOf } from "../../widgets/primitives";
-import { ariaShortcut, keyLabel } from "../menus/keyLabels";
+import { ariaShortcut, useKeyLabel } from "../menus/keyLabels";
 import { useMenuButton } from "../menus/MenuButton";
 import { useAbout } from "../system/queries";
 import { ACCOUNT_BUTTON_PART, accountMenuItems, accountName } from "./accountMenu";
@@ -132,10 +132,11 @@ function useItemText(
   counts: BadgeCounts,
 ): ItemText {
   const t = useT();
+  const keyLabel = useKeyLabel();
   const count = badge === null ? 0 : counts[badge];
   const name = badge !== null && count > 0 ? t(badgeLabelId(badge), { label: text, count }) : text;
   const shortcut = shortcuts[0];
-  return { name, shortcut, shortcutText: shortcut === undefined ? null : keyLabel(shortcut, t) };
+  return { name, shortcut, shortcutText: shortcut === undefined ? null : keyLabel(shortcut) };
 }
 
 function Badge({ source, counts }: { source: BadgeSource | null; counts: BadgeCounts }) {

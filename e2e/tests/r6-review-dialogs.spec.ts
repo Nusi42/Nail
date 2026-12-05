@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { nailPerTest } from "../support/nail";
+import { openContactCard } from "../support/pim";
 import { discardSettings, settingsSaveBar } from "../support/settings";
 import { openSettings, showView, toolbarAction, viewRegion, windowById } from "../support/views";
 import { expectDestructiveConfirm, openMailAs, unsavedPrompt } from "../support/windowTour";
@@ -21,12 +22,7 @@ const server = nailPerTest({ seed: "demo-multi" });
 for (const os of ["windows", "macos"] as const) {
   test(`deleting a contact asks first (${os})`, async ({ page }) => {
     await openMailAs(page, server.url, os);
-    await showView(page, "Contacts");
-    const contacts = viewRegion(page, "Contacts");
-    const grace = contacts.getByRole("option", { name: /Grace Hopper/ });
-    await grace.click();
-    const card = page.locator('[data-part="contact-card"]');
-    await expect(card.getByRole("heading", { name: "Grace Hopper" })).toBeVisible();
+    const { row: grace, card } = await openContactCard(page, "Grace Hopper");
 
     await card.getByRole("button", { name: "Delete…" }).click();
     const question = windowById(page, "pim-delete-contacts");

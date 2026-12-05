@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { eventChip, icalTime, openCalendar } from "../support/calendar";
 import { deliver, imip, repliedWith, request, smtp, WORK } from "../support/invitations";
 import { control, nailPerTest } from "../support/nail";
+import { ALL_WEEKDAYS, openContactCard, setWorkDays } from "../support/pim";
 import { rpcOk } from "../support/remote";
 import { DEMO_MULTI_CONVERSATIONS, messageRows, openMail, showView } from "../support/views";
 
@@ -194,11 +195,7 @@ test("the contact card lists recent mail with the person and opens it", async ({
   await expect(messageRows(page).filter({ hasText: "Compiler notes" })).toHaveCount(1, {
     timeout: 20_000,
   });
-  const contacts = await showView(page, "Contacts");
-  await contacts
-    .getByRole("option", { name: /Grace Hopper/ })
-    .first()
-    .click();
+  const { contacts } = await openContactCard(page, "Grace Hopper");
   const recent = contacts.locator('[data-field="recent-mail"]');
   await expect(recent.getByRole("heading", { name: "Recent mail" })).toBeVisible();
   await recent.getByRole("button", { name: /^Open “Compiler notes”/ }).click();
@@ -209,23 +206,7 @@ test("the contact card lists recent mail with the person and opens it", async ({
 test("free time follows the working hours of Settings", async ({ page }) => {
   await openApp(page);
   // Working hours 1 PM – 3 PM, every day.
-  const { preferences } = await rpcOk(
-    server,
-    { type: "GetCalendarPreferences" },
-    "CalendarPreferences",
-  );
-  await rpcOk(
-    server,
-    {
-      type: "SetCalendarPreferences",
-      preferences: {
-        ...(preferences as object),
-        work_hours: { start_minute: 13 * 60, end_minute: 15 * 60 },
-        work_days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
-      },
-    },
-    "CalendarPreferences",
-  );
+  await setWorkDays(server, ALL_WEEKDAYS, { start_minute: 13 * 60, end_minute: 15 * 60 });
   const calendar = await openCalendar(page);
   await calendar.getByRole("button", { name: "Free time", exact: true }).click();
   const slots = calendar.locator('[data-part="calendar.free-time.slot"]');

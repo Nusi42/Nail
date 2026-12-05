@@ -28,7 +28,7 @@ import { useLayoutConfig } from "../../layout/LayoutContext";
 import { useClient } from "../../state/queries";
 import { useUiStoreApi } from "../../state/uiStore";
 import { listOptionId } from "../../widgets/rovingFocus";
-import { ariaShortcut, keyLabel, shownOn } from "../menus/keyLabels";
+import { ariaShortcut, shownOn, useKeyLabel } from "../menus/keyLabels";
 import { useDialogOs } from "../../widgets/dialog/dialogOs";
 import { appRegistry } from "../registry";
 import { useInstallation } from "../system/queries";
@@ -82,13 +82,13 @@ function Highlighted({ text, ranges }: { text: string; ranges: readonly Range[] 
 }
 
 function Shortcuts({ keys }: { keys: readonly string[] }) {
-  const t = useT();
+  const keyLabel = useKeyLabel();
   if (keys.length === 0) return null;
   return (
     <span data-part="palette.shortcuts">
       {keys.map((key) => (
         <kbd key={key} data-part="palette.shortcut">
-          {keyLabel(key, t)}
+          {keyLabel(key)}
         </kbd>
       ))}
     </span>

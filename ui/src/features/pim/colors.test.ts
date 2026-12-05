@@ -157,7 +157,7 @@ describe("colour values from data", () => {
 });
 
 /** A calendar for the display rule: only id, colour and visibility matter. */
-function cal(id: string, color: string | null, visible = true): Calendar {
+function cal(id: string, color: string | null, visible = true, picked = false): Calendar {
   return {
     id,
     source_id: "src",
@@ -166,7 +166,7 @@ function cal(id: string, color: string | null, visible = true): Calendar {
       name: id,
       description: null,
       color,
-      color_picked: false,
+      color_picked: picked,
       visible,
       reminders: true,
       default_alarms: [],
@@ -221,6 +221,20 @@ describe("calendar colours that stay apart (R8, ADR 0251)", () => {
     // Two calendars picked in the same palette colour stay as picked.
     const same = displayColors([cal("a", BLUE), cal("b", BLUE.toUpperCase())]);
     expect([same.get("a"), same.get("b")]).toEqual([BLUE, BLUE.toUpperCase()]);
+  });
+
+  it("keeps a colour typed as Other colour as picked, and moves the server colour instead (R14)", () => {
+    const typed = "#3a6fd8";
+    // Not picked: the later of two close colours moves.
+    expect(displayColors([cal("server", "#3366cc"), cal("typed", typed)]).get("typed")).not.toBe(
+      typed,
+    );
+    // Picked in Nail: shown as typed and placed first, so the server colour moves.
+    const shown = displayColors([cal("server", "#3366cc"), cal("typed", typed, true, true)]);
+    expect(shown.get("typed")).toBe(typed);
+    const server = shown.get("server") ?? "";
+    expect(server).not.toBe("#3366cc");
+    expect(colorDistance(server, typed)).toBeGreaterThanOrEqual(MIN_COLOR_DISTANCE);
   });
 
   it("moves only the later of two close server colours, and leaves distinct ones alone", () => {

@@ -113,14 +113,25 @@ function isPaletteValue(value: string): boolean {
 }
 
 /**
+ * Whether a calendar's colour counts as picked in Nail (R14, ADR 0278): the
+ * user picked it (a palette colour or one typed as "Other colour") and it
+ * has a colour at all — a calendar without one is never picked. The core
+ * stores `UpdateCalendar` / `CreateCalendar` settings by the same rule.
+ */
+export function colorPicked(color: string | null, picked: boolean): boolean {
+  return color !== null && picked;
+}
+
+/**
  * The colour each calendar is shown in (R8, ADR 0251 item 5): its stored
  * colour, except that a visible calendar whose colour came from elsewhere (a
  * server's `calendar-color`, a subscription's setting: not a palette colour)
  * and is too close to the colour of another visible calendar shown before it
  * is shown in the first palette colour that is distinct from all of them.
- * Palette colours — what the user picks in Nail and what the core hands out
- * — are always shown as stored and count first, so a picked colour never
- * moves. Hidden calendars, colours without a value and keywords stay as
+ * Palette colours (what the core hands out) and colours the user picked in
+ * Nail (`color_picked`, R14 ADR 0278: a palette colour or one typed as
+ * "Other colour") are always shown as stored and count first, so a picked
+ * colour never moves. Hidden calendars, colours without a value and keywords stay as
  * stored. Display only: nothing is written back.
  */
 export function displayColors(
@@ -135,7 +146,7 @@ export function displayColors(
     if (!calendar.settings.visible || !isCssColor(color)) continue;
     const lab = oklabOf(color);
     if (lab === null) continue;
-    if (isPaletteValue(color)) placed.push(lab);
+    if (calendar.settings.color_picked || isPaletteValue(color)) placed.push(lab);
     else later.push(calendar);
   }
   const distinct = (lab: Oklab) => placed.every((p) => labDistance(p, lab) >= MIN_COLOR_DISTANCE);

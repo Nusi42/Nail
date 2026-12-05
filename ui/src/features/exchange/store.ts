@@ -42,15 +42,12 @@ export interface ExchangeUiState {
   /** Account the automatic-replies editor opens with (`null` = the first). */
   repliesAccount: AccountId | null;
   classify: ClassifyTarget | null;
-  /** Accounts whose Focused Inbox tabs are switched off. */
-  focusedOff: AccountId[];
   editMailbox: (target: MailboxTarget | null) => void;
   removeMailbox: (mailbox: ExchangeMailbox | null) => void;
   editCategory: (target: CategoryTarget | null) => void;
   deleteCategory: (category: ExchangeCategory | null) => void;
   editReplies: (accountId: AccountId | null) => void;
   classifyMessages: (target: ClassifyTarget | null) => void;
-  setFocused: (accountId: AccountId, on: boolean) => void;
 }
 
 const stores = new UiStoreMap<StoreApi<ExchangeUiState>>();
@@ -64,7 +61,6 @@ export function exchangeStoreFor(ui: UiStore): StoreApi<ExchangeUiState> {
       deleting: null,
       repliesAccount: null,
       classify: null,
-      focusedOff: [],
       editMailbox: (mailboxEditor) => {
         set({ mailboxEditor });
       },
@@ -82,13 +78,6 @@ export function exchangeStoreFor(ui: UiStore): StoreApi<ExchangeUiState> {
       },
       classifyMessages: (classify) => {
         set({ classify });
-      },
-      setFocused: (accountId, on) => {
-        set((s) => ({
-          focusedOff: on
-            ? s.focusedOff.filter((id) => id !== accountId)
-            : [...s.focusedOff.filter((id) => id !== accountId), accountId],
-        }));
       },
     }));
     return store;

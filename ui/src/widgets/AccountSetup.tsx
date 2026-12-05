@@ -36,7 +36,9 @@ import {
   signInChoices,
   signInOf,
   signInValue,
+  withProtocol,
   withSignIn,
+  type EditorProtocol,
   type SignIn,
 } from "./forms";
 
@@ -105,6 +107,35 @@ export function configFrom(
     sync: { bodies: null, folders: [] },
     save_sent_copy: null,
   };
+}
+
+/**
+ * A new account switched to `protocol` in the server editor (R14): to the
+ * Gmail API as discovery proposed it (`candidates`; it sends through the
+ * API, so no SMTP server), back from it to the first proposal of that
+ * protocol, else the settings a guess would make. IMAP and POP3 switch
+ * between each other with fresh options.
+ */
+export function withSetupProtocol(
+  config: AccountConfig,
+  protocol: EditorProtocol,
+  candidates: readonly DiscoveredAccount[],
+): AccountConfig {
+  if (config.incoming.protocol === protocol) return config;
+  const proposed = candidates.find((c) => c.incoming.protocol === protocol);
+  if (protocol === "gmail") {
+    return proposed ? { ...config, incoming: proposed.incoming, outgoing: null } : config;
+  }
+  if (config.incoming.protocol === "gmail") {
+    const base = proposed ?? manualCandidate(config.email);
+    return { ...config, incoming: withProtocol(base.incoming, protocol), outgoing: base.outgoing };
+  }
+  return { ...config, incoming: withProtocol(config.incoming, protocol) };
+}
+
+/** Whether discovery proposed the Gmail API, so the server editor offers it (R14). */
+export function offersGmail(candidates: readonly DiscoveredAccount[]): boolean {
+  return candidates.some((c) => c.incoming.protocol === "gmail");
 }
 
 /** The account's sign-in method (taken from the incoming server). */
@@ -572,6 +603,11 @@ export function AccountSetup({ node }: WidgetProps) {
                 incoming={config.incoming}
                 onChange={(incoming) => {
                   setConfig({ ...config, incoming });
+                }}
+                offerGmail={offersGmail(candidates)}
+                onProtocol={(protocol) => {
+                  setConfig(withSetupProtocol(config, protocol, candidates));
+                  setOAuth(null);
                 }}
               />
               {config.outgoing && (

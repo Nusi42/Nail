@@ -16,6 +16,7 @@ import {
   NewCalendarDialog,
   RemoveCalendarDialog,
   calendarFormIssues,
+  formColor,
 } from "./CalendarDialogs";
 import { calendarGroups, isTaskList, removalOf } from "./calendarGroups";
 import {
@@ -42,6 +43,19 @@ async function workSettings(env: Env) {
   );
   const form = await screen.findByRole("form", { name: "Settings of Work" });
   return { close, form };
+}
+/** Saves the Work calendar's settings dialog; Work's stored settings once it closed. */
+async function saveWork(
+  user: ReturnType<typeof userEvent.setup>,
+  env: Env,
+  close: ReturnType<typeof vi.fn>,
+  form: HTMLElement,
+) {
+  await user.click(within(form).getByRole("button", { name: "Save" }));
+  await waitFor(() => {
+    expect(close).toHaveBeenCalled();
+  });
+  return pimOf(env).calendars.find((c) => c.id === "cal-work")?.settings;
 }
 const windows = (env: Env) => env.store.getState().windows;
 
@@ -260,14 +274,34 @@ describe("calendar list widget", () => {
     await user.clear(name);
     await user.type(name, "Office");
     await user.click(within(form).getByRole("checkbox", { name: "Show reminders" }));
-    await user.click(within(form).getByRole("button", { name: "Save" }));
-    await waitFor(() => {
-      expect(close).toHaveBeenCalled();
-    });
-    expect(pimOf(env).calendars.find((c) => c.id === "cal-work")?.settings).toMatchObject({
+    expect(await saveWork(user, env, close, form)).toMatchObject({
       name: "Office",
       color: "#ef4444",
+      // Other edits keep the stored mark (a seeded colour was not picked in Nail).
+      color_picked: false,
       reminders: false,
+    });
+  });
+
+  it("records a colour typed as Other colour as picked, and none as not picked (R14)", async () => {
+    const user = userEvent.setup({ delay: null });
+    const env = createEnv();
+    act(() => {
+      pimStoreFor(env.store).getState().editCalendar("cal-work");
+    });
+    const { close, form } = await workSettings(env);
+    const other = within(form).getByLabelText("Other colour (for example #3b82f6)");
+    await user.clear(other);
+    await user.type(other, "#3a6fd8");
+    expect(await saveWork(user, env, close, form)).toMatchObject({
+      color: "#3a6fd8",
+      color_picked: true,
+    });
+    // An empty colour is never picked.
+    expect(formColor({ color: " ", picked: true })).toEqual({ color: null, color_picked: false });
+    expect(formColor({ color: "#3a6fd8", picked: false })).toEqual({
+      color: "#3a6fd8",
+      color_picked: false,
     });
   });
 

@@ -87,7 +87,7 @@ export { contextMenuName, keyContextOf, resolveMenu } from "./resolve";
 export { contextTarget, menuStoreFor, openContextMenu, openTargetMenu } from "./store";
 export { elementTarget, menuLinkUrl } from "./targets";
 export type { ContextTarget } from "./targets";
-export { ariaShortcut, chordText, keyLabel } from "./keyLabels";
+export { ariaShortcut, chordText, keyLabel, useKeyLabel } from "./keyLabels";
 export {
   literalMenuLabel,
   menuLabelText,

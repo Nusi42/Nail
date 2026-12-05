@@ -80,14 +80,14 @@ async function firstRow(container: HTMLElement): Promise<HTMLElement> {
 
 describe("key labels", () => {
   const t = (id: string, args?: Record<string, string | number>) =>
-    `${id.replace("context-menu-key-", "")}${args ? `(${String(args.keys)})` : ""}`;
+    `${id.replace("context-menu-key-", "")}${args?.keys === undefined ? "" : `(${String(args.keys)})`}`;
 
   it("formats chords, sequences and aria-keyshortcuts", () => {
-    expect(chordText("ctrl+shift+m", t)).toBe("ctrl+shift+M");
-    expect(chordText("ctrl++", t)).toBe("ctrl++");
-    expect(keyLabel("g r", t)).toBe("sequence(G R)");
-    expect(keyLabel("arrowdown", t)).toBe("arrowdown");
-    expect(keyLabel("f5", t)).toBe("F5");
+    expect(chordText("ctrl+shift+m", t, "windows")).toBe("ctrl+shift+M");
+    expect(chordText("ctrl++", t, "windows")).toBe("ctrl++");
+    expect(keyLabel("g r", t, "windows")).toBe("sequence(G R)");
+    expect(keyLabel("arrowdown", t, "windows")).toBe("arrowdown");
+    expect(keyLabel("f5", t, "windows")).toBe("F5");
     expect(ariaShortcut("ctrl+shift+m")).toBe("Control+Shift+M");
     expect(ariaShortcut("delete")).toBe("Delete");
     expect(ariaShortcut("g r")).toBeUndefined();

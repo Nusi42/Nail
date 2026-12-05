@@ -458,6 +458,15 @@ const GMAIL_PROTOCOL_CHOICES: readonly Choice[] = [
   { value: "gmail", label: "server-protocol-gmail" },
 ];
 
+/**
+ * A new account's protocols when discovery proposed the Gmail API (R14):
+ * IMAP, POP3 or the Gmail API; an account that exists keeps its kind.
+ */
+const SETUP_PROTOCOL_CHOICES: readonly Choice[] = [
+  ...MAIL_PROTOCOL_CHOICES,
+  ...GMAIL_PROTOCOL_CHOICES,
+];
+
 /** The mail protocol of an incoming server (an Exchange account's engine, M3c). */
 export function mailProtocolOf(incoming: IncomingServer): MailProtocol {
   if (incoming.protocol === "exchange") {
@@ -471,20 +480,42 @@ const EXCHANGE_PROTOCOL_CHOICES: readonly Choice[] = [
   { value: "exchange", label: "server-protocol-exchange" },
 ];
 
-/** The protocol choices for an incoming server. */
-export function protocolChoices(incoming: IncomingServer): readonly Choice[] {
-  if (incoming.protocol === "gmail") return GMAIL_PROTOCOL_CHOICES;
+/**
+ * The protocol choices for an incoming server; `offerGmail` for a new
+ * account whose discovery proposed the Gmail API, which may still become
+ * any of IMAP, POP3 and the Gmail API (R14).
+ */
+export function protocolChoices(incoming: IncomingServer, offerGmail = false): readonly Choice[] {
   if (incoming.protocol === "exchange") return EXCHANGE_PROTOCOL_CHOICES;
+  if (offerGmail) return SETUP_PROTOCOL_CHOICES;
+  if (incoming.protocol === "gmail") return GMAIL_PROTOCOL_CHOICES;
   return MAIL_PROTOCOL_CHOICES;
 }
 
-/** Editor for the incoming server (protocol + endpoint). */
+/** A protocol the server editor can switch to. */
+export type EditorProtocol = "imap" | "pop3" | "gmail";
+
+function isEditorProtocol(value: string): value is EditorProtocol {
+  return value === "imap" || value === "pop3" || value === "gmail";
+}
+
+/**
+ * Editor for the incoming server (protocol + endpoint). Without
+ * `onProtocol` it switches between IMAP and POP3 itself; the account setup
+ * passes `onProtocol` (and `offerGmail` when discovery proposed the Gmail
+ * API, R14), since a switch to or from the Gmail API also changes the
+ * outgoing server.
+ */
 export function IncomingFields({
   incoming,
   onChange,
+  onProtocol,
+  offerGmail = false,
 }: {
   incoming: IncomingServer;
   onChange: (incoming: IncomingServer) => void;
+  onProtocol?: (protocol: EditorProtocol) => void;
+  offerGmail?: boolean;
 }) {
   return (
     <Section titleId="server-incoming">
@@ -492,11 +523,11 @@ export function IncomingFields({
         labelId="server-protocol"
         name="incoming-protocol"
         value={incoming.protocol}
-        choices={protocolChoices(incoming)}
+        choices={protocolChoices(incoming, offerGmail)}
         onChange={(protocol) => {
-          if (protocol === "imap" || protocol === "pop3") {
-            onChange(withProtocol(incoming, protocol));
-          }
+          if (!isEditorProtocol(protocol)) return;
+          if (onProtocol) onProtocol(protocol);
+          else if (protocol !== "gmail") onChange(withProtocol(incoming, protocol));
         }}
       />
       <EndpointFields

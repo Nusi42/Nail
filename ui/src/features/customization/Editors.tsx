@@ -37,7 +37,7 @@ import { useLayoutConfig } from "../../layout/LayoutContext";
 import { optionList, type WidgetProps } from "../../layout/widgetRegistry";
 import { useClient } from "../../state/queries";
 import { COLUMN_IDS } from "../../widgets/MessageList";
-import { keyLabel } from "../menus";
+import { useKeyLabel } from "../menus";
 import { ReorderList, moved, type ReorderEntry } from "./ReorderList";
 import { updateLayout, writeColumnOrder, writeToolbar } from "./writeBack";
 
@@ -337,6 +337,7 @@ export function recordKey(
 
 function KeyRecorder({ value, onChange }: { value: string; onChange: (value: string) => void }) {
   const t = useT();
+  const keyLabel = useKeyLabel();
   const ids = useId();
   return (
     <div data-part="form.field" data-field="key">
@@ -348,7 +349,7 @@ function KeyRecorder({ value, onChange }: { value: string; onChange: (value: str
         data-part="key-binding-editor.capture"
         type="text"
         readOnly
-        value={value === "" ? "" : keyLabel(value, t)}
+        value={value === "" ? "" : keyLabel(value)}
         placeholder={t("customize-keys-press")}
         aria-describedby={`${ids}-hint`}
         onKeyDown={(event) => {
@@ -382,6 +383,7 @@ function contextLabel(context: string, t: (id: string) => string): string {
 /** Settings → Customize → Keys (widget `key-binding-editor`). */
 export function KeyBindingEditor({ node }: WidgetProps) {
   const t = useT();
+  const keyLabel = useKeyLabel();
   const label = useLabel();
   const client = useClient();
   const layout = useLayoutConfig();
@@ -444,7 +446,7 @@ export function KeyBindingEditor({ node }: WidgetProps) {
   });
 
   const row = ({ binding, change }: PreviewBinding, index: number) => {
-    const name = keyLabel(binding.key, t);
+    const name = keyLabel(binding.key);
     const what = actionText(layout, binding.action, label);
     return (
       <tr

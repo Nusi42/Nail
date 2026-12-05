@@ -16,7 +16,7 @@ import type { Calendar, CalendarSettings, LocalizedMessage } from "../../api/gen
 import { useT } from "../../i18n/I18nProvider";
 import type { DialogProps } from "../../layout/dialogRegistry";
 import { isTaskList, removalOf } from "./calendarGroups";
-import { CALENDAR_COLORS, isCssColor, paletteColorOf } from "./colors";
+import { CALENDAR_COLORS, colorPicked, isCssColor, paletteColorOf } from "./colors";
 import {
   Problem,
   Swatch,
@@ -102,28 +102,50 @@ export function ColorChoice({
   );
 }
 
+/** What a calendar dialog starts with. */
+interface CalendarFormStart {
+  name: string;
+  color: string;
+  /** Whether the colour was picked in Nail (`CalendarSettings.color_picked`). */
+  picked: boolean;
+  reminders: boolean;
+}
+
 interface CalendarForm {
   name: string;
   setName: (name: string) => void;
   color: string;
+  /** The user picked `color` (a palette colour or one typed as "Other colour"). */
   setColor: (color: string) => void;
+  picked: boolean;
   reminders: boolean;
   setReminders: (on: boolean) => void;
 }
 
 /** The name, colour and reminders of a calendar dialog, starting at `initial`. */
-function useCalendarForm(
-  initial: () => {
-    name: string;
-    color: string;
-    reminders: boolean;
-  },
-): CalendarForm {
+function useCalendarForm(initial: () => CalendarFormStart): CalendarForm {
   const [first] = useState(initial);
   const [name, setName] = useState(first.name);
-  const [color, setColor] = useState(first.color);
+  const [color, setColorValue] = useState(first.color);
+  const [picked, setPicked] = useState(first.picked);
   const [reminders, setReminders] = useState(first.reminders);
-  return { name, setName, color, setColor, reminders, setReminders };
+  const setColor = (value: string) => {
+    setColorValue(value);
+    setPicked(true);
+  };
+  return { name, setName, color, setColor, picked, reminders, setReminders };
+}
+
+/**
+ * The colour a calendar dialog stores (R14, ADR 0278): none when the field
+ * is empty, and picked when the user chose it in Nail (else as it was).
+ */
+export function formColor(form: Pick<CalendarForm, "color" | "picked">): {
+  color: string | null;
+  color_picked: boolean;
+} {
+  const color = form.color.trim() || null;
+  return { color, color_picked: colorPicked(color, form.picked) };
 }
 
 /**
@@ -132,7 +154,7 @@ function useCalendarForm(
  * while the name, colour or reminders changed; `write` stores the values.
  */
 function useCalendarEditor(
-  initial: () => { name: string; color: string; reminders: boolean },
+  initial: () => CalendarFormStart,
   write: (form: CalendarForm) => Promise<void>,
   close: () => void,
 ) {
@@ -202,13 +224,14 @@ function CalendarSettingsForm({ calendar, close }: { calendar: Calendar; close: 
     () => ({
       name: calendar.settings.name,
       color: calendar.settings.color ?? "",
+      picked: calendar.settings.color_picked,
       reminders: calendar.settings.reminders,
     }),
     async (values) => {
       const settings: CalendarSettings = {
         ...calendar.settings,
         name: values.name.trim(),
-        color: values.color.trim() || null,
+        ...formColor(values),
         reminders: values.reminders,
       };
       await pimWrite(
@@ -273,7 +296,7 @@ function NewCalendarForm({
   const sources = usePimSources();
   const { form, busy, problem, onSubmit } = useCalendarEditor(
     // No colour chosen: the core gives the calendar one no other calendar uses (R7, ADR 0246).
-    () => ({ name: "", color: "", reminders: true }),
+    () => ({ name: "", color: "", picked: false, reminders: true }),
     async (values) => {
       await pimWrite(
         ctx,
@@ -283,8 +306,7 @@ function NewCalendarForm({
           settings: {
             name: values.name.trim(),
             description: null,
-            color: values.color.trim() || null,
-            color_picked: false,
+            ...formColor(values),
             visible: true,
             reminders: values.reminders,
             default_alarms: [],

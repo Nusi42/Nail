@@ -26,7 +26,7 @@ import { useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent 
 import type { JsonValue, ResolvedMenuEntry, ToolbarItem } from "../api/generated";
 import { useActions, useEnabledInputs } from "../actions/ActionsProvider";
 import { comboFromEvent } from "../actions/keys";
-import { keyLabel } from "../features/menus";
+import { useKeyLabel } from "../features/menus";
 import { ContextMenu } from "../features/menus/ContextMenu";
 import { ariaShortcut } from "../features/menus/keyLabels";
 import { useMenuButton } from "../features/menus/MenuButton";
@@ -82,6 +82,7 @@ interface ButtonProps {
 
 function ToolbarButton({ item, index, keyContext }: ButtonProps) {
   const t = useT();
+  const keyLabel = useKeyLabel();
   const label = useLabel();
   const layout = useLayoutConfig();
   const { dispatch, isEnabled } = useActions();
@@ -91,7 +92,7 @@ function ToolbarButton({ item, index, keyContext }: ButtonProps) {
   const icon = item.icon ?? def?.icon ?? null;
   const display = displayOf(item);
   const binding = bindingOf(layout, item.action, item.args, keyContext);
-  const tooltip = tooltipMessage(text, binding === null ? null : keyLabel(binding, t));
+  const tooltip = tooltipMessage(text, binding === null ? null : keyLabel(binding));
   return (
     <button
       type="button"

@@ -49,6 +49,7 @@ import {
   RULES_WIDGET,
   SERVER_RULE_DELETE_DIALOG,
 } from "./names";
+import { toggleFocusedInbox } from "./focusedInbox";
 import { exchangeKeys, isExchangeAccount, showFocus } from "./queries";
 import { ExchangeRulesWidget } from "./Rules";
 import { exchangeStoreFor } from "./store";
@@ -184,11 +185,10 @@ export const actions: Feature["actions"] = {
   },
   /** Switch the Focused Inbox tabs of the selected account on / off. */
   "exchange.toggle-focused": {
-    run: (ctx) => {
+    run: async (ctx) => {
       const accountId = ctx.store.getState().activeAccountId;
       if (accountId === null) return;
-      const ui = exchangeStoreFor(ctx.store).getState();
-      ui.setFocused(accountId, ui.focusedOff.includes(accountId));
+      await toggleFocusedInbox(ctx.client, ctx.queryClient, accountId);
     },
     enabled: activeExchange,
   },

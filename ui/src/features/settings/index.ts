@@ -25,7 +25,7 @@ import type { SettingsWidgetInfo } from "../../layout/settingsIndex";
 import { SETTINGS_SEARCH_ACTION, SETTINGS_SECTION_ACTION, viewDef } from "../../layout/views";
 import {
   UI_STATE_SETTINGS_SECTION,
-  applyUiStateChange,
+  writeUiState,
   uiStateKey,
   type UiStateMap,
 } from "../../state/uiState";
@@ -58,10 +58,9 @@ export function openSettingsPage(ctx: ActionContext): void {
 
 /** Remembers the shown section (the cache at once, then the core). */
 function rememberSection(ctx: ActionContext, section: string): void {
-  applyUiStateChange(ctx.queryClient, UI_STATE_SETTINGS_SECTION, section);
-  void ctx.client
-    .call({ type: "SetUiState", key: UI_STATE_SETTINGS_SECTION, value: section })
-    .catch(() => undefined);
+  void writeUiState(ctx.client, ctx.queryClient, UI_STATE_SETTINGS_SECTION, section).catch(
+    () => undefined,
+  );
 }
 
 /** Layout widget kinds → components. */

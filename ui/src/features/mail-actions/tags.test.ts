@@ -4,7 +4,7 @@
  */
 import { countTagStates } from "../../api/tagStates";
 import { tagToast } from "./run";
-import { actsOnSelection, NO_TAGS, tagChange, tagMark } from "./tags";
+import { actsOnSelection, NO_TAGS, tagChange, tagMark, tagStatesFailed } from "./tags";
 import { toastMessage } from "./Toast";
 
 /** The core's tag states (the mock's port of its rule) over messages with `tags`. */
@@ -34,6 +34,20 @@ describe("tag state of several messages", () => {
     });
     // Untouched mixed tags stay as they are.
     expect(tagChange(["Travel"], counts, new Map())).toEqual({ add: [], remove: [] });
+  });
+
+  it("treats unknown states (a failed count, R14) as mixed: a decision acts on every target", () => {
+    expect(tagMark(null, "Travel")).toBe("some");
+    const decided = new Map([
+      ["Travel", true],
+      ["Work", false],
+    ]);
+    expect(tagChange(["Travel", "Work", "Receipts"], null, decided)).toEqual({
+      add: ["Travel"],
+      remove: ["Work"],
+    });
+    expect(tagChange(["Travel"], null, new Map())).toEqual({ add: [], remove: [] });
+    expect(tagStatesFailed("label")).toEqual({ id: "tag-states-failed", args: { noun: "label" } });
   });
 });
 

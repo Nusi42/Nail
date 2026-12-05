@@ -13,15 +13,17 @@
  *   one classified message (reader toolbar).
  */
 import { INFERENCE_CLASSIFICATION_VALUES } from "../../api/generated";
+import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import type { InferenceClassification, MessageSummary } from "../../api/generated";
 import { useLabel, useT } from "../../i18n/I18nProvider";
 import type { DialogProps } from "../../layout/dialogRegistry";
 import { optionBool, type WidgetProps } from "../../layout/widgetRegistry";
 import { findSummary } from "../../state/mailOps";
-import { useFolders } from "../../state/queries";
+import { useClient, useFolders } from "../../state/queries";
 import { useUiStoreApi } from "../../state/uiStore";
 import { useProblemText, useWriteContext } from "./common";
+import { setFocusedInbox, useFocusedInboxOff } from "./focusedInbox";
 import { focusOfQuery } from "./model";
 import { CLASSIFY_DIALOG } from "./names";
 import { classifyFocused, showFocus, useExchangeAccount, useExchangeStatus } from "./queries";
@@ -46,7 +48,9 @@ export function FocusedTabs({ node }: WidgetProps) {
   const account = useExchangeAccount(accountId);
   const folders = useFolders(account?.id ?? null);
   const status = useExchangeStatus(account?.id ?? null);
-  const off = useExchangeUi((s) => (account ? s.focusedOff.includes(account.id) : false));
+  const client = useClient();
+  const queryClient = useQueryClient();
+  const off = useFocusedInboxOff(account?.id ?? null);
   const showAll = optionBool(node, "show-all", true);
   const showSwitch = optionBool(node, "show-switch", true);
   const inbox = folders.data?.find((f) => f.role === "inbox") ?? null;
@@ -57,7 +61,7 @@ export function FocusedTabs({ node }: WidgetProps) {
 
   const toggle = () => {
     const turnOn = off;
-    exchangeStoreFor(store).getState().setFocused(account.id, turnOn);
+    void setFocusedInbox(client, queryClient, account.id, turnOn);
     // Switching the tabs off leaves a Focused / Other view.
     if (!turnOn && active !== null) showFocus(store, account.id, inbox.id, null);
   };

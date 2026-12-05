@@ -353,14 +353,19 @@ const calendarActions: Record<string, ActionHandler> = {
   "calendars.hide": showCalendar(false),
   // The colour submenu (`menuSources`); run as an item, it opens the settings.
   [COLOR_MENU]: calendarSettings,
-  /** `calendars.set-color "<palette id>"`: recolours the menu's calendar. */
+  /** `calendars.set-color "<palette id>"`: recolours the menu's calendar (a picked colour). */
   [SET_COLOR]: {
     run: async (ctx, args) => {
       const calendar = calendarOf(ctx)?.calendar;
       const color = CALENDAR_COLORS.find((c) => c.id === args[0]);
       if (calendar === undefined || color === undefined) return;
       await reported(ctx, () =>
-        saveCalendar(changeContext(ctx), calendar, { ...calendar.settings, color: color.value }),
+        saveCalendar(changeContext(ctx), calendar, {
+          ...calendar.settings,
+          color: color.value,
+          // Picked in Nail (R14, ADR 0278).
+          color_picked: true,
+        }),
       );
     },
     enabled: (ctx, args) =>

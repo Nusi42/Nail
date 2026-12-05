@@ -764,9 +764,11 @@ export function EventEditor({ target, event, calendars, close }: EditorProps) {
             <label data-part="pim.look.hidden" htmlFor={ids.transparency}>
               {t("pim-event-transparency")}
             </label>
+            {/* Two short words: as wide as its text, never stretched (R14, ADR 0278). */}
             <select
               id={ids.transparency}
               data-part="pim.compact.select"
+              data-width="content"
               value={form.transparency}
               onChange={(e) => {
                 update({ transparency: e.target.value as Transparency });

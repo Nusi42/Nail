@@ -333,9 +333,11 @@ describe("right-click menus of the calendar list", () => {
     const colours = await screen.findByRole("menu", { name: "Colour" });
     await user.click(within(colours).getByRole("menuitem", { name: "Purple" }));
     await waitFor(() => {
-      expect(pimOf(env).calendars.find((c) => c.id === "cal-personal")?.settings.color).toBe(
-        "#9333ea",
-      );
+      expect(pimOf(env).calendars.find((c) => c.id === "cal-personal")?.settings).toMatchObject({
+        color: "#9333ea",
+        // A colour picked from the menu counts as picked (R14).
+        color_picked: true,
+      });
     });
     await settleQueries(env);
     await user.hover(within(await rightClick(row)).getByRole("menuitem", { name: "Colour" }));

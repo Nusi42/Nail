@@ -19,6 +19,7 @@ import type {
   Calendar,
   CalendarEvent,
   CalendarPreferences,
+  CalendarSettings,
   Contact,
   ContactFields,
   ContactGroup,
@@ -61,6 +62,7 @@ import {
   occurrenceStarts,
   sameOccurrence,
 } from "./mockExpand";
+import { colorPicked } from "./colors";
 import { demoPim, emptyContactFields, emptyEventFields, emptyTaskFields } from "./mockSeed";
 import {
   planPimUndo,
@@ -281,6 +283,11 @@ function queue(
   });
   for (const event of changed) core.emit(event);
   return [op];
+}
+
+/** Calendar settings as the core stores them: picked only with a colour (R14, ADR 0278). */
+function storedCalendarSettings(settings: CalendarSettings): CalendarSettings {
+  return { ...clone(settings), color_picked: colorPicked(settings.color, settings.color_picked) };
 }
 
 function calendarOf(pim: PimMockState, id: string): Calendar | undefined {
@@ -1077,7 +1084,7 @@ function answerPimRequest(core: MockCore, request: PimRequest): Response {
         id: core.nextId("cal-"),
         source_id: source.id,
         account_id: source.account_id,
-        settings: clone(request.settings),
+        settings: storedCalendarSettings(request.settings),
         components: request.components.length > 0 ? [...request.components] : ["event"],
         read_only: false,
         timezone: null,
@@ -1090,7 +1097,7 @@ function answerPimRequest(core: MockCore, request: PimRequest): Response {
       const calendar = calendarOf(pim, request.calendar_id);
       if (!calendar) return notFound(`calendar ${request.calendar_id}`);
       if (!request.settings.name.trim()) return invalid("missing-name");
-      calendar.settings = clone(request.settings);
+      calendar.settings = storedCalendarSettings(request.settings);
       const op_ids = queue(core, calendar.source_id, [
         { type: "CalendarsChanged" },
         eventsChanged([calendar.id]),

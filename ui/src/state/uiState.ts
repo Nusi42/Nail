@@ -8,6 +8,7 @@
  */
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type { JsonValue } from "../api/generated";
+import type { NailClient } from "../api/client";
 import { useClient } from "./queries";
 import { obtain } from "./uiStore";
 export {
@@ -100,25 +101,33 @@ function numberWrite(queryClient: QueryClient, key: string): number {
  * the cache already, and `UiStateChanged` keeps every key current (R8: the
  * answer to showing the Settings view brought the previous section back for
  * a moment, and the section shown meanwhile lost its unsaved changes).
+ * Rejects when the core refused; the cache keeps the change.
  */
+export async function writeUiState(
+  client: NailClient,
+  queryClient: QueryClient,
+  key: string,
+  value: JsonValue | null,
+): Promise<void> {
+  applyUiStateChange(queryClient, key, value);
+  countPending(queryClient, key, 1);
+  const write = numberWrite(queryClient, key);
+  try {
+    const { state } = await client.request({ type: "SetUiState", key, value }, "UiState");
+    if (latestWrites.get(queryClient)?.get(key) !== write) return;
+    applyUiStateChange(queryClient, key, Object.hasOwn(state, key) ? (state[key] ?? null) : null);
+  } finally {
+    countPending(queryClient, key, -1);
+  }
+}
+
+/** `writeUiState` as a mutation (components). */
 export function useSetUiState() {
   const client = useClient();
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async ({ key, value }: { key: string; value: JsonValue | null }) =>
-      (await client.request({ type: "SetUiState", key, value }, "UiState")).state,
-    onMutate: ({ key, value }) => {
-      applyUiStateChange(queryClient, key, value);
-      countPending(queryClient, key, 1);
-      return { write: numberWrite(queryClient, key) };
-    },
-    onSettled: (_state, _error, { key }) => {
-      countPending(queryClient, key, -1);
-    },
-    onSuccess: (state, { key }, context) => {
-      if (latestWrites.get(queryClient)?.get(key) !== context.write) return;
-      applyUiStateChange(queryClient, key, Object.hasOwn(state, key) ? (state[key] ?? null) : null);
-    },
+    mutationFn: ({ key, value }: { key: string; value: JsonValue | null }) =>
+      writeUiState(client, queryClient, key, value),
   });
 }
 

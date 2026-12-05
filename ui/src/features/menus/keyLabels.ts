@@ -2,10 +2,15 @@
  * Key bindings as people read them (`ctrl+shift+m` → "Ctrl+Shift+M",
  * `g r` → "G then R") and as `aria-keyshortcuts` wants them. Modifier and
  * named-key texts come from the catalog (`context-menu-key-*`); other keys
- * are shown as typed, upper-cased.
+ * are shown as typed, upper-cased. A key's name is read for the keyboard
+ * that types it: the viewer's system (R14, ADR 0278), passed as `$os`, so
+ * the Meta key reads "Cmd" on macOS, in web mode too.
  */
+import { useCallback } from "react";
 import { normalizeCombo } from "../../actions/keys";
 import type { Os } from "../../api/generated";
+import { useT } from "../../i18n/I18nProvider";
+import { useDialogOs } from "../../widgets/dialog/dialogOs";
 
 /** Keys with a catalog text (`context-menu-key-<name>`). */
 export const NAMED_KEYS = [
@@ -34,9 +39,9 @@ const NAMED = new Set<string>(NAMED_KEYS);
 
 type T = (id: string, args?: Record<string, string | number>) => string;
 
-function keyText(key: string, t: T): string {
+function keyText(key: string, t: T, os: Os): string {
   const name = key === " " ? "space" : key;
-  if (NAMED.has(name)) return t(`context-menu-key-${name}`);
+  if (NAMED.has(name)) return t(`context-menu-key-${name}`, { os });
   return name.length === 1 ? name.toUpperCase() : name.charAt(0).toUpperCase() + name.slice(1);
 }
 
@@ -49,20 +54,27 @@ function chordPieces(chord: string): string[] {
   return normalized.split("+");
 }
 
-/** One chord (`ctrl+s`) as text. */
-export function chordText(chord: string, t: T): string {
+/** One chord (`ctrl+s`) as text, its key names for a keyboard of `os`. */
+export function chordText(chord: string, t: T, os: Os): string {
   return chordPieces(chord)
-    .map((p) => keyText(p, t))
+    .map((p) => keyText(p, t, os))
     .join("+");
 }
 
-/** A binding (chord or sequence) as text. */
-export function keyLabel(binding: string, t: T): string {
+/** A binding (chord or sequence) as text, its key names for a keyboard of `os`. */
+export function keyLabel(binding: string, t: T, os: Os): string {
   const steps = binding.trim().split(/\s+/).filter(Boolean);
-  if (steps.length <= 1) return chordText(steps[0] ?? "", t);
+  if (steps.length <= 1) return chordText(steps[0] ?? "", t, os);
   return t("context-menu-key-sequence", {
-    keys: steps.map((s) => chordText(s, t)).join(" "),
+    keys: steps.map((s) => chordText(s, t, os)).join(" "),
   });
+}
+
+/** `keyLabel` for the viewer's keyboard (`useDialogOs`): what menus, the palette and editors show. */
+export function useKeyLabel(): (binding: string) => string {
+  const t = useT();
+  const os = useDialogOs();
+  return useCallback((binding: string) => keyLabel(binding, t, os), [t, os]);
 }
 
 /**
