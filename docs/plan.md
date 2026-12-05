@@ -2445,6 +2445,45 @@ opens through `openPalette`. Theme: the Focused Inbox switch is filled while on,
 uses `selection-fg` (pinned for every part on the selection colour). The Exchange calendar group's empty name is
 left for a later wave: the core lists no PIM source for Exchange accounts (backlog row).
 
+### Wave R15 (R14 follow-ups that touch data)
+
+The rows R14 added to `docs/backlog.md`. Contract ADR 0281 (next free number).
+
+#### Scope decisions for R15
+
+- **Snoozes across restarts:** find out whether a snooze set just before Nail stops can be lost (the message row
+  missing after the restart in `snooze_restart`); if it can, fix the core so a snooze survives any stop, with a test
+  that stops at each step. The test's wait for the queue stays only if the cause is in the test.
+- **Exchange snooze folder:** snoozing Exchange mail creates the hidden Snoozed folder on the server when it is
+  missing (as `ensure_snoozed_folder` does on IMAP), for Graph and EWS; mock tests.
+- **IMAP servers without `PERMANENTFLAGS`:** no `PERMANENTFLAGS` on SELECT means all flags persist (RFC 3501);
+  `keeps_keywords` is then known, the repeated SELECT goes and the sweep runs.
+- **Keywords on APPEND:** APPEND carries the message's keywords where the target keeps them; mail copied or moved
+  between accounts keeps its tags (IMAP keywords, Gmail labels, Exchange categories as each target stores tags);
+  system keywords stay out.
+- **Exchange calendar group name:** `ListPimSources` lists the Exchange account's source, so the calendar list names
+  the group and its "Add to …" button.
+- **Gmail API for every new account:** `GMAIL_API_HOST` is generated into `constants.ts`; the server editor offers the
+  Gmail API for every new IMAP / POP3 account.
+- **Flaky e2e under sweep load:** find why `r13-p2-fixes` (groups close question, recent mail) and the `a11y-windows`
+  high-contrast theme editor step fail next to the long sweeps; fix the cause, not the timeout.
+
+#### Packages of R15
+
+- **Contract:** ADR 0281; the snooze-restart finding (cause, what can be lost); the Exchange Snoozed folder rule; the
+  `PERMANENTFLAGS` default; how tags travel with copied mail per target engine; the Exchange PIM source; the
+  generated Gmail host constant.
+- **P1 — core (parallel):** the snooze-restart fix, the Exchange Snoozed folder, the `PERMANENTFLAGS` default, keywords
+  on APPEND and tags across accounts, the Exchange PIM source; Rust tests incl. mock-server round trips.
+- **P2 — UI and e2e (parallel):** the Gmail API choice for every new account, the calendar group name from the
+  source, the e2e flakes under sweep load; Vitest, e2e.
+- **Integration:** rebase, renumber ADRs, API and snapshots once, release notes, backlog rows removed, memory
+  `r15-status`, the full suite incl. `npm run e2e` and `npm run visual`.
+
+Gates: no snooze lost across a stop; Exchange snoozes work against the mock servers; servers without
+`PERMANENTFLAGS` get the sweep; tags survive a cross-account copy and move; the Exchange calendar group has its name;
+the e2e flakes have a found cause; every suite green.
+
 ## 11. Later milestones (outline; each gets a detailed section before it starts)
 
 - **M2:** detailed in section 7.
