@@ -45,21 +45,6 @@ async fn synced(f: &Fixture) {
     .await;
 }
 
-fn server_flags(f: &Fixture, mailbox: &str, subject: &str) -> Option<Vec<String>> {
-    let list = f.control("imap-messages", &json!({ "mailbox": mailbox }));
-    list.as_array()?
-        .iter()
-        .find(|m| m["subject"].as_str().unwrap_or_default().contains(subject))
-        .map(|m| {
-            m["flags"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|f| f.as_str().unwrap().to_owned())
-                .collect()
-        })
-}
-
 /// "Sync now" for the work account, then a moment for the pass.
 async fn sync_and_settle(service: &Service) {
     request(
@@ -156,7 +141,7 @@ async fn writes_reach_the_imap_server() {
     );
     assert_eq!(ops.len(), 1);
     eventually("flag on the server", || async {
-        server_flags(&f, "INBOX", "Welcome to Nail")
+        f.server_flags_of(MULTI_WORK_ID, "INBOX", "Welcome to Nail")
             .is_some_and(|flags| flags.iter().any(|x| x == "\\Flagged"))
     })
     .await;
@@ -181,8 +166,10 @@ async fn writes_reach_the_imap_server() {
         .await,
     );
     eventually("moved on the server", || async {
-        server_flags(&f, "Archive", "Welcome to Nail").is_some()
-            && server_flags(&f, "INBOX", "Welcome to Nail").is_none()
+        f.server_flags_of(MULTI_WORK_ID, "Archive", "Welcome to Nail")
+            .is_some()
+            && f.server_flags_of(MULTI_WORK_ID, "INBOX", "Welcome to Nail")
+                .is_none()
     })
     .await;
     // The local row keeps its id and learns its new UID; a later sync does
@@ -220,7 +207,8 @@ async fn writes_reach_the_imap_server() {
         .await,
     );
     eventually("in the server's Trash", || async {
-        server_flags(&f, "Trash", "[nail-users]").is_some()
+        f.server_flags_of(MULTI_WORK_ID, "Trash", "[nail-users]")
+            .is_some()
     })
     .await;
     let trashed = find(&f.service, MULTI_WORK_ID, FolderRole::Trash, "[nail-users]").await;
@@ -242,7 +230,8 @@ async fn writes_reach_the_imap_server() {
         .await,
     );
     eventually("expunged from Trash", || async {
-        server_flags(&f, "Trash", "[nail-users]").is_none()
+        f.server_flags_of(MULTI_WORK_ID, "Trash", "[nail-users]")
+            .is_none()
     })
     .await;
     f.service.shutdown().await;
@@ -353,13 +342,13 @@ async fn writes_made_offline_replay_after_reconnecting() {
     assert_eq!(f.service.store().pending_op_count().unwrap(), 1);
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert!(
-        server_flags(&f, "INBOX", "Welcome to Nail")
+        f.server_flags_of(MULTI_WORK_ID, "INBOX", "Welcome to Nail")
             .is_some_and(|flags| !flags.iter().any(|x| x == "\\Flagged"))
     );
 
     f.control("imap-offline", &json!({ "offline": false }));
     eventually("replayed after reconnecting", || async {
-        server_flags(&f, "INBOX", "Welcome to Nail")
+        f.server_flags_of(MULTI_WORK_ID, "INBOX", "Welcome to Nail")
             .is_some_and(|flags| flags.iter().any(|x| x == "\\Flagged"))
     })
     .await;
@@ -666,7 +655,8 @@ async fn sending_with_undo_and_for_real() {
     }
     // The Sent copy went to the IMAP server and comes back by sync.
     eventually("Sent copy on the server", || async {
-        server_flags(&f, "Sent", "Sent for real").is_some()
+        f.server_flags_of(MULTI_WORK_ID, "Sent", "Sent for real")
+            .is_some()
     })
     .await;
     eventually("Sent copy synced", || async {
@@ -1351,7 +1341,7 @@ async fn tags_and_cross_account_moves_replay() {
         .await,
     );
     eventually("keyword on the server", || async {
-        server_flags(&f, "INBOX", "Welcome to Nail")
+        f.server_flags_of(MULTI_WORK_ID, "INBOX", "Welcome to Nail")
             .is_some_and(|flags| flags.iter().any(|x| x == "$label1"))
     })
     .await;
@@ -1388,7 +1378,8 @@ async fn tags_and_cross_account_moves_replay() {
         .await,
     );
     eventually("gone from the IMAP server", || async {
-        server_flags(&f, "INBOX", "Welcome to Nail").is_none()
+        f.server_flags_of(MULTI_WORK_ID, "INBOX", "Welcome to Nail")
+            .is_none()
     })
     .await;
     let moved = f.service.store().get_message(&welcome.id).unwrap();
@@ -1696,7 +1687,7 @@ async fn moves_and_deletes_made_before_replay_are_all_applied() {
     assert_eq!(count(&inbox, "Your invoice"), 1);
     assert_eq!(count(&archive, "Your invoice"), 0);
     assert!(
-        server_flags(&f, "INBOX", "Your invoice")
+        f.server_flags_of(MULTI_WORK_ID, "INBOX", "Your invoice")
             .is_some_and(|flags| flags.iter().any(|x| x == "\\Flagged"))
     );
 

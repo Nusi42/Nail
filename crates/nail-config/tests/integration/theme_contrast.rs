@@ -688,6 +688,38 @@ fn the_default_parts_only_use_checked_pairs() {
     assert!(problems.is_empty(), "{}", problems.join("\n"));
 }
 
+/// A part that always sits on the selection colour (not only while
+/// selected) sets `selection-fg` as its text: High contrast's solid
+/// highlight is readable only with it (R14 review: the automatic-replies
+/// banner drew `fg` on it, white on yellow).
+#[test]
+fn parts_on_the_selection_colour_use_its_text_colour() {
+    let theme = nail_config::default_theme();
+    let selection = "var(--nail-color-selection)";
+    let problems: Vec<String> = theme
+        .parts
+        .iter()
+        .filter(|rule| {
+            rule.declarations
+                .get("background-color")
+                .map(String::as_str)
+                == Some(selection)
+        })
+        .filter_map(|rule| {
+            let fg = rule.declarations.get("color")?;
+            (fg != "var(--nail-color-selection-fg)").then(|| format!("{}: {fg}", rule.selector))
+        })
+        .collect();
+    assert!(
+        problems.is_empty(),
+        "{}",
+        problems.join(
+            "
+"
+        )
+    );
+}
+
 /// The minimum contrast of a rail button under the pointer against the rail
 /// (R9, UX review): enough to see where the pointer is, in every theme.
 const RAIL_HOVER_MIN: f64 = 1.15;

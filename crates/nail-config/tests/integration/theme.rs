@@ -484,3 +484,29 @@ theme "Mine" extends="default" {
         "default declarations stay"
     );
 }
+
+/// The Focused Inbox switch looks different on and off (R14 review): the
+/// default theme fills it while its tabs are on (`focused-tabs:on`).
+#[test]
+fn the_focused_inbox_switch_shows_when_it_is_on() {
+    let theme = nail_config::default_theme();
+    let switch = |on: bool| {
+        theme
+            .parts
+            .iter()
+            .filter(|r| r.selector == "focused-tabs.switch" && r.states.is_empty())
+            .find(|r| {
+                r.ancestors
+                    .iter()
+                    .any(|a| a.selector == "focused-tabs" && a.states == ["on"])
+                    == on
+            })
+            .unwrap_or_else(|| panic!("no focused-tabs.switch rule (on: {on})"))
+    };
+    let (on, off) = (switch(true), switch(false));
+    assert_ne!(
+        on.declarations.get("background-color"),
+        off.declarations.get("background-color")
+    );
+    assert_ne!(on.declarations.get("color"), off.declarations.get("color"));
+}

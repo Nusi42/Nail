@@ -353,18 +353,8 @@ async fn read_tools_answer_like_the_core_and_hide_what_the_grant_leaves_out() {
 /// The IMAP flags of the message whose subject contains `subject` in
 /// `mailbox` of the work account's mock server.
 fn server_flags(f: &Multi, mailbox: &str, subject: &str) -> Vec<String> {
-    let listed = f.control("imap-messages", &json!({ "mailbox": mailbox }));
-    listed
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|m| m["subject"].as_str().unwrap_or_default().contains(subject))
-        .unwrap_or_else(|| panic!("no {subject:?} in {mailbox}: {listed}"))["flags"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|f| f.as_str().unwrap().to_owned())
-        .collect()
+    f.server_flags_of(MULTI_WORK_ID, mailbox, subject)
+        .unwrap_or_else(|| panic!("no {subject:?} in {mailbox}"))
 }
 
 /// The message in the work folder with `role` whose subject contains

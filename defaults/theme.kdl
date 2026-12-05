@@ -3602,10 +3602,12 @@ theme "default" mode="system" {
     part "focused-tabs.tab" { display "flex"; align-items "center"; gap "$space.xs"; border 0; border-bottom "2px solid transparent"; padding "$space.xs" "$space.sm"; color "$color.fg-muted"; background-color "transparent"; cursor "$cursor.action"; }
     part "focused-tabs.tab:selected" { color "$color.fg"; border-bottom "2px solid $color.accent"; font-weight "$font-weight.medium"; }
     part "focused-tabs.tab:focus-visible" { outline "2px solid $color.focus-ring"; outline-offset -2; }
-    part "focused-tabs.switch" { display "flex"; align-items "center"; gap "$space.xs"; font-size "$font-size.sm"; color "$color.fg-muted"; }
+    part "focused-tabs.switch" { display "flex"; align-items "center"; gap "$space.xs"; padding "$space.xxs" "$space.sm"; border "$border.thin"; border-radius "$radius.sm"; font-size "$font-size.sm"; color "$color.fg-muted"; background-color "transparent"; cursor "$cursor.action"; }
+    part "focused-tabs:on focused-tabs.switch" { color "$color.selection-fg"; background-color "$color.selection"; font-weight "$font-weight.medium"; }
+    part "focused-tabs.switch:focus-visible" { outline "2px solid $color.focus-ring"; outline-offset 2; }
     part "focused-tabs.note" { margin 0; padding "$space.xs" "$space.sm"; font-size "$font-size.sm"; color "$color.fg-muted"; }
     part "automatic-replies-banner" { display "flex"; flex-direction "column"; gap "$space.xxs"; }
-    part "automatic-replies-banner.item" { display "flex"; align-items "center"; gap "$space.sm"; padding "$space.xs" "$space.md"; color "$color.fg"; background-color "$color.selection"; border-bottom "$border.thin"; }
+    part "automatic-replies-banner.item" { display "flex"; align-items "center"; gap "$space.sm"; padding "$space.xs" "$space.md"; color "$color.selection-fg"; background-color "$color.selection"; border-bottom "$border.thin"; }
     part "automatic-replies-banner.text" { flex "1"; font-size "$font-size.sm"; }
     part "exchange-mailboxes" { display "flex"; flex-direction "column"; gap "$space.xs"; padding "$space.xs" "$space.sm"; }
     part "exchange-mailboxes.header" { display "flex"; align-items "center"; justify-content "space-between"; gap "$space.xs"; }

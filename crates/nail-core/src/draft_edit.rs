@@ -38,6 +38,9 @@ struct Located {
 impl Service {
     /// `EditDraftMessage`: the draft to continue for message `id`.
     pub(crate) async fn edit_draft_message(&self, id: MessageId) -> Result<DraftId> {
+        // A draft copy being replaced resolves to its draft only once the
+        // replacement is done (`record_draft_copy`).
+        let _copies = self.inner.draft_copies.lock().await;
         let located = {
             let id = id.clone();
             self.inner
@@ -208,5 +211,33 @@ impl Service {
                 mode: DraftContextMode::Reply,
                 message_id: m.id,
             })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use nail_api::MessageId;
+
+    /// R14 review: while a draft's server copy is replaced, its previous
+    /// copy is unlinked but still listed. `EditDraftMessage` waits for the
+    /// replacement instead of importing that copy as another draft.
+    #[tokio::test]
+    async fn edit_draft_message_waits_for_a_copy_being_replaced() {
+        let t = crate::testing::TempService::quiet();
+        let replacing = t.service.inner.draft_copies.lock().await;
+        let edit = tokio::spawn({
+            let service = t.service.clone();
+            async move {
+                service
+                    .edit_draft_message(MessageId::from("no-such-copy"))
+                    .await
+            }
+        });
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(!edit.is_finished(), "the lookup waits for the replacement");
+        drop(replacing);
+        assert!(edit.await.unwrap().is_err(), "then it runs");
     }
 }

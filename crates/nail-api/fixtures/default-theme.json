@@ -13200,8 +13200,46 @@
         "display": "flex",
         "align-items": "center",
         "gap": "var(--nail-space-xs)",
+        "padding": "var(--nail-space-xxs) var(--nail-space-sm)",
+        "border": "var(--nail-border-thin)",
+        "border-radius": "var(--nail-radius-sm)",
         "font-size": "var(--nail-font-size-sm)",
-        "color": "var(--nail-color-fg-muted)"
+        "color": "var(--nail-color-fg-muted)",
+        "background-color": "transparent",
+        "cursor": "var(--nail-cursor-action)"
+      },
+      "source": null
+    },
+    {
+      "selector": "focused-tabs.switch",
+      "states": [],
+      "conditions": [],
+      "ancestors": [
+        {
+          "selector": "focused-tabs",
+          "states": [
+            "on"
+          ],
+          "conditions": []
+        }
+      ],
+      "declarations": {
+        "color": "var(--nail-color-selection-fg)",
+        "background-color": "var(--nail-color-selection)",
+        "font-weight": "var(--nail-font-weight-medium)"
+      },
+      "source": null
+    },
+    {
+      "selector": "focused-tabs.switch",
+      "states": [
+        "focus-visible"
+      ],
+      "conditions": [],
+      "ancestors": [],
+      "declarations": {
+        "outline": "2px solid var(--nail-color-focus-ring)",
+        "outline-offset": "2px"
       },
       "source": null
     },
@@ -13240,7 +13278,7 @@
         "align-items": "center",
         "gap": "var(--nail-space-sm)",
         "padding": "var(--nail-space-xs) var(--nail-space-md)",
-        "color": "var(--nail-color-fg)",
+        "color": "var(--nail-color-selection-fg)",
         "background-color": "var(--nail-color-selection)",
         "border-bottom": "var(--nail-border-thin)"
       },

@@ -15,6 +15,7 @@ import {
   closeWindow,
   messageRows,
   openMail,
+  openPalette,
   openSettingsTab,
   showView,
   viewRegion,
@@ -343,10 +344,7 @@ test("a backup restores into a wiped Nail", async ({ page }) => {
 test("the command palette runs an action and remembers it", async ({ page }) => {
   await server.start();
   await openApp(page, server);
-  await page.keyboard.press("Control+k");
-  const palette = page.getByRole("dialog", { name: "Command palette" });
-  await expect(palette).toBeVisible();
-  await palette.getByRole("combobox", { name: "Search actions" }).fill("settings");
+  const palette = await openPalette(page, "settings");
   const option = palette
     .getByRole("option")
     .filter({ hasText: /^Settings/ })

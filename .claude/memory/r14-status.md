@@ -13,7 +13,9 @@ metadata:
   Snoozed folder once with SELECT while unknown (EXAMINE without `\*` = unknown). Empty wake-time Gmail labels /
   Exchange categories go after `WAKE_LABEL_GRACE_SECS`, only once the account's first full listing has finished. Two installations
   waking one message needed no replay change (engines treat a gone message as done; pinned by tests).
-- `ingest::backfill_flowed_previews` runs once from `run_maintenance` after the facts backfill.
+- `ingest::backfill_flowed_previews` runs once from `run_maintenance` after the facts backfill and after a search
+  index rebuild; it resumes after its last finished batch (`Store::flowed_previews_resume`).
+- `EditDraftMessage` and the replacement of a draft's server copy share the `draft_copies` lock (review fix).
 - UI: `writeUiState` is the one UI-state write; `useKeyLabel()` the one key formatter (viewer's `Os`);
   `colorPicked` mirrors `CalendarSettings::is_color_picked` and is pinned by the `calendar-colors` vectors
   (`nail-core` `demo.rs` `calendar_color_vectors`); the core stores settings through `CalendarSettings::stored`.
@@ -30,3 +32,6 @@ metadata:
   by `fn` and cast (`c.out as string[]`), or `tsc -b` fails on the mixed union.
 - An empty package theme block is removed at integration (as in R13).
 - Exchange snooze against the mock Graph server fails: nothing creates the hidden Snoozed folder (backlog row).
+- A start-up pass over every stored row needs a resume point, or an early close repeats it all at the next start.
+- Theme states map to `data-state`, not ARIA attributes: style a switch through its owner's `:on` state (as the
+  Focused Inbox switch does) or a `data-state` of its own.

@@ -63,9 +63,12 @@ message; neither leaves a failed operation.
 
 Previews and search entries of `format=flowed` mail stored before R13 are rebuilt once from the stored bodies (the
 decoded text of ADR 0277), like R12's facts backfill (ADR 0272): `nail-core` `ingest.rs`, run from
-`search::run_maintenance` after `backfill_facts`, in batches, until it reaches the end once. The marker is the
-store setting `mail.flowed-previews-backfilled` (`nail-store` `flowed_backfill.rs`:
-`Store::flowed_previews_backfilled`, `Store::mark_flowed_previews_backfilled`); no migration. P1 picks the rows
+`search::run_maintenance` after `backfill_facts` and after a search index rebuild (which never waits behind it), in
+batches, until it reaches the end once. The marker is the store setting `mail.flowed-previews-backfilled`
+(`nail-store` `flowed_backfill.rs`: `Store::flowed_previews_backfilled`, `Store::mark_flowed_previews_backfilled`);
+each finished batch commits its search entries and records its last row in the setting
+`mail.flowed-previews-resume` (`Store::flowed_previews_resume`), so a start after an interrupted pass goes on where
+it stopped instead of reading every stored body again; no migration. P1 picks the rows
 (e.g. text bodies whose `Content-Type` has `format=flowed`) and re-indexes the changed ones.
 
 ### 6. Label windows when `GetTagStates` fails (P2)

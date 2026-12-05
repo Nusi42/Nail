@@ -5,7 +5,13 @@ import { WORK } from "../support/invitations";
 import { control, nailPerTest } from "../support/nail";
 import { paletteShortcuts } from "../support/palette";
 import { ALL_WEEKDAYS, openContactCard, setWorkDays } from "../support/pim";
-import { DEMO_MULTI_CONVERSATIONS, openMail, runFromPalette, windowById } from "../support/views";
+import {
+  DEMO_MULTI_CONVERSATIONS,
+  openMail,
+  openPalette,
+  runFromPalette,
+  windowById,
+} from "../support/views";
 import { unsavedPrompt } from "../support/windowTour";
 
 /**
@@ -98,9 +104,7 @@ test("the command palette names the two Select all commands apart", async ({ pag
   await runFromPalette(page, "select all in list", "Select all in list");
   await expect(page.getByText(/^All \d+ selected$/).first()).toBeVisible();
   // Both commands are listed, each under a name of its own.
-  await page.keyboard.press("Control+k");
-  const palette = page.getByRole("dialog", { name: "Command palette" });
-  await palette.getByRole("combobox").fill("select all");
+  const palette = await openPalette(page, "select all");
   const rows = palette.getByRole("option").filter({ hasText: /^Select all/ });
   await expect(rows.filter({ hasText: /^Select all in list/ })).toHaveCount(1);
   await expect(rows.filter({ hasNotText: /^Select all in list/ })).toHaveCount(1);

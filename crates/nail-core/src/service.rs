@@ -296,6 +296,11 @@ pub(crate) struct Inner {
     pub(crate) rules_wake: Notify,
     /// Pending uploads of drafts to the server's Drafts folder.
     pub(crate) draft_uploads: crate::composer::DraftUploads,
+    /// Held while a draft's server copy is replaced (`record_draft_copy`)
+    /// and while `EditDraftMessage` looks a copy up and imports it: both
+    /// the previous and the new copy resolve to their draft, never to a
+    /// second one (R14 review).
+    pub(crate) draft_copies: tokio::sync::Mutex<()>,
     /// Quick retries of deferred replay passes (ADR 0245).
     pub(crate) replay_retries: crate::replay_retry::ReplayRetries,
     /// The running MCP server's address, once started (ADR 0025).
@@ -527,6 +532,7 @@ impl Service {
                 rules,
                 rules_wake: Notify::new(),
                 draft_uploads: crate::composer::DraftUploads::default(),
+                draft_copies: tokio::sync::Mutex::new(()),
                 replay_retries: crate::replay_retry::ReplayRetries::default(),
                 mcp_info: Mutex::new(None),
                 crypto,

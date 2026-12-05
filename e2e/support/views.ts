@@ -217,8 +217,11 @@ export async function closeWindow(
   await expect(window).toBeHidden();
 }
 
-/** Runs an action from the command palette by searching for `query`. */
-export async function runFromPalette(page: Page, query: string, option: string | RegExp) {
+/**
+ * Opens the command palette (Ctrl+K, again until it shows), searches
+ * `query` and returns the palette.
+ */
+export async function openPalette(page: Page, query: string): Promise<Locator> {
   const palette = page.getByRole("dialog", { name: "Command palette" });
   // The key binding works once the app is loaded (the rail shows).
   await expect(rail(page).or(page.locator('[data-part="app"]')).first()).toBeVisible();
@@ -227,6 +230,12 @@ export async function runFromPalette(page: Page, query: string, option: string |
     await expect(palette).toBeVisible({ timeout: 1_000 });
   }).toPass({ timeout: 10_000 });
   await palette.getByRole("combobox").fill(query);
+  return palette;
+}
+
+/** Runs an action from the command palette by searching for `query`. */
+export async function runFromPalette(page: Page, query: string, option: string | RegExp) {
+  const palette = await openPalette(page, query);
   await palette
     .getByRole("option", { name: typeof option === "string" ? new RegExp(`^${option}`) : option })
     .first()

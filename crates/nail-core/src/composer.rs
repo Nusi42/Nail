@@ -705,7 +705,9 @@ impl Service {
         };
         // One blocking call without an await in between: the new copy, the
         // draft's pointer to it and the queued append / delete of the old
-        // copy are written together.
+        // copy are written together. `EditDraftMessage` waits meanwhile, so
+        // neither copy is imported as another client's draft.
+        let _copies = self.inner.draft_copies.lock().await;
         let queued = self
             .inner
             .store
@@ -847,9 +849,12 @@ impl Service {
 /// deleted meanwhile gets no copy.
 ///
 /// The pointer comes first (R14): each step is a transaction of its own,
-/// and a reader that lists the new copy (`EditDraftMessage`) must find its
-/// draft instead of importing the copy as another client's draft. When
-/// the copy cannot be stored, the previous pointer is put back.
+/// and a reader that lists the new copy must find its draft instead of
+/// importing the copy as another client's draft. `EditDraftMessage`
+/// itself waits for the whole sequence (`draft_copies`), so the previous
+/// copy, already unlinked but not yet queued for deletion, is never
+/// imported either. When the copy cannot be stored, the previous pointer
+/// is put back.
 fn record_draft_copy(
     s: &nail_store::Store,
     draft_id: &DraftId,

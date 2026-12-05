@@ -2,7 +2,7 @@ import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { nailPerTest } from "../support/nail";
-import { messageRows } from "../support/views";
+import { messageRows, openPalette } from "../support/views";
 
 /**
  * M5b contract (ADR 0109) against `nail serve --seed demo` with a layout of
@@ -55,10 +55,7 @@ test("view shortcuts open the views' windows", async ({ page }) => {
 
 test("the command palette lists the views", async ({ page }) => {
   await open(page);
-  await page.keyboard.press("Control+k");
-  const palette = page.getByRole("dialog", { name: "Command palette" });
-  await expect(palette).toBeVisible();
-  await palette.getByRole("combobox").fill("tasks");
+  const palette = await openPalette(page, "tasks");
   // The view alias and the older window action both say "Tasks".
   const option = palette.getByRole("option", { name: /^Tasks/ }).first();
   await expect(option).toBeVisible();

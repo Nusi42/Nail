@@ -585,20 +585,39 @@ fn has_flowed_part(raw: &[u8]) -> bool {
 /// before R13 decoded it (R14, ADR 0278) from the stored bodies: rows whose
 /// preview differs from the decoded one get it, and their search entries
 /// are replaced. Start-up maintenance after [`backfill_facts`]; runs to its
-/// end once ([`Store::flowed_previews_backfilled`]). Returns how many rows
-/// changed.
+/// end once ([`Store::flowed_previews_backfilled`]). Each finished batch
+/// records its last row ([`Store::flowed_previews_resume`]), so a start
+/// after an interrupted pass goes on where it stopped. Returns how many
+/// rows changed.
 pub(crate) fn backfill_flowed_previews(
     store: &Store,
     blobs: &BlobStore,
     index: &SearchIndex,
 ) -> Result<usize, nail_search::Error> {
+    backfill_flowed_previews_in(store, blobs, index, FLOWED_BACKFILL_BATCH, None)
+}
+
+/// [`backfill_flowed_previews`] with its batch size and, for tests, a stop
+/// after `max_batches` batches (an interrupted pass).
+fn backfill_flowed_previews_in(
+    store: &Store,
+    blobs: &BlobStore,
+    index: &SearchIndex,
+    batch_size: u32,
+    max_batches: Option<usize>,
+) -> Result<usize, nail_search::Error> {
     if store.flowed_previews_backfilled()? {
         return Ok(0);
     }
     let mut changed = 0;
-    let mut after = 0;
+    let mut after = store.flowed_previews_resume()?;
+    let mut batches = 0;
     loop {
-        let batch = store.messages_with_bodies(after, FLOWED_BACKFILL_BATCH)?;
+        if max_batches.is_some_and(|max| batches >= max) {
+            return Ok(changed);
+        }
+        batches += 1;
+        let batch = store.messages_with_bodies(after, batch_size)?;
         let Some(last) = batch.last() else {
             break;
         };
@@ -624,10 +643,11 @@ pub(crate) fn backfill_flowed_previews(
             previews.push((row.message_id, parsed.preview));
         }
         changed += store.set_message_previews(&previews)?;
-        index.add(&docs)?;
-    }
-    if changed > 0 {
-        index.commit()?;
+        if !docs.is_empty() {
+            index.add(&docs)?;
+            index.commit()?;
+        }
+        store.set_flowed_previews_resume(after)?;
     }
     store.mark_flowed_previews_backfilled()?;
     Ok(changed)
@@ -1136,6 +1156,53 @@ Content-Type: multipart/encrypted; protocol=\"application/pgp-encrypted\"; bound
             .set_message_previews(&[(flowed.clone(), fixed.preview)])
             .unwrap();
         assert_eq!(backfill_flowed_previews(&store, &blobs, &index).unwrap(), 0);
+    }
+
+    /// An interrupted pass goes on after the last finished batch at the
+    /// next start instead of reading every row again.
+    #[test]
+    fn an_interrupted_flowed_backfill_resumes_after_its_last_batch() {
+        let (store, blobs, _dir, folder) = setup();
+        let second = FLOWED.replace("<flowed@x>", "<flowed2@x>");
+        let (index, report) = ingest_indexed(
+            &store,
+            &blobs,
+            &folder,
+            1,
+            &[raw_mail(1, FLOWED, false), raw_mail(2, &second, false)],
+        );
+        let decoded = store
+            .get_message(&report.stored[0])
+            .unwrap()
+            .summary
+            .preview;
+        let fixed =
+            nail_mime::parse_message(FLOWED.replace("format=flowed; ", "").as_bytes()).preview;
+        let as_r12: Vec<_> = report
+            .stored
+            .iter()
+            .map(|id| (id.clone(), fixed.clone()))
+            .collect();
+        store.set_message_previews(&as_r12).unwrap();
+
+        // Closed after the first batch of one row.
+        assert_eq!(
+            backfill_flowed_previews_in(&store, &blobs, &index, 1, Some(1)).unwrap(),
+            1
+        );
+        assert!(!store.flowed_previews_backfilled().unwrap());
+        assert!(store.flowed_previews_resume().unwrap() > 0);
+        let preview = |id: &MessageId| store.get_message(id).unwrap().summary.preview;
+        assert_eq!(preview(&report.stored[0]), decoded);
+        assert_eq!(preview(&report.stored[1]), fixed);
+
+        // The first row is not read again: an old preview put back on it
+        // stays, and only the second row changes.
+        store.set_message_previews(&as_r12[..1]).unwrap();
+        assert_eq!(backfill_flowed_previews(&store, &blobs, &index).unwrap(), 1);
+        assert_eq!(preview(&report.stored[0]), fixed);
+        assert_eq!(preview(&report.stored[1]), decoded);
+        assert!(store.flowed_previews_backfilled().unwrap());
     }
 
     #[test]

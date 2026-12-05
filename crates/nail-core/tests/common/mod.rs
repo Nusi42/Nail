@@ -391,8 +391,9 @@ impl Multi {
             .collect()
     }
 
-    /// The flags of the message with `subject` in `mailbox` of the IMAP
-    /// `account` on its mock server, `None` when there is none.
+    /// The flags of the message whose subject contains `subject` in
+    /// `mailbox` of the IMAP `account` on its mock server, `None` when
+    /// there is none.
     pub(crate) fn server_flags_of(
         &self,
         account: &str,
@@ -406,7 +407,7 @@ impl Multi {
         .as_array()
         .unwrap()
         .iter()
-        .find(|m| m["subject"] == subject)
+        .find(|m| m["subject"].as_str().unwrap_or_default().contains(subject))
         .map(json_flags)
     }
 

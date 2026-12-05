@@ -2437,6 +2437,14 @@ to it; the empty `R14 P2` theme block was removed. Follow-ups in `docs/backlog.m
 every new IMAP / POP3 account (generate `GMAIL_API_HOST`), Exchange snooze into a hidden folder that is never
 created, IMAP servers without `PERMANENTFLAGS`, keywords on APPEND; flaky rows for load flakes seen in R14.
 
+*Status (review fixes):* done. The flowed preview backfill records its last finished batch
+(`mail.flowed-previews-resume`), commits each batch's search entries and runs after a search index rebuild.
+`EditDraftMessage` waits while a draft's server copy is replaced (`draft_copies`), so neither copy becomes a
+second draft. Server flags in core tests come from `Multi::server_flags_of` / `json_flags` only; the e2e palette
+opens through `openPalette`. Theme: the Focused Inbox switch is filled while on, and the automatic-replies banner
+uses `selection-fg` (pinned for every part on the selection colour). The Exchange calendar group's empty name is
+left for a later wave: the core lists no PIM source for Exchange accounts (backlog row).
+
 ## 11. Later milestones (outline; each gets a detailed section before it starts)
 
 - **M2:** detailed in section 7.

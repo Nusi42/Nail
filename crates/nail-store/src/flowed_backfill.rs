@@ -35,6 +35,10 @@ pub struct StoredPreview {
 /// store-internal marker, not a user setting).
 const FLOWED_PREVIEWS_BACKFILLED_KEY: &str = "mail.flowed-previews-backfilled";
 
+/// The setting that records the last row of the flowed preview backfill's
+/// last finished batch (a store-internal resume point).
+const FLOWED_PREVIEWS_RESUME_KEY: &str = "mail.flowed-previews-resume";
+
 impl Store {
     /// Whether the flowed preview backfill ran to its end.
     pub fn flowed_previews_backfilled(&self) -> Result<bool> {
@@ -47,6 +51,20 @@ impl Store {
     /// starts skip it.
     pub fn mark_flowed_previews_backfilled(&self) -> Result<()> {
         self.set_setting(FLOWED_PREVIEWS_BACKFILLED_KEY, &true)
+    }
+
+    /// The row after which the flowed preview backfill goes on: the last
+    /// row of its last finished batch (0 = from the start).
+    pub fn flowed_previews_resume(&self) -> Result<i64> {
+        Ok(self
+            .setting::<i64>(FLOWED_PREVIEWS_RESUME_KEY)?
+            .unwrap_or(0))
+    }
+
+    /// Records that the flowed preview backfill finished every row up to
+    /// `rowid`: the next start goes on after it.
+    pub fn set_flowed_previews_resume(&self, rowid: i64) -> Result<()> {
+        self.set_setting(FLOWED_PREVIEWS_RESUME_KEY, &rowid)
     }
 
     /// Up to `limit` messages with their body stored (not headers-only),
@@ -159,5 +177,13 @@ mod tests {
         assert!(!store.flowed_previews_backfilled().unwrap());
         store.mark_flowed_previews_backfilled().unwrap();
         assert!(store.flowed_previews_backfilled().unwrap());
+    }
+
+    #[test]
+    fn the_resume_point_starts_at_zero_and_is_kept() {
+        let store = Store::open_in_memory().unwrap();
+        assert_eq!(store.flowed_previews_resume().unwrap(), 0);
+        store.set_flowed_previews_resume(42).unwrap();
+        assert_eq!(store.flowed_previews_resume().unwrap(), 42);
     }
 }

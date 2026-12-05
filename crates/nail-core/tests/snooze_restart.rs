@@ -230,6 +230,10 @@ async fn pending_snoozes_survive_restarts_and_wake_on_time() {
             .all(|s| hidden.iter().any(|(subject, flag)| subject == *s && *flag))
     })
     .await;
+    // The moves on the server are not the end of their operations: stop
+    // only once the queue has finished them, so the restart below starts
+    // from settled snoozes (failed once under load, R14 review).
+    no_failed_operation(&service).await;
     service.shutdown().await;
     drop(service);
 
@@ -762,10 +766,10 @@ async fn hidden_folder(service: &Service) -> FolderId {
 }
 
 /// Stray mail (`$Snoozed` but no wake time, no local snooze) in the hidden
-/// folder of a server whose `SELECT` answers `flags`: whether the sweep
-/// after a restart returns it to the Inbox, and the keyword support the
-/// sync recorded for the folder.
-async fn stray_mail_with(flags: PermanentFlags) -> (bool, Option<bool>) {
+/// folder of a server whose `SELECT` answers `flags`: checks that the sweep
+/// after a restart returns it to the Inbox exactly when `returns`, and
+/// gives the keyword support the sync recorded for the folder.
+async fn stray_mail_with(flags: PermanentFlags, returns: bool) -> Option<bool> {
     let f = Fixture::new().await;
     f.demo.work.set_permanent_flags(flags);
     let (a, mut mail) = installation_with_mail(&f).await;
@@ -800,12 +804,19 @@ async fn stray_mail_with(flags: PermanentFlags) -> (bool, Option<bool>) {
 
     let a = f.open();
     inbox_with(&a, 14).await;
-    // Give the sweep a few polls.
-    tokio::time::sleep(Duration::from_millis(1500)).await;
-    let returned = f.server_copies("INBOX", "Stray snooze").len() == 1;
+    let returned = || f.server_copies("INBOX", "Stray snooze").len() == 1;
+    if returns {
+        // The sweep, its queued move and the move's replay: however long
+        // they take under load.
+        eventually("the stray mail back in the Inbox", || async { returned() }).await;
+    } else {
+        // Give the sweep a few polls.
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        assert!(!returned(), "the stray mail stays");
+    }
     assert_eq!(
         f.server_copies("Snoozed", "Stray snooze").len(),
-        usize::from(!returned)
+        usize::from(!returns)
     );
     assert_eq!(
         f.server_copies("Snoozed", &first.subject).len(),
@@ -813,17 +824,14 @@ async fn stray_mail_with(flags: PermanentFlags) -> (bool, Option<bool>) {
         "the real snooze stays"
     );
     a.shutdown().await;
-    (returned, keeps)
+    keeps
 }
 
 /// R14 (ADR 0278): `PERMANENTFLAGS` with `\*`: the server keeps keywords,
 /// so stray mail comes back.
 #[tokio::test]
 async fn stray_mail_returns_where_the_server_keeps_any_keyword() {
-    assert_eq!(
-        stray_mail_with(PermanentFlags::Any).await,
-        (true, Some(true))
-    );
+    assert_eq!(stray_mail_with(PermanentFlags::Any, true).await, Some(true));
 }
 
 /// R14 (ADR 0278): only listed keywords persist (a new wake time would be
@@ -832,14 +840,11 @@ async fn stray_mail_returns_where_the_server_keeps_any_keyword() {
 #[tokio::test]
 async fn stray_mail_stays_where_the_server_keeps_only_listed_keywords() {
     let listed = PermanentFlags::Listed(vec!["$Snoozed".to_owned()]);
-    assert_eq!(stray_mail_with(listed).await, (false, Some(false)));
+    assert_eq!(stray_mail_with(listed, false).await, Some(false));
 }
 
 /// R14 (ADR 0278): no `PERMANENTFLAGS` at all: unknown, nothing comes back.
 #[tokio::test]
 async fn stray_mail_stays_where_the_server_reports_no_permanent_flags() {
-    assert_eq!(
-        stray_mail_with(PermanentFlags::Omitted).await,
-        (false, None)
-    );
+    assert_eq!(stray_mail_with(PermanentFlags::Omitted, false).await, None);
 }
