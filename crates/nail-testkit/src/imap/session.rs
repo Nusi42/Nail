@@ -1074,6 +1074,11 @@ impl Session {
         {
             return no("[TOOBIG] message exceeds APPENDLIMIT");
         }
+        if self.shared.control.refuses_append_keywords()
+            && flags.iter().any(|f| !f.starts_with('\\'))
+        {
+            return no("[CANNOT] keywords are not kept here");
+        }
         let Some(uid) = self
             .shared
             .store

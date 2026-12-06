@@ -4,6 +4,8 @@
  * filters, and `GmailLabelSettings::issues` for immediate feedback in the
  * editor (the core validates for real; pinned by `model.vectors.test.ts`).
  */
+import type { IncomingServer } from "../../api/generated";
+import { GMAIL_INCOMING_SERVER } from "../../api/generated/constants";
 import {
   GMAIL_CATEGORY_LABELS,
   GMAIL_CATEGORY_VALUES,
@@ -17,6 +19,20 @@ import {
 import { charCount, chars } from "../../text/chars";
 import { searchValueText } from "../../state/queryText";
 export { MAX_LABEL_NAME } from "../../api/generated";
+
+/**
+ * The Gmail API incoming server of an account signing in as `email`: the
+ * core's (`gmail::incoming_server`, generated as `GMAIL_INCOMING_SERVER`)
+ * with the address as the username (R15, ADR 0281).
+ */
+export function gmailIncoming(email: string): IncomingServer {
+  const { server } = GMAIL_INCOMING_SERVER;
+  return {
+    ...GMAIL_INCOMING_SERVER,
+    server: { ...server, auth: { ...server.auth, username: email } },
+    options: { ...GMAIL_INCOMING_SERVER.options },
+  };
+}
 
 /** Gmail's system label ids; user labels cannot take these names. */
 export const SYSTEM_LABELS = GMAIL_SYSTEM_LABELS;

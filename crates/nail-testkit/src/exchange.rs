@@ -2,9 +2,37 @@
 //! EWS) hold the same demo inbox rules, and both engines must treat them
 //! alike.
 
-use nail_api::engine::{DeltaOutcome, EngineError};
-use nail_api::exchange::engine::ExchangeSettingsEngine;
+use nail_api::domain::Flags;
+use nail_api::engine::{DeltaOutcome, EngineError, RemoteWrite, WriteOutcome};
+use nail_api::exchange::engine::{ExchangeMailEngine, ExchangeSettingsEngine};
 use nail_api::exchange::rules::ExchangeInboxRule;
+
+/// Appends `raw` to `folder` of the own mailbox with `flags` and `tags`;
+/// answers the write (to replay it) and the id it answered.
+///
+/// # Panics
+///
+/// When the write fails or answers no new id.
+pub async fn append_to(
+    engine: &dyn ExchangeMailEngine,
+    folder: &str,
+    raw: &[u8],
+    flags: Flags,
+    tags: &[&str],
+) -> (RemoteWrite, String) {
+    let append = RemoteWrite::Append {
+        folder: folder.to_owned(),
+        raw: raw.to_vec(),
+        flags,
+        tags: tags.iter().map(|t| (*t).to_owned()).collect(),
+    };
+    match engine.write(None, &append).await {
+        Ok(WriteOutcome::Done {
+            remote_id: Some(id),
+        }) => (append, id),
+        other => panic!("an append answers the new id: {other:?}"),
+    }
+}
 
 /// The demo tenant's inbox rules: "Newsletters" (expressible) and a second
 /// rule with conditions Nail does not model.

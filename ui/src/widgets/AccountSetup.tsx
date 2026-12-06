@@ -7,10 +7,8 @@ import type {
   DiscoveredAccount,
   EndpointTestResult,
   ExchangeDiscoveryInfo,
-  IncomingServer,
   SecretInput,
 } from "../api/generated";
-import { GMAIL_API_HOST } from "../api/generated/constants";
 import {
   ExchangeAccountType,
   ExchangeServerReview,
@@ -21,6 +19,7 @@ import {
   needsRedirectConfirmation,
   type ExchangeSetupChoice,
 } from "../features/exchange";
+import { gmailIncoming } from "../features/gmail/model";
 import { useLabel, useT } from "../i18n/I18nProvider";
 import { type WidgetProps } from "../layout/widgetRegistry";
 import { isEmail } from "../state/addresses";
@@ -34,7 +33,6 @@ import {
   OutgoingFields,
   SelectField,
   TextField,
-  defaultPort,
   parseSignIn,
   signInChoices,
   signInOf,
@@ -113,33 +111,9 @@ export function configFrom(
 }
 
 /**
- * The Gmail API for a new account whose discovery did not propose it (ADR
- * 0281, e.g. a Google Workspace domain discovery cannot place): its host,
- * its default port with implicit TLS, and Google sign-in as `email`.
- */
-export function gmailIncoming(email: string): IncomingServer {
-  return {
-    protocol: "gmail",
-    server: {
-      host: GMAIL_API_HOST,
-      port: defaultPort("gmail", "implicit"),
-      tls: "implicit",
-      auth: {
-        method: "oauth2",
-        username: email,
-        provider: "google",
-        secret: null,
-        mechanism: null,
-      },
-    },
-    options: { poll_interval_secs: null, max_poll_interval_secs: null },
-  };
-}
-
-/**
  * A new account switched to `protocol` in the server editor (R14, ADR
  * 0281): to the Gmail API as discovery proposed it (`candidates`), else
- * with the API's own settings ({@link gmailIncoming}); it sends through the
+ * with the API's own settings (`gmailIncoming`); it sends through the
  * API, so no SMTP server. Back from it to the first proposal of that
  * protocol, else the settings a guess would make. IMAP and POP3 switch
  * between each other with fresh options.
@@ -163,6 +137,29 @@ export function withSetupProtocol(
     return { ...config, incoming: withProtocol(base.incoming, protocol), outgoing: base.outgoing };
   }
   return { ...config, incoming: withProtocol(config.incoming, protocol) };
+}
+
+/**
+ * The proposal the "Settings found" radios mark for the incoming server
+ * being edited: the chosen one while it is still of that server's
+ * protocol, else a proposal of that protocol on the same host and port
+ * (the server editor switched to it), else none (`-1`), so the screen
+ * never shows two different server choices at once (R15 review).
+ */
+export function markedProposal(
+  candidates: readonly DiscoveredAccount[],
+  chosen: number,
+  incoming: AccountConfig["incoming"],
+): number {
+  const sameProtocol = (candidate: DiscoveredAccount | undefined) =>
+    candidate?.incoming.protocol === incoming.protocol;
+  if (sameProtocol(candidates[chosen])) return chosen;
+  return candidates.findIndex(
+    (candidate) =>
+      sameProtocol(candidate) &&
+      candidate.incoming.server.host === incoming.server.host &&
+      candidate.incoming.server.port === incoming.server.port,
+  );
 }
 
 /** The account's sign-in method (taken from the incoming server). */
@@ -300,6 +297,7 @@ export function AccountSetup({ node }: WidgetProps) {
     ? exchangeCredentialsReady(exchangeIncoming.server.auth, password, oauthDone)
     : signIn?.kind === "none" || (signIn?.kind === "password" ? password !== "" : oauthDone);
   const chosenCandidate = candidates[chosen] ?? null;
+  const marked = config ? markedProposal(candidates, chosen, config.incoming) : chosen;
   const redirectUnconfirmed =
     exchangeIncoming !== null &&
     chosenCandidate !== null &&
@@ -566,7 +564,7 @@ export function AccountSetup({ node }: WidgetProps) {
                     type="radio"
                     data-part="account-setup.candidate.radio"
                     name="candidate"
-                    checked={index === chosen}
+                    checked={index === marked}
                     onChange={() => {
                       choose(index);
                     }}

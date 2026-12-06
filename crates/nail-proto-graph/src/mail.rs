@@ -431,16 +431,22 @@ impl GraphEngine {
                 tags,
             } => match self.append(mailbox, folder, raw, *flags).await {
                 // R15: the tags it takes along become its categories.
+                // Tags never fail the copy: the copy exists, so a refused
+                // category write is logged and the append is done.
                 Ok(id) if !tags.is_empty() => {
                     let change = FlagChange {
                         add_tags: tags.clone(),
                         ..FlagChange::default()
                     };
-                    self.set_flags(mailbox, &id, &change)
-                        .await
-                        .map(|()| WriteOutcome::Done {
-                            remote_id: Some(id),
-                        })
+                    if let Err(err) = self.set_flags(mailbox, &id, &change).await {
+                        tracing::warn!(
+                            %err,
+                            "cannot store the carried tags as categories; the copy keeps none"
+                        );
+                    }
+                    Ok(WriteOutcome::Done {
+                        remote_id: Some(id),
+                    })
                 }
                 Ok(id) => Ok(WriteOutcome::Done {
                     remote_id: Some(id),

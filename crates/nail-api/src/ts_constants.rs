@@ -272,6 +272,13 @@ fn mail(c: Constants) -> Result<Constants, serde_json::Error> {
         "The Gmail API's host (`gmail::GMAIL_API_HOST`): the server editor offers it for every new IMAP / POP3 account (R15, ADR 0281).",
         &crate::gmail::GMAIL_API_HOST,
     )?
+    .typed(
+        "GMAIL_INCOMING_SERVER",
+        "The Gmail API incoming server of a new account (`gmail::incoming_server`, as discovery proposes it) with an empty username: the UI fills in the address (R15, ADR 0281).",
+        &crate::gmail::incoming_server(""),
+        "Extract<IncomingServer, { protocol: \"gmail\" }>",
+        &["IncomingServer"],
+    )?
     .add(
         "MAX_MAIL_ACTION_TARGETS",
         "Most rows one `ApplyMailAction` / `ResolveMailTargets` may name one by one (`explicit_target_count`; a whole list is one `list` target).",

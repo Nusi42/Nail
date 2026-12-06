@@ -19,6 +19,11 @@ metadata:
 - Tags across accounts: `RemoteWrite::Append { tags }`, `transfer(…, tags)`; `carried_tags` / `TagTarget` decide
   them (user tags only). Moves inside one Exchange account and rule copies into Gmail / Exchange carry none yet.
 - `ListPimSources` lists `exchange:<account>`; the UI's `sourceName` also falls back to the account's name.
+- Review fixes: tags never fail the copy (IMAP sends the `APPEND` again without keywords on `NO` / `BAD`; Gmail / Graph / EWS
+  log refused labels / categories and answer the new id); `carried_tags` uses `gmail::is_label_name` and
+  `exchange::is_category_name`; `gmail::incoming_server` is the one Gmail API server (TS `GMAIL_INCOMING_SERVER`,
+  `features/gmail/model.ts` `gmailIncoming`); the theme catalog checks built-ins once (`checked_builtins`, files in
+  `Arc`); `[data-part="calendar-list"]` scrolls; `offersAdd` hides "Add to …" where nothing can be made.
 - UI: the account setup always offers the Gmail API (`gmailIncoming`); `invalidateWhileLoading`
   (`features/pim/queries.ts`) cancels a query's first fetch before invalidating.
 - e2e: `slowAnswers` (`support/slowCore.ts`) holds a core answer on every run; `waitUntilWorkWatches` before
@@ -43,4 +48,9 @@ metadata:
   session took 2 s. SMTP and POP3 TLS tests now connect to `127.0.0.1` (the mock certificate names it).
 - e2e `icalTime` dates are UTC: shortly after local midnight the UTC date is yesterday's, so an event "today" lands
   outside a week view that starts today (`r7-p3-tasks` declined test). Pages in the machine's time zone that need
-  the local day pass `icalTime(days, hour, minute, "local")`; pages run in UTC or on a controlled clock keep UTC.
+  the local day pass `icalTime(days, hour, minute, "local")` (local day and local wall-clock hour); pages run in
+  UTC or on a controlled clock keep UTC.
+- A folder's keyword support is mostly unknown (`None`: only hidden Snoozed folders get a `SELECT`), so an IMAP
+  target can refuse an APPEND's keywords: anything optional sent along with an upload needs a retry without it.
+- Mock helpers for refusals: `MockImapServer::refuse_append_keywords`, Graph `Mailbox::refuse_message_categories`,
+  EWS `InjectedFault` on `UpdateItem`, Gmail `InjectedError` on `POST /labels`.

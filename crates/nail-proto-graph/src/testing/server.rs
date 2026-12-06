@@ -651,6 +651,9 @@ fn mailbox_route(
                     "inferenceClassification",
                 ));
             }
+            if mailbox.refuse_message_categories && body.get("categories").is_some() {
+                return Err(MockError::bad("ErrorInvalidProperty", "categories"));
+            }
             mailbox.change_message(id, |m| {
                 if let Some(read) = body.get("isRead").and_then(Value::as_bool) {
                     m.is_read = read;

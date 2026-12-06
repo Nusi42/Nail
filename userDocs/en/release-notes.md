@@ -125,8 +125,9 @@ printing HTML mail as you see it.
   new account, also for a Google Workspace address Nail could not place,
   so you can switch to it, or back to it after editing the servers.
 - **Exchange calendars have a heading** — the calendar list names the
-  group of an Exchange account's calendars, and its **Add to …** button,
-  after the account.
+  group of an Exchange account's calendars after the account. The group
+  has no **+** button, since Nail cannot create calendars there, and a
+  long calendar list scrolls instead of covering the tasks due this week.
 - **Focused Inbox remembered** — the Focused Inbox switch of each Exchange
   account stays as you set it after a restart.
 - **Your own calendar colours** — a colour you pick in Nail, from the

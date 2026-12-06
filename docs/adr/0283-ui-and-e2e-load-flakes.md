@@ -56,9 +56,20 @@ contact card", the `a11y-windows` High contrast theme editor step; ADR 0281 §7)
 6. **The theme editor step: the core's `DuplicateTheme` answered late.** Reproduced (dark mode) beside 16 busy
    threads: after Create the editor was not there within 5 s, and the page showed the New theme dialog still busy
    (Create disabled). With the page's WebSocket frames logged, `DuplicateTheme` took 0.2 s on a quiet machine and
-   1.3–4.0 s beside the sweeps; the UI's following `GetConfig` and `GetThemeDetails` took 0.01–0.7 s. The sweep
-   now waits for the dialog to close (the core answered) as a sweep step with its own deadline
-   (`SWEEP_STEP_DEADLINE`, ADR 0271), then for the editor.
+   1.3–4.0 s beside the sweeps; the UI's following `GetConfig` and `GetThemeDetails` took 0.01–0.7 s. The cause
+   was CPU work on every theme write: re-reading the themes rebuilt the whole catalog, merging and resolving
+   every built-in theme again (its chain, its previews) although the built-ins never depend on user themes.
+   The catalog now checks the built-ins once per process and shares their files (`Arc`), re-checks only the
+   user themes, and merges a user theme onto its parent's already checked file. Measured in a debug build,
+   one `DuplicateTheme` went from 145–168 ms to 38–64 ms (building a catalog without user themes from 96 ms to
+   under 0.1 ms).
+7. **Longer waits that stay (decision).** With the cause above fixed, the default 5 s wait for the dialog still
+   failed in all three sweep modes in one full e2e run on a heavily loaded machine (other tests' servers took
+   over 30 s to start in the same run), while two other full runs passed. Under the sweep's load every core
+   answer can take seconds, so this step keeps its own deadline (`withOwnBudget`, `SWEEP_STEP_DEADLINE`, ADR
+   0271): it is the sweep-step rule, not a cover for a slow `DuplicateTheme`. Likewise a freshly started server
+   fills the message list while its accounts' first sync runs, so every spec's first load, the sweep's
+   included, waits the shared first-load timeout (`openMail`).
 
 ## Evidence
 

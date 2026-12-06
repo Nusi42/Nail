@@ -284,11 +284,11 @@ impl GmailEngine {
                 if !create {
                     continue;
                 }
-                let settings = GmailLabelSettings::named(tag.trim());
-                if !settings.issues().is_empty() {
+                if !nail_api::gmail::is_label_name(&tag) {
                     tracing::warn!(%tag, "tag is not a valid Gmail label name; not synced");
                     continue;
                 }
+                let settings = GmailLabelSettings::named(tag.trim());
                 out.push(self.create_label(&settings).await?.id);
             }
         }
@@ -631,9 +631,16 @@ impl GmailEngine {
                         .id
                 } else {
                     // R15: the tags it takes along become user labels,
-                    // created when missing (as tagging does).
+                    // created when missing (as tagging does). Tags never
+                    // fail the copy: labels Gmail refuses are left out.
                     let mut labels = labels_for_insert(target, *flags);
-                    labels.extend(self.label_ids_for_tags(tags, true).await?);
+                    match self.label_ids_for_tags(tags, true).await {
+                        Ok(ids) => labels.extend(ids),
+                        Err(err) => tracing::warn!(
+                            %err,
+                            "cannot store the carried tags as labels; filing the copy without them"
+                        ),
+                    }
                     self.client
                         .insert_message(raw, &labels, thread.as_deref())
                         .await?

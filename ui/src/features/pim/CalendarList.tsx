@@ -26,6 +26,7 @@ import { useGeometry } from "../../theme/ThemeProvider";
 import { Icon } from "../../widgets/Icon";
 import {
   calendarGroups,
+  offersAdd,
   isTaskList,
   removalOf,
   type CalendarGroup,
@@ -187,13 +188,15 @@ export function CalendarListView({
               <h3 data-part="calendar-list.source.name" id={headingId}>
                 {label}
               </h3>
-              <PimMenu
-                label={t("pim-calendar-add-to", { group: label })}
-                icon="plus"
-                field="calendar-add"
-                part="calendar-list.add"
-                entries={addEntries(group)}
-              />
+              {offersAdd(group) && (
+                <PimMenu
+                  label={t("pim-calendar-add-to", { group: label })}
+                  icon="plus"
+                  field="calendar-add"
+                  part="calendar-list.add"
+                  entries={addEntries(group)}
+                />
+              )}
             </div>
             {group.calendars.length > 0 && (
               <ul data-part="calendar-list.items">

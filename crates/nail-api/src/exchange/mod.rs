@@ -980,6 +980,17 @@ impl ExchangeCategorySettings {
     }
 }
 
+/// Whether a tag can be written as an Exchange category: a valid category
+/// name ([`ExchangeCategorySettings::issues`]) and not an IMAP-style system
+/// keyword (`$Junk`, `\Seen`). The one rule for tag writes on Exchange
+/// messages and for tags carried into an Exchange account
+/// ([`crate::keywords::carried_tags`]).
+#[must_use]
+pub fn is_category_name(tag: &str) -> bool {
+    !tag.trim_start().starts_with(['$', '\\'])
+        && ExchangeCategorySettings::named(tag).issues().is_empty()
+}
+
 /// A problem with [`ExchangeCategorySettings`]; the core answers
 /// `invalid_request` with [`Self::message_id`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]

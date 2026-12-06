@@ -96,8 +96,10 @@ mail returns.
    verdicts never travel), each once (ASCII case-insensitively, first spelling wins), in order, as the target can
    store them. `TagTarget::Imap { keeps_keywords }` takes only valid keywords (`is_imap_keyword`, now the IMAP
    client's one keyword check too) and none when the target folder keeps only listed keywords (`Some(false)`; `None`
-   counts as keeping them, §3). `TagTarget::Gmail` leaves out names of Gmail system labels; `TagTarget::Exchange`
-   takes every non-empty name.
+   counts as keeping them, §3). `TagTarget::Gmail` takes only names Gmail can store as user labels
+   (`nail_api::gmail::is_label_name`, the rule of `GmailLabelSettings::issues` the engine also uses);
+   `TagTarget::Exchange` only names Exchange can store as categories (`nail_api::exchange::is_category_name`,
+   the rule every Exchange tag write uses). Review fix: one definition per target, no second rule here.
 2. **Per target engine.** IMAP: the `APPEND` of a cross-account move or copy (`replay.rs` `append_to_account` /
    `append_once`) sends the carried tags as keywords beside the system flags (`keeps_keywords` of the target
    folder from the store). Gmail: each carried tag becomes a user label of that name on the inserted message,
@@ -105,9 +107,15 @@ mail returns.
    tagging does). P1 adds the tags to `RemoteWrite::Append` (from IMAP / POP3 / local sources, `api_moves.rs`
    `append_raw`) and to `nail_exchange::transfer::transfer` (API to API moves); the module note "tags are not
    carried over" goes.
+   **Tags never fail the copy (review fix).** IMAP: when the server refuses the `APPEND` with the carried
+   keywords (`NO` / `BAD`), it is sent once more without them (`replay.rs` `append_once`), since a folder's
+   keyword support is mostly not known (`None`). Gmail: a label that cannot be created is logged and the message
+   is inserted without the carried labels. Graph and EWS: the item is created first; a refused category write is
+   logged and the append still answers the new id, so no failed operation leaves a stray copy behind.
 3. Sent copies, drafts and the other uploads of Nail's own messages carry no tags (they have none).
 4. **Tests:** a cross-account move and a copy keep their tags against the mock servers for IMAP → IMAP, IMAP →
-   Gmail, IMAP → Exchange and Exchange → Gmail; system keywords never arrive.
+   Gmail, IMAP → Exchange and Exchange → Gmail; system keywords never arrive. Targets that refuse the keywords,
+   labels or categories still get the mail, without them (`tags_across_accounts.rs`, each engine's tests).
 
 ### 5. The Exchange PIM source (P1; P2 for the UI fallback)
 
@@ -116,7 +124,9 @@ mail returns.
 account's display name** (`AccountConfig::name`, else its email address), `account_id` the account, `enabled` the
 account's, `config: null`, state, last sync and error from the source's stored record (`source_view`). The UI mock
 already lists the same (`features/exchange/mockSeed.ts`). P2: `CalendarList` names a group whose source is missing
-or has an empty name after the group's account (`useAccounts`), so the heading and "Add to …" never stay empty.
+or has an empty name after the group's account (`useAccounts`), so the heading never stays empty. Review fix: a
+group in which nothing new can be made (an Exchange account) shows no "Add to …" menu (`offersAdd`), and the
+calendar list scrolls in its sidebar row instead of drawing over "Due this week".
 
 ### 6. The Gmail API for every new account (P2)
 
@@ -124,7 +134,10 @@ or has an empty name after the group's account (`useAccounts`), so the heading a
 account tests use it). The server editor (`widgets/forms.tsx` `protocolChoices`) offers the Gmail API
 (`server-protocol-gmail`) for every **new** IMAP / POP3 account, not only when discovery proposed it; switching to
 it sets the host to `GMAIL_API_HOST` and its default port (`DEFAULT_PORTS.gmail`). An account that exists keeps its
-kind. No API change.
+kind. Review fix: the whole Gmail API incoming server has one definition, `nail_api::gmail::incoming_server`
+(discovery's Gmail proposal), generated as `GMAIL_INCOMING_SERVER` with an empty username; the UI's
+`gmailIncoming` (`features/gmail/model.ts`, also used by the mock seed) fills in the address. The "Settings
+found" radios mark only a proposal of the server being edited (`markedProposal`).
 
 ### 7. e2e flakes under sweep load (P2)
 

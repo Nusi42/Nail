@@ -44,6 +44,32 @@ use crate::ops::FlagChange;
 /// The Gmail API host (the default `host` of a `gmail` node).
 pub const GMAIL_API_HOST: &str = "gmail.googleapis.com";
 
+/// The Gmail API incoming server of an account signing in as `username`:
+/// [`GMAIL_API_HOST`] on its default port with implicit TLS, Google
+/// sign-in, default options. The one definition for discovery's Gmail
+/// proposal and the UI's (generated as `GMAIL_INCOMING_SERVER` with an
+/// empty username, R15, ADR 0281).
+#[must_use]
+pub fn incoming_server(username: impl Into<String>) -> crate::accounts::IncomingServer {
+    use crate::accounts::{
+        AuthConfig, IncomingServer, MailProtocol, ServerEndpoint, TlsMode, default_port,
+    };
+    IncomingServer::Gmail {
+        server: ServerEndpoint {
+            host: GMAIL_API_HOST.to_owned(),
+            port: default_port(MailProtocol::Gmail, TlsMode::Implicit),
+            tls: TlsMode::Implicit,
+            auth: AuthConfig::OAuth2 {
+                provider: "google".to_owned(),
+                username: username.into(),
+                secret: None,
+                mechanism: None,
+            },
+        },
+        options: GmailOptions::default(),
+    }
+}
+
 /// The API base path below the host (`https://<host>/gmail/v1/users/me/…`).
 pub const GMAIL_API_BASE_PATH: &str = "/gmail/v1/users/me";
 
@@ -510,6 +536,15 @@ impl GmailLabelSettings {
         }
         out
     }
+}
+
+/// Whether a tag can be stored as a Gmail user label of that name
+/// ([`GmailLabelSettings::issues`] finds nothing). The one rule for the
+/// engine's label writes and for tags carried into a Gmail account
+/// ([`crate::keywords::carried_tags`]).
+#[must_use]
+pub fn is_label_name(tag: &str) -> bool {
+    GmailLabelSettings::named(tag.trim()).issues().is_empty()
 }
 
 fn is_hex_rgb(text: &str) -> bool {

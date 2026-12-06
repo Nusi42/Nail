@@ -577,14 +577,23 @@ impl EwsEngine {
                     .create_mime_item(mailbox, target, raw, *flags)
                     .await?;
                 // R15: the tags it takes along become its categories.
+                // Tags never fail the copy: the item exists, so a refused
+                // category write is logged and the append is done.
                 if !tags.is_empty() {
                     let change = nail_api::ops::FlagChange {
                         add_tags: tags.clone(),
                         ..nail_api::ops::FlagChange::default()
                     };
-                    self.client
+                    if let Err(err) = self
+                        .client
                         .apply_flag_change(mailbox, &created.id, &change)
-                        .await?;
+                        .await
+                    {
+                        tracing::warn!(
+                            %err,
+                            "cannot store the carried tags as categories; the copy keeps none"
+                        );
+                    }
                 }
                 Ok(WriteOutcome::Done {
                     remote_id: Some(created.id),

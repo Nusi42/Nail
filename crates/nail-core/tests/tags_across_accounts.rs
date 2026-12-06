@@ -82,6 +82,19 @@ impl Fixture {
             .unwrap();
     }
 
+    /// Delivers a tagged message for each subject, then answers the target
+    /// Inboxes: the second IMAP account's, Gmail's and Exchange's.
+    async fn deliver_to_targets(&self, subjects: &[&str]) -> (Folder, Folder, Folder) {
+        for subject in subjects {
+            self.deliver(subject);
+        }
+        (
+            self.inbox(OTHER).await,
+            self.inbox(MULTI_GMAIL_ID).await,
+            self.inbox(MULTI_EXCHANGE_ID).await,
+        )
+    }
+
     /// The keywords of the message with `subject` in the second IMAP
     /// account's server Inbox.
     fn other_server_flags(&self, subject: &str) -> Option<Vec<String>> {
@@ -224,12 +237,7 @@ async fn tags_travel_with_mail_into_other_accounts() {
         "Tagged copy",
         "Tagged plain",
     ];
-    for subject in subjects {
-        f.deliver(subject);
-    }
-    let other = f.inbox(OTHER).await;
-    let gmail = f.inbox(MULTI_GMAIL_ID).await;
-    let exchange = f.inbox(MULTI_EXCHANGE_ID).await;
+    let (other, gmail, exchange) = f.deliver_to_targets(&subjects).await;
 
     // IMAP → IMAP: keywords on the APPEND.
     let to_imap = f.work_message("Tagged to IMAP").await;
@@ -312,5 +320,71 @@ async fn tags_travel_with_mail_into_other_accounts() {
         !flags.iter().any(|k| TAGS.contains(&k.as_str())),
         "{flags:?}"
     );
+    f.service.shutdown().await;
+}
+
+/// Regression (R15 review): tags never fail the copy. A server that refuses
+/// the carried keywords on `APPEND` (its folder's keyword support not
+/// known), a Gmail account that refuses the labels and an Exchange account
+/// that refuses the categories each get the message without them, and no
+/// move fails or leaves a second copy.
+#[tokio::test(flavor = "multi_thread")]
+async fn targets_that_refuse_tags_still_get_the_mail() {
+    let f = setup().await;
+    let (other, gmail, exchange) = f
+        .deliver_to_targets(&["Refused by IMAP", "Refused by Gmail", "Refused by Exchange"])
+        .await;
+    assert_eq!(
+        f.service.store().folder_keeps_keywords(&other.id).unwrap(),
+        None,
+        "an ordinary folder's keyword support is not known"
+    );
+
+    f.demo.new_imap.refuse_append_keywords(true);
+    let to_imap = f.work_message("Refused by IMAP").await;
+    f.move_to(&to_imap, &other).await;
+    f.settled().await;
+    let flags = f
+        .other_server_flags("Refused by IMAP")
+        .expect("on the server");
+    assert!(
+        !flags.iter().any(|k| TAGS.contains(&k.as_str())),
+        "{flags:?}"
+    );
+
+    f.demo.gmail.inject(
+        nail_proto_gmail::testing::InjectedError::status(409)
+            .method("POST")
+            .on("/labels")
+            .times(20),
+    );
+    let to_gmail = f.work_message("Refused by Gmail").await;
+    f.move_to(&to_gmail, &gmail).await;
+    f.settled().await;
+    let labels = f.gmail_labels("Refused by Gmail").expect("on the server");
+    assert!(
+        !labels.iter().any(|l| TAGS.contains(&l.as_str())),
+        "{labels:?}"
+    );
+
+    f.demo
+        .graph
+        .with_mailbox(None, |mb, _| mb.refuse_message_categories = true);
+    let to_exchange = f.work_message("Refused by Exchange").await;
+    f.move_to(&to_exchange, &exchange).await;
+    f.settled().await;
+    let categories = f
+        .exchange_categories("Refused by Exchange")
+        .expect("on the server");
+    assert!(categories.is_empty(), "{categories:?}");
+    let inbox = f.demo.graph.folder_id(None, "inbox");
+    let copies = f
+        .demo
+        .graph
+        .messages_in(None, &inbox)
+        .into_iter()
+        .filter(|m| contains(&m.raw, "Subject: Refused by Exchange\r\n"))
+        .count();
+    assert_eq!(copies, 1, "one copy");
     f.service.shutdown().await;
 }

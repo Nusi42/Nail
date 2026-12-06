@@ -19,6 +19,7 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::Arc;
 
 use nail_api::appearance::{
     self, AppearanceSettings, SystemAppearance, ThemeInfo, ThemeKind, ThemeOverrides, ThemeProblem,
@@ -147,6 +148,40 @@ fn preview_colors(theme: &ResolvedTheme) -> indexmap::IndexMap<String, String> {
         .collect()
 }
 
+/// The built-in themes' catalog entries, checked once (merged onto their
+/// chains, resolved, with their previews).
+fn checked_builtins() -> &'static [Entry] {
+    static ENTRIES: std::sync::OnceLock<Vec<Entry>> = std::sync::OnceLock::new();
+    ENTRIES.get_or_init(|| {
+        let entries = BUILTIN_THEME_FILES
+            .iter()
+            .zip(builtin_files())
+            .map(|(t, file)| Entry {
+                info: ThemeInfo {
+                    id: t.id.to_owned(),
+                    name: file.name.value.clone(),
+                    label: appearance::builtin_theme_label(t.id),
+                    kind: kind_of_mode(file.mode.map_or(ThemeMode::System, Into::into)),
+                    source: ThemeSource::Builtin,
+                    extends: file.extends.clone(),
+                    file: t.file.to_owned(),
+                    problem: None,
+                    preview: None,
+                },
+                file: Some(Arc::new(file.clone())),
+                merged: None,
+                errors: Vec::new(),
+            })
+            .collect();
+        let mut catalog = ThemeCatalog {
+            entries,
+            ignored: BTreeMap::new(),
+        };
+        catalog.check(0);
+        catalog.entries
+    })
+}
+
 /// The gallery entries of the built-in themes.
 pub fn builtin_theme_infos() -> Vec<ThemeInfo> {
     ThemeCatalog::builtin().themes()
@@ -163,10 +198,11 @@ pub fn user_theme_file(id: &str) -> String {
 struct Entry {
     info: ThemeInfo,
     /// The file as read (not merged); `None` when it does not parse.
-    file: Option<ThemeFile>,
+    /// Shared, so a catalog copies the checked built-ins cheaply.
+    file: Option<Arc<ThemeFile>>,
     /// The file merged onto its chain (base ← … ← this file); `None` when
     /// the theme cannot be used.
-    merged: Option<ThemeFile>,
+    merged: Option<Arc<ThemeFile>>,
     /// Every error of the file (user themes only), in file order.
     errors: Vec<ConfigError>,
 }
@@ -218,26 +254,12 @@ impl ThemeCatalog {
 
     /// The built-ins plus these user theme files.
     pub fn with_user_themes(mut user: Vec<UserThemeText>) -> Self {
-        let mut entries: Vec<Entry> = BUILTIN_THEME_FILES
-            .iter()
-            .zip(builtin_files())
-            .map(|(t, file)| Entry {
-                info: ThemeInfo {
-                    id: t.id.to_owned(),
-                    name: file.name.value.clone(),
-                    label: appearance::builtin_theme_label(t.id),
-                    kind: kind_of_mode(file.mode.map_or(ThemeMode::System, Into::into)),
-                    source: ThemeSource::Builtin,
-                    extends: file.extends.clone(),
-                    file: t.file.to_owned(),
-                    problem: None,
-                    preview: None,
-                },
-                file: Some(file.clone()),
-                merged: None,
-                errors: Vec::new(),
-            })
-            .collect();
+        // The built-ins never depend on user themes (a chain prefers the
+        // built-in of an id, and built-ins extend only built-ins), so they
+        // are checked once per process: a user theme change re-checks only
+        // the user themes (R15 review: `DuplicateTheme` under load).
+        let mut entries: Vec<Entry> = checked_builtins().to_vec();
+        let builtins = entries.len();
         let mut ignored = BTreeMap::new();
         user.sort_by(|a, b| a.stem.cmp(&b.stem));
         user.dedup_by(|a, b| a.stem == b.stem);
@@ -283,19 +305,20 @@ impl ThemeCatalog {
                     problem: None,
                     preview: None,
                 },
-                file,
+                file: file.map(Arc::new),
                 merged: None,
                 errors,
             });
         }
         let mut catalog = Self { entries, ignored };
-        catalog.check();
+        catalog.check(builtins);
         catalog
     }
 
-    /// Follows every chain, resolves every theme and records problems.
-    fn check(&mut self) {
-        for i in 0..self.entries.len() {
+    /// Follows the chain of every entry from index `from` on, resolves it
+    /// and records its problems.
+    fn check(&mut self, from: usize) {
+        for i in from..self.entries.len() {
             let outcome = self.merged_chain(i, &mut Vec::new());
             let entry = &self.entries[i];
             let builtin = entry.info.source == ThemeSource::Builtin;
@@ -344,7 +367,7 @@ impl ThemeCatalog {
                     Ok(file) => match file.resolve_all() {
                         Ok(resolved) => {
                             preview = Some(preview_colors(&resolved));
-                            merged = Some(file);
+                            merged = Some(Arc::new(file));
                         }
                         Err(resolve_errors) => {
                             let detail = resolve_errors.first().map(ToString::to_string);
@@ -396,12 +419,16 @@ impl ThemeCatalog {
             return Err(ChainError::Broken(entry.info.id.clone()));
         };
         let base = match file.extends.as_deref() {
-            None => return Ok(file.clone()),
+            None => return Ok((**file).clone()),
             Some(DEFAULT_BASE) => crate::default_theme_file().clone(),
             Some(id) => {
                 let Some(parent) = self.lookup(id) else {
                     return Err(ChainError::Unknown(id.to_owned()));
                 };
+                if let Some(merged) = &self.entries[parent].merged {
+                    // Already checked (a built-in, or a theme before this one).
+                    return Ok((**merged).clone().merge((**file).clone()));
+                }
                 stack.push(i);
                 let result = self.merged_chain(parent, stack);
                 stack.pop();
@@ -412,7 +439,7 @@ impl ThemeCatalog {
                 }
             }
         };
-        Ok(base.merge(file.clone()))
+        Ok(base.merge((**file).clone()))
     }
 
     /// Every theme (built-ins first, then user themes by id).
@@ -433,13 +460,15 @@ impl ThemeCatalog {
         if id == DEFAULT_BASE {
             return Some(crate::default_theme_file().clone());
         }
-        self.lookup(id).and_then(|i| self.entries[i].merged.clone())
+        self.lookup(id)
+            .and_then(|i| self.entries[i].merged.as_deref().cloned())
     }
 
     /// The theme's own file as read (not merged; `None` for an unknown id
     /// or a file that does not parse).
     pub(crate) fn own_file(&self, id: &str) -> Option<&ThemeFile> {
-        self.lookup(id).and_then(|i| self.entries[i].file.as_ref())
+        self.lookup(id)
+            .and_then(|i| self.entries[i].file.as_deref())
     }
 
     /// The theme's own file and those of the themes it extends, nearest
@@ -707,6 +736,37 @@ mod tests {
         }
         assert!(resolve_builtin_theme("nope").is_none());
         assert!(builtin_merged("nope").is_none());
+    }
+
+    /// Regression (R15 review, `DuplicateTheme` under load): a catalog
+    /// re-checks only the user themes; the built-ins are checked once and
+    /// shared, and a user theme on a built-in merges onto its checked file.
+    #[test]
+    fn catalogs_share_the_checked_builtins() {
+        let a = ThemeCatalog::builtin();
+        let b = ThemeCatalog::with_user_themes(vec![
+            user("mine", "theme \"Mine\" extends=\"frost\""),
+            user("deeper", "theme \"Deeper\" extends=\"mine\""),
+        ]);
+        let builtins = BUILTIN_THEME_FILES.len();
+        for (x, y) in a.entries.iter().zip(&b.entries).take(builtins) {
+            let (Some(x), Some(y)) = (&x.merged, &y.merged) else {
+                panic!("{}: a built-in resolves", x.info.id);
+            };
+            assert!(Arc::ptr_eq(x, y), "checked once and shared");
+        }
+        assert_eq!(a.themes(), b.themes()[..builtins]);
+        let frost = b.merged("frost").unwrap();
+        let mine = b.merged("mine").unwrap();
+        assert_eq!(
+            mine,
+            frost.clone().merge(b.own_file("mine").unwrap().clone())
+        );
+        assert_eq!(
+            b.merged("deeper").unwrap(),
+            mine.merge(b.own_file("deeper").unwrap().clone())
+        );
+        assert!(b.themes().iter().all(|t| t.problem.is_none()));
     }
 
     #[test]

@@ -726,20 +726,7 @@ pub(crate) use nail_api::hosts::{
 pub(crate) fn gmail_candidate(email: &str) -> DiscoveredAccount {
     DiscoveredAccount {
         source: DiscoverySource::Provider,
-        incoming: IncomingServer::Gmail {
-            server: ServerEndpoint {
-                host: nail_api::gmail::GMAIL_API_HOST.to_owned(),
-                port: ports::HTTPS,
-                tls: TlsMode::Implicit,
-                auth: AuthConfig::OAuth2 {
-                    provider: "google".to_owned(),
-                    username: email.to_owned(),
-                    secret: None,
-                    mechanism: None,
-                },
-            },
-            options: nail_api::gmail::GmailOptions::default(),
-        },
+        incoming: nail_api::gmail::incoming_server(email),
         outgoing: None,
         provider_name: None,
         warnings: Vec::new(),

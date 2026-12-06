@@ -283,10 +283,11 @@ for (const mode of MODES) {
       await newTheme.getByRole("textbox", { name: "Name" }).fill("Sweep");
       await newTheme.getByRole("checkbox", { name: "Use the new theme now" }).uncheck();
       await newTheme.getByRole("button", { name: "Create" }).click();
-      // R15: the core's DuplicateTheme took 0.2 s alone but up to 4 s, and
-      // once over 5 s, beside the long sweeps (the dialog was still busy).
-      // The dialog closes once the core answered, then the editor shows the
-      // copy: the wait is a sweep step with its own deadline.
+      // R15: the dialog closes once the core answered, then the editor shows
+      // the copy. DuplicateTheme no longer re-checks the built-in themes on
+      // every theme write (ADR 0283 §6), but beside the long sweeps any core
+      // answer can take seconds: this wait is a sweep step with its own
+      // deadline (a recorded decision, ADR 0283 §7).
       await withOwnBudget({ what: "creating a theme", deadlineMs: SWEEP_STEP_DEADLINE }, () =>
         expect(newTheme).toBeHidden({ timeout: SWEEP_STEP_DEADLINE }),
       );

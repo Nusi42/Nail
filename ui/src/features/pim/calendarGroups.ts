@@ -119,6 +119,16 @@ export function calendarGroups(
   return list;
 }
 
+/**
+ * Whether a group's header offers its "Add to …" menu: where new calendars
+ * can be made, and the subscriptions (a new subscription). A group that
+ * holds nothing new (an Exchange account) offers none, so the button never
+ * promises an addition its menu cannot make (R15 review).
+ */
+export function offersAdd(group: CalendarGroup): boolean {
+  return group.createIn !== null || group.kind === "subscriptions";
+}
+
 /** How `calendar` can be removed. */
 export function removalOf(calendar: Calendar, sources: readonly PimSource[]): Removal {
   const kind = sources.find((s) => s.id === calendar.source_id)?.kind;

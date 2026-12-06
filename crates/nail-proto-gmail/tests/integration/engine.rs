@@ -1056,3 +1056,40 @@ async fn many_writes_share_batch_modify_calls() {
         ErrorCode::Unsupported
     );
 }
+
+/// Regression (R15 review): tags never fail the copy. When Gmail refuses
+/// to create the label of a carried tag, the message is still inserted,
+/// without it.
+#[tokio::test]
+async fn an_append_whose_labels_are_refused_is_still_done() {
+    let (server, engine) = demo().await;
+    server.inject(
+        InjectedError::status(409)
+            .method("POST")
+            .on("/labels")
+            .times(5),
+    );
+    let message = raw("append-refused@x", "Refused", "");
+    let append = RemoteWrite::Append {
+        folder: "INBOX".into(),
+        raw: message.clone(),
+        flags: Flags {
+            seen: true,
+            ..Flags::default()
+        },
+        tags: vec!["Clashing Label".into()],
+    };
+    let WriteOutcome::Done {
+        remote_id: Some(id),
+    } = engine.write(&append).await.unwrap()
+    else {
+        panic!("expected an id");
+    };
+    let stored = server.message(&id).unwrap();
+    assert_eq!(stored.raw, message);
+    assert_eq!(stored.label_ids, ["INBOX"]);
+    assert!(
+        !server.labels().iter().any(|l| l.name == "Clashing Label"),
+        "the refused label was not created"
+    );
+}

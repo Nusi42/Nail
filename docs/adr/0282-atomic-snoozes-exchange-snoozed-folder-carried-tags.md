@@ -40,7 +40,9 @@ how the core implements them and the decisions the contract left open.
    missing, or as Exchange categories, set after the create); `nail_exchange::transfer::transfer` takes them.
    `api_moves::flags_and_tags` answers the flags and `carried_tags` for an API target; an IMAP `APPEND` (a
    cross-account move, or an `AppendMessage` such as a rule's copy) sends the row's carried tags as keywords, none
-   where the target folder keeps only listed keywords. Sent copies and drafts have no tags, so they carry none.
+   where the target folder keeps only listed keywords, and again without them when the server refuses them.
+   Refused labels or categories never fail the copy (ADR 0281 §4). Sent copies and drafts have no tags, so they
+   carry none.
 6. **Exchange PIM source.** `ListPimSources` lists `exchange:<account>` for each Exchange account after the
    configured sources (name: the account's display name, else its address; enabled with the account).
 

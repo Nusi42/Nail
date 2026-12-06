@@ -535,22 +535,14 @@ async fn mime_and_replayed_writes() {
 
     // Appends are idempotent (found again by Message-ID).
     let raw = b"From: ada@corp.example\r\nTo: bob@corp.example\r\nSubject: Copy\r\nMessage-ID: <copy-1@corp.example>\r\n\r\nText\r\n".to_vec();
-    let append = RemoteWrite::Append {
-        folder: "sentitems".into(),
-        raw: raw.clone(),
-        flags: Flags {
-            seen: true,
-            flagged: true,
-            ..Flags::default()
-        },
-        tags: vec!["Receipts".into(), "Q4 Plans".into()],
+    let flags = Flags {
+        seen: true,
+        flagged: true,
+        ..Flags::default()
     };
-    let WriteOutcome::Done {
-        remote_id: Some(appended),
-    } = engine.write(None, &append).await.unwrap()
-    else {
-        panic!("an append answers the id");
-    };
+    let tags = ["Receipts", "Q4 Plans"];
+    let (append, appended) =
+        nail_testkit::exchange::append_to(&engine, "sentitems", &raw, flags, &tags).await;
     let item = server.item(&appended).unwrap();
     assert_eq!(item.mime.as_deref(), Some(raw.as_slice()));
     assert_eq!(item.props.child_text("IsDraft"), Some("false"));
@@ -1304,4 +1296,41 @@ async fn many_writes_share_multi_item_requests() {
         ]
     );
     assert!(server.item(in_trash).is_none() && server.item(&moved[1]).is_none());
+}
+
+/// Regression (R15 review): tags never fail the copy. When Exchange refuses
+/// the categories, the item it created is still the answer, without them.
+#[tokio::test]
+async fn an_append_whose_categories_are_refused_is_still_done() {
+    let server = MockEwsServer::start().await.unwrap();
+    let engine = engine(&server);
+    server.inject(InjectedFault {
+        operation: Some("UpdateItem".into()),
+        kind: FaultKind::ResponseCode("ErrorInvalidPropertyValue".into()),
+        times: 5,
+    });
+    let raw = b"From: ada@corp.example\r\nTo: bob@corp.example\r\nSubject: Refused\r\nMessage-ID: <refused-1@corp.example>\r\n\r\nText\r\n".to_vec();
+    let (_, appended) = nail_testkit::exchange::append_to(
+        &engine,
+        "sentitems",
+        &raw,
+        Flags::default(),
+        &["Receipts"],
+    )
+    .await;
+    let item = server.item(&appended).unwrap();
+    assert_eq!(item.mime.as_deref(), Some(raw.as_slice()));
+    assert!(
+        item.props
+            .child("Categories")
+            .is_none_or(|c| c.children.is_empty()),
+        "the refused categories are left out"
+    );
+    assert_eq!(
+        server
+            .items_in(&server.folder_id(None, "sentitems").unwrap())
+            .len(),
+        1,
+        "one copy"
+    );
 }

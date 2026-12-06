@@ -552,22 +552,13 @@ async fn appends_are_idempotent() {
         "Draft",
         "draft.9@contoso.example",
     );
-    let append = RemoteWrite::Append {
-        folder: drafts.clone(),
-        raw: message.clone(),
-        flags: Flags {
-            seen: true,
-            flagged: true,
-            ..Flags::default()
-        },
-        tags: vec!["Receipts".into()],
+    let flags = Flags {
+        seen: true,
+        flagged: true,
+        ..Flags::default()
     };
-    let WriteOutcome::Done {
-        remote_id: Some(id),
-    } = engine.write(None, &append).await.unwrap()
-    else {
-        panic!("append answers the id");
-    };
+    let (append, id) =
+        nail_testkit::exchange::append_to(&engine, &drafts, &message, flags, &["Receipts"]).await;
     let stored = server.message(None, &id).unwrap();
     assert_eq!(stored.raw, message);
     assert!(stored.is_read && stored.flag == "flagged" && stored.is_draft);
@@ -2223,4 +2214,32 @@ async fn many_writes_share_batch_calls() {
     assert_eq!(gone[0], Ok(WriteOutcome::Done { remote_id: None }));
     assert_eq!(gone[1], Ok(WriteOutcome::Gone));
     assert!(server.message(None, &inbox[0]).is_none());
+}
+
+/// Regression (R15 review): tags never fail the copy. When Graph refuses
+/// the categories, the message it created is still the answer, without
+/// them, and a replay finds that one copy.
+#[tokio::test]
+async fn an_append_whose_categories_are_refused_is_still_done() {
+    let (server, engine) = demo().await;
+    let drafts = server.folder_id(None, "drafts");
+    server.with_mailbox(None, |mb, _| mb.refuse_message_categories = true);
+    let message = raw(
+        "ada@contoso.example",
+        "bob@contoso.example",
+        "Refused",
+        "refused.1@contoso.example",
+    );
+    let (_, id) = nail_testkit::exchange::append_to(
+        &engine,
+        &drafts,
+        &message,
+        Flags::default(),
+        &["Receipts"],
+    )
+    .await;
+    let stored = server.message(None, &id).unwrap();
+    assert_eq!(stored.raw, message);
+    assert!(stored.categories.is_empty(), "{:?}", stored.categories);
+    assert_eq!(server.messages_in(None, "drafts").len(), 1);
 }

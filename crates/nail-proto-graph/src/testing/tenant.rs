@@ -242,6 +242,9 @@ pub struct Mailbox {
     pub messages: BTreeMap<String, MockMessage>,
     /// Master categories.
     pub categories: Vec<Value>,
+    /// A `PATCH` that sets a message's categories is answered `400` (a
+    /// mailbox that refuses them).
+    pub refuse_message_categories: bool,
     /// `automaticRepliesSetting`.
     pub automatic_replies: Value,
     /// Inbox rules.
@@ -356,6 +359,7 @@ impl Mailbox {
             folders,
             messages: BTreeMap::new(),
             categories: Vec::new(),
+            refuse_message_categories: false,
             automatic_replies: json!({"status": "disabled", "externalAudience": "all",
                 "internalReplyMessage": "", "externalReplyMessage": "",
                 "scheduledStartDateTime": {"dateTime": "2026-10-01T00:00:00.0000000", "timeZone": "UTC"},

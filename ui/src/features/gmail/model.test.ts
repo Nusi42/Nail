@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { GmailLabel } from "../../api/generated";
+import { GMAIL_INCOMING_SERVER } from "../../api/generated/constants";
 import {
   categoryLabel,
+  gmailIncoming,
   categoryOfQuery,
   categoryQuery,
   isWithin,
@@ -115,5 +117,21 @@ describe("gmail model", () => {
     for (const rule of rules) {
       expect(() => sheet.insertRule(rule, sheet.cssRules.length), rule).not.toThrow();
     }
+  });
+});
+
+describe("gmailIncoming", () => {
+  it("is the core's Gmail API server with the address as the username", () => {
+    const incoming = gmailIncoming("ada@x.example");
+    expect(incoming).toEqual({
+      ...GMAIL_INCOMING_SERVER,
+      server: {
+        ...GMAIL_INCOMING_SERVER.server,
+        auth: { ...GMAIL_INCOMING_SERVER.server.auth, username: "ada@x.example" },
+      },
+    });
+    expect(incoming.server.auth).toMatchObject({ method: "oauth2", provider: "google" });
+    expect(GMAIL_INCOMING_SERVER.server.auth.username).toBe("");
+    expect(gmailIncoming("bob@x.example").options).not.toBe(incoming.options);
   });
 });

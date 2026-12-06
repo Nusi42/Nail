@@ -63,11 +63,7 @@ pub fn tag_color<C: CategoryLike>(master: &[C], tag: &str) -> Option<&'static st
     find(master, tag).and_then(|c| c.color().rgb())
 }
 
-/// Whether a tag can be written as a category: a valid category name and
-/// not an IMAP-style system keyword (`$Junk`, `\Seen`).
-pub fn is_category_name(tag: &str) -> bool {
-    !tag.starts_with(['$', '\\']) && ExchangeCategorySettings::named(tag).issues().is_empty()
-}
+pub use nail_api::exchange::is_category_name;
 
 /// The categories to write for a message's tags: valid names only,
 /// case-insensitive duplicates dropped (the first spelling wins).

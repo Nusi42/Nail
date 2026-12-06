@@ -44,6 +44,7 @@
   "INVITATION_RESPONSE_VALUES": ["accept","tentative","decline"],
   "DEFAULT_PORTS": {"ews":{"implicit":443,"plaintext":80,"starttls":80},"gmail":{"implicit":443,"plaintext":80,"starttls":80},"graph":{"implicit":443,"plaintext":80,"starttls":80},"imap":{"implicit":993,"plaintext":143,"starttls":143},"pop3":{"implicit":995,"plaintext":110,"starttls":110},"smtp":{"implicit":465,"plaintext":587,"starttls":587}},
   "GMAIL_API_HOST": "gmail.googleapis.com",
+  "GMAIL_INCOMING_SERVER": {"protocol":"gmail","server":{"host":"gmail.googleapis.com","port":443,"tls":"implicit","auth":{"method":"oauth2","username":"","provider":"google","secret":null,"mechanism":null}},"options":{"poll_interval_secs":null,"max_poll_interval_secs":null}},
   "MAX_MAIL_ACTION_TARGETS": 4096,
   "PERMANENT_DELETE_ROLES": ["trash","junk"],
   "MAIL_UNDO_SECS": 3600,

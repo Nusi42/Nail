@@ -2508,8 +2508,18 @@ waited 5 s and `DuplicateTheme` took up to 4 s under load (sweep-step deadline).
 *Status (integration):* done. Follow-ups in `docs/backlog.md`: tags on moves inside one Exchange account and on rule
 copies into Gmail / Exchange; the extra Exchange folder listing while no Snoozed folder record exists; inbox before
 the first full pass; a shared `invalidateWhileLoading` for every event-driven invalidation (and the groups field
-nit, `DuplicateTheme` latency); the settings save under load and specs still opening with a 5 s wait; one
-timeout of the updated meeting request in `tests/scheduling.rs` (not reproduced in 16 loaded runs).
+nit); the settings save under load and specs still opening with a 5 s wait; one timeout of the updated meeting
+request in `tests/scheduling.rs` (not reproduced in 16 loaded runs).
+
+*Status (review fixes):* done. Carried tags never fail a copy or move: an IMAP `APPEND` the server refuses with
+the keywords is sent again without them, and Gmail labels or Exchange categories that are refused are logged
+while the copy stands (mock tests that refuse each). `carried_tags` uses each target's own name rule
+(`gmail::is_label_name`, `exchange::is_category_name`). The Gmail API incoming server has one definition
+(`gmail::incoming_server`, generated as `GMAIL_INCOMING_SERVER`). `DuplicateTheme` was slow because every theme
+write re-checked all built-in themes; the catalog checks them once (145 ms to 38 ms in debug); the sweep's
+theme step keeps its sweep-step deadline (recorded decision, ADR 0283 §7). The calendar list scrolls instead of drawing over "Due this week", an
+Exchange group shows no "Add to …" menu, the setup's proposals stay unmarked beside an edited protocol, and e2e
+`icalTime(…, "local")` uses the local wall-clock time.
 
 ## 11. Later milestones (outline; each gets a detailed section before it starts)
 

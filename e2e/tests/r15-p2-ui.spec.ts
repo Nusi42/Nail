@@ -13,9 +13,12 @@ import { DEMO_MULTI_CONVERSATIONS, openMail, runFromPalette } from "../support/v
  * `nail serve --seed demo-multi`:
  *
  * - the account setup's server editor offers the Gmail API for every new
- *   account, also one whose discovery proposed only IMAP / POP3;
- * - the calendar list names an Exchange account's group and its "Add to …"
- *   button after the account;
+ *   account, also one whose discovery proposed only IMAP / POP3, and then
+ *   marks none of those proposals as the choice;
+ * - the calendar list names an Exchange account's group after the account,
+ *   offers no "Add to …" menu there (nothing new can be made in it), and
+ *   scrolls the calendars instead of drawing them over the tasks due this
+ *   week;
  * - a contact card's recent mail shows mail that arrived while the card was
  *   still loading (the e2e flake under load, ADR 0281 §7).
  */
@@ -48,23 +51,38 @@ test("the server editor offers the Gmail API for a new account discovery did not
   await expect(dialog.getByRole("combobox", { name: "Sign-in method" })).toHaveValue(
     "oauth2:google",
   );
+  // No IMAP / POP3 proposal stays marked as the choice beside the Gmail API.
+  await expect(dialog.getByRole("radio", { checked: true })).toHaveCount(0);
 
   // Back to IMAP: the discovered IMAP server again.
   await protocol.selectOption({ label: "IMAP" });
   await expect(incoming.getByRole("textbox", { name: "Server" })).toHaveValue("127.0.0.1");
   await expect(dialog.getByRole("group", { name: "Outgoing mail" })).toBeVisible();
+  await expect(dialog.getByRole("radio", { checked: true })).toHaveAccessibleName(/IMAP/);
 });
 
-test("the calendar list names the Exchange account's group and its Add to button", async ({
+test("the calendar list names the Exchange account's group and scrolls its calendars", async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
   await openMail(page, server.url, { rows: DEMO_MULTI_CONVERSATIONS });
   await enableContoso(page);
   const calendar = await openCalendar(page);
   const group = calendar.locator('[data-part="calendar-list.source"][data-source^="exchange:"]');
   await expect(group).toHaveCount(1, { timeout: 30_000 });
   await expect(group.locator('[data-part="calendar-list.source.name"]')).toHaveText("Contoso");
-  await expect(group.getByRole("button", { name: "Add to Contoso", exact: true })).toBeVisible();
+  await expect(group.getByRole("button", { name: "Add to Contoso", exact: true })).toHaveCount(0);
+  // The list scrolls in its own row: its last calendar, scrolled to, ends
+  // above the tasks due this week instead of being drawn over them.
+  const list = calendar.locator('[data-part="calendar-list"]');
+  expect(await list.evaluate((el) => getComputedStyle(el).overflowY)).toBe("auto");
+  const last = list.locator('[data-part="calendar-list.item"]').last();
+  await last.scrollIntoViewIfNeeded();
+  const lastBottom = await last.evaluate((el) => el.getBoundingClientRect().bottom);
+  const dueTop = await calendar
+    .locator('[data-part="due-tasks"]')
+    .evaluate((el) => el.getBoundingClientRect().top);
+  expect(lastBottom).toBeLessThanOrEqual(dueTop + 1);
 });
 
 test("recent mail that arrives while the contact card still loads shows up", async ({ page }) => {

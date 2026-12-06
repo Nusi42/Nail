@@ -135,8 +135,9 @@ pub enum TagTarget {
 /// (ASCII case-insensitively, the first spelling wins), in order, as the
 /// target can store them: an IMAP target only takes valid keywords
 /// ([`is_imap_keyword`]) and none where it keeps only the keywords it
-/// listed (`keeps_keywords: Some(false)`); a Gmail target no name of a
-/// system label (`gmail::system::ALL`).
+/// listed (`keeps_keywords: Some(false)`); a Gmail target only valid label
+/// names ([`crate::gmail::is_label_name`]); an Exchange target only valid
+/// category names ([`crate::exchange::is_category_name`]).
 pub fn carried_tags<I, S>(keywords: I, target: TagTarget) -> Vec<String>
 where
     I: IntoIterator<Item = S>,
@@ -154,13 +155,8 @@ where
         let tag = tag.as_ref();
         let storable = match target {
             TagTarget::Imap { .. } => is_imap_keyword(tag),
-            TagTarget::Gmail => {
-                !tag.trim().is_empty()
-                    && !crate::gmail::system::ALL
-                        .iter()
-                        .any(|system| system.eq_ignore_ascii_case(tag))
-            }
-            TagTarget::Exchange => !tag.trim().is_empty(),
+            TagTarget::Gmail => crate::gmail::is_label_name(tag),
+            TagTarget::Exchange => crate::exchange::is_category_name(tag),
         };
         if storable && !out.iter().any(|t| t.eq_ignore_ascii_case(tag)) {
             out.push(tag.to_owned());
@@ -251,6 +247,31 @@ mod tests {
             carried_tags(keywords, TagTarget::Exchange),
             ["two words", "inbox", "Starred", "Team"]
         );
+    }
+
+    /// Regression (R15 review): the carried tags follow the targets' own
+    /// name rules, so a move never carries a tag the target refuses when it
+    /// is set there directly.
+    #[test]
+    fn carried_tags_use_the_targets_own_name_rules() {
+        let long = "x".repeat(300);
+        let keywords = ["$label1", "a,b", "a;b", "a//b", "/top", long.as_str(), "ok"];
+        let exchange = carried_tags(keywords, TagTarget::Exchange);
+        assert_eq!(exchange, ["a//b", "/top", "ok"]);
+        let gmail = carried_tags(keywords, TagTarget::Gmail);
+        assert_eq!(gmail, ["$label1", "a,b", "a;b", "ok"]);
+        for tag in keywords {
+            assert_eq!(
+                exchange.iter().any(|t| t == tag),
+                crate::exchange::is_category_name(tag),
+                "{tag}"
+            );
+            assert_eq!(
+                gmail.iter().any(|t| t == tag),
+                crate::gmail::is_label_name(tag),
+                "{tag}"
+            );
+        }
     }
 
     #[test]

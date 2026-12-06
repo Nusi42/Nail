@@ -2,6 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import type { DiscoveredAccount, IncomingServer } from "../api/generated";
 import { GMAIL_API_HOST } from "../api/generated/constants";
+import { gmailIncoming } from "../features/gmail/model";
 import { securityDemoBySender } from "../features/security/mock";
 import { createEnv, onPlatform, renderNode, widget, type Env } from "../test/harness";
 import { accountProblems, newIdentity, parseAuthservIds } from "./AccountSettings";
@@ -9,9 +10,9 @@ import {
   accountSignIn,
   configFrom,
   manualCandidate,
+  markedProposal,
   preferredCandidate,
   secretsFor,
-  gmailIncoming,
   withAccountSignIn,
   withSetupProtocol,
 } from "./AccountSetup";
@@ -429,6 +430,12 @@ describe("account-setup", () => {
       outgoing: candidate.outgoing,
     });
     expect(withSetupProtocol(config, "pop3", proposals).incoming).toEqual(pop);
+    // R15 review: the "Settings found" radios mark only a proposal of the
+    // server being edited.
+    expect(markedProposal([candidate], 0, config.incoming)).toBe(0);
+    expect(markedProposal([candidate], 0, unproposed.incoming)).toBe(-1);
+    expect(markedProposal([candidate, ...proposals], 0, gmail.incoming)).toBe(1);
+    expect(markedProposal([], 0, config.incoming)).toBe(-1);
   });
 });
 

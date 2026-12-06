@@ -24,3 +24,9 @@ describe("the compact event editor's date line (R13, ADR 0277)", () => {
     );
   });
 });
+
+describe("the calendar sidebar (R15 review)", () => {
+  it("scrolls a long calendar list in its own row instead of drawing it over the due tasks", () => {
+    expect(PIM_BASE_CSS).toContain('[data-part="calendar-list"] { overflow-y: auto; }');
+  });
+});

@@ -10,9 +10,8 @@
  * calls it from `createMockData`; tests call it themselves).
  */
 import type { GmailCategory, GmailLabel, Identity, MessageSummary } from "../../api/generated";
-import { GMAIL_API_HOST } from "../../api/generated/constants";
 import { mockBody, type MockData } from "../../api/mockData";
-import { categoryLabel, CATEGORIES } from "./model";
+import { categoryLabel, CATEGORIES, gmailIncoming } from "./model";
 
 export const GMAIL_ACCOUNT = "acc-gmail";
 export const GMAIL_EMAIL = "ada.lovelace@gmail.example";
@@ -176,22 +175,7 @@ export function seedGmailDemo(data: MockData, options: { now?: number } = {}): v
     name: "Gmail",
     email: GMAIL_EMAIL,
     enabled: true,
-    incoming: {
-      protocol: "gmail",
-      server: {
-        host: GMAIL_API_HOST,
-        port: 443,
-        tls: "implicit",
-        auth: {
-          method: "oauth2",
-          username: GMAIL_EMAIL,
-          provider: "google",
-          secret: null,
-          mechanism: null,
-        },
-      },
-      options: { poll_interval_secs: null, max_poll_interval_secs: null },
-    },
+    incoming: gmailIncoming(GMAIL_EMAIL),
     outgoing: null,
     identities: [identity],
     sync: { bodies: null, folders: [] },

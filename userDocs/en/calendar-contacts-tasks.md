@@ -454,8 +454,10 @@ reminders), hides or shows it, picks a colour, and removes it (a
 subscription is unsubscribed; Nail asks first). The **+** next to a group
 creates a **New calendar** or **New task list** there (on this computer and
 on CalDAV servers), or adds a **New subscription…**, and opens **Calendars
-and address books…** and **Import…**. The same is in **Settings → Calendar &
-contacts**. Closing **Settings…**, **New calendar** or **New task list** with
+and address books…** and **Import…**. An Exchange account's group has no
+**+**: Nail cannot create calendars there. When the list is longer than the
+sidebar, it scrolls above the tasks due this week. The same is in
+**Settings → Calendar & contacts**. Closing **Settings…**, **New calendar** or **New task list** with
 ×, `Esc` or **Cancel** after changing something asks **Save changes to
 “…”?** first.
 

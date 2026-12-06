@@ -67,6 +67,7 @@ import type { HeaderDetail } from "./HeaderDetail";
 import type { HistoryScope } from "./HistoryScope";
 import type { ImportCollectionKind } from "./ImportCollectionKind";
 import type { ImportFormat } from "./ImportFormat";
+import type { IncomingServer } from "./IncomingServer";
 import type { InferenceClassification } from "./InferenceClassification";
 import type { InstallKind } from "./InstallKind";
 import type { InstallScope } from "./InstallScope";
@@ -303,6 +304,9 @@ export const DEFAULT_PORTS = {"ews":{"implicit":443,"plaintext":80,"starttls":80
 
 /** The Gmail API's host (`gmail::GMAIL_API_HOST`): the server editor offers it for every new IMAP / POP3 account (R15, ADR 0281). */
 export const GMAIL_API_HOST = "gmail.googleapis.com" as const;
+
+/** The Gmail API incoming server of a new account (`gmail::incoming_server`, as discovery proposes it) with an empty username: the UI fills in the address (R15, ADR 0281). */
+export const GMAIL_INCOMING_SERVER = {"protocol":"gmail","server":{"host":"gmail.googleapis.com","port":443,"tls":"implicit","auth":{"method":"oauth2","username":"","provider":"google","secret":null,"mechanism":null}},"options":{"poll_interval_secs":null,"max_poll_interval_secs":null}} as const satisfies Extract<IncomingServer, { protocol: "gmail" }>;
 
 /** Most rows one `ApplyMailAction` / `ResolveMailTargets` may name one by one (`explicit_target_count`; a whole list is one `list` target). */
 export const MAX_MAIL_ACTION_TARGETS = 4096 as const;

@@ -241,7 +241,7 @@ describe("calendar list widget", () => {
     );
   });
 
-  it("names an Exchange group and its Add to button after the account when no source names it", async () => {
+  it("names an Exchange group after the account when no source names it, with no Add to button", async () => {
     const env = createEnv();
     const account = must(env.transport.data.accountsConfig.accounts[0]);
     // The core lists no source for the account's calendars (before R15, ADR 0281).
@@ -250,7 +250,9 @@ describe("calendar list widget", () => {
     );
     renderNode(widget("calendar-list"), env);
     const label = account.name || account.email;
-    expect(await screen.findByRole("button", { name: `Add to ${label}` })).toBeVisible();
+    expect(await screen.findByRole("heading", { level: 3, name: label })).toBeVisible();
+    // Nothing new can be made in an Exchange account here (R15 review).
+    expect(screen.queryByRole("button", { name: `Add to ${label}` })).toBeNull();
     const group = must(
       document.querySelector(
         `[data-part="calendar-list.source"][data-source="exchange:${account.id}"]`,

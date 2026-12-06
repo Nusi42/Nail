@@ -242,6 +242,9 @@ pub(crate) struct Control {
     /// `SELECT` / `EXAMINE` with a `(CONDSTORE)` / `(QRESYNC …)` parameter
     /// is answered `BAD` although the server advertises the extension.
     refuse_select_parameters: std::sync::atomic::AtomicBool,
+    /// `APPEND` with a keyword in its flag list is answered `NO` (a server
+    /// that keeps no keywords and says so on upload).
+    refuse_append_keywords: std::sync::atomic::AtomicBool,
     /// What `SELECT` lists in `PERMANENTFLAGS`.
     permanent_flags: Mutex<PermanentFlags>,
     /// Delay before answering commands (all, or one upper-case name).
@@ -318,6 +321,10 @@ impl Control {
 
     pub(crate) fn refuses_select_parameters(&self) -> bool {
         self.refuse_select_parameters.load(Ordering::SeqCst)
+    }
+
+    pub(crate) fn refuses_append_keywords(&self) -> bool {
+        self.refuse_append_keywords.load(Ordering::SeqCst)
     }
 
     pub(crate) fn delay_for(&self, command: &str) -> Option<Duration> {
@@ -491,6 +498,14 @@ impl MockImapServer {
     pub fn refuse_select_parameters(&self, refuse: bool) {
         self.control
             .refuse_select_parameters
+            .store(refuse, Ordering::SeqCst);
+    }
+
+    /// A server that refuses keywords on upload: from now on an `APPEND`
+    /// whose flag list holds a keyword is answered `NO [CANNOT]`.
+    pub fn refuse_append_keywords(&self, refuse: bool) {
+        self.control
+            .refuse_append_keywords
             .store(refuse, Ordering::SeqCst);
     }
 

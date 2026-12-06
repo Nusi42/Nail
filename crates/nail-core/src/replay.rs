@@ -33,7 +33,7 @@ use std::sync::Arc;
 use nail_api::engine::{BoxFuture, EngineError};
 use nail_api::keywords::{TagTarget, carried_tags};
 use nail_api::{AccountId, ErrorCode, Event, Folder, IncomingServer, MessageId};
-use nail_proto_imap::{Flag, ImapClient, MessageFlags};
+use nail_proto_imap::{Flag, ImapClient, ImapError, MessageFlags};
 use nail_store::{
     MessageSource, OpError, Operation, QueuedOp, ReplayOutcome, ReplayPolicy, ReplayReport,
     Replayer,
@@ -574,6 +574,15 @@ pub(crate) async fn stored_raw(
         .map_err(store_error)
 }
 
+/// The flags of an `APPEND`: with the carried tags as keywords, and the
+/// same without them for a server that refuses those keywords (R15).
+struct AppendFlags {
+    /// The system flags and the carried tags.
+    with_tags: Vec<Flag>,
+    /// The system flags only.
+    without_tags: Vec<Flag>,
+}
+
 /// The raw bytes and flags of a local message, for an `APPEND` into
 /// `target`; `None` when the row is gone. The flags are its system flags
 /// and the tags it takes along as keywords (R15, ADR 0281,
@@ -582,7 +591,7 @@ async fn raw_message(
     service: &Service,
     message: &MessageId,
     target: &Folder,
-) -> Result<Option<(Vec<u8>, Vec<Flag>)>, EngineError> {
+) -> Result<Option<(Vec<u8>, AppendFlags)>, EngineError> {
     let (id, folder) = (message.clone(), target.id.clone());
     let blobs = service.blobs().clone();
     let found = service
@@ -613,13 +622,24 @@ async fn raw_message(
     // The system flags, `\Draft` included (R14): Nail's copy of a saved
     // draft must stay a draft on the server, for other clients and for
     // `EditDraftMessage` after the next sync.
-    let imap_flags = MessageFlags {
+    let without_tags = MessageFlags {
+        flags,
+        ..MessageFlags::default()
+    }
+    .to_imap();
+    let with_tags = MessageFlags {
         flags,
         keywords,
         ..MessageFlags::default()
     }
     .to_imap();
-    Ok(Some((raw, imap_flags)))
+    Ok(Some((
+        raw,
+        AppendFlags {
+            with_tags,
+            without_tags,
+        },
+    )))
 }
 
 /// Files a local message in `target` on `client` (`APPEND`) and returns
@@ -629,13 +649,17 @@ async fn raw_message(
 /// filed it already (the process stopped, or a later step failed before
 /// the operation was updated), the folder is searched for its Message-ID
 /// first, and a copy that is there is not appended again.
+///
+/// Tags never fail the copy (R15, ADR 0281): when the server refuses the
+/// `APPEND` with the carried tags (`NO` / `BAD`), it is sent once more
+/// without them.
 async fn append_once(
     client: &mut ImapClient,
     op: &QueuedOp,
     target: &Folder,
     header_message_id: Option<&str>,
     raw: &[u8],
-    flags: &[Flag],
+    flags: &AppendFlags,
 ) -> Result<(Option<u32>, Option<u32>), EngineError> {
     if op.attempts > 1
         && let Some(header) = header_message_id
@@ -647,7 +671,25 @@ async fn append_once(
             return Ok((Some(*uid), Some(status.uid_validity)));
         }
     }
-    let result = client.append(&target.path, raw, flags, None).await?;
+    let result = match client
+        .append(&target.path, raw, &flags.with_tags, None)
+        .await
+    {
+        Err(err @ (ImapError::No(_) | ImapError::Protocol(_)))
+            if flags.with_tags != flags.without_tags =>
+        {
+            tracing::info!(
+                op = %op.id,
+                folder = %target.path,
+                %err,
+                "the server refused the carried tags; filing the copy without them"
+            );
+            client
+                .append(&target.path, raw, &flags.without_tags, None)
+                .await?
+        }
+        other => other?,
+    };
     Ok((result.uid, result.uid_validity))
 }
 
