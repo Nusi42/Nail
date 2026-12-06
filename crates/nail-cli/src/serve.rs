@@ -369,7 +369,8 @@ impl TestControl for DemoControl {
 /// The UI directory: `--ui-dir`, else `$NAIL_UI_DIR`, else `ui` next to the
 /// executable, else `ui` in its parent directory (the installed and
 /// portable layouts: `<Nail>\bin\nail.exe` beside `<Nail>\ui`), else the
-/// repository's `ui/dist` (development builds). Candidates without an
+/// repository's `ui/dist` (development builds only,
+/// `nail_build_info::dev_ui_dist`). Candidates without an
 /// `index.html` are skipped (except an explicit `--ui-dir`, which is used
 /// as given).
 pub(crate) fn resolve_ui_dir(
@@ -383,11 +384,10 @@ pub(crate) fn resolve_ui_dir(
     let exe_dir = exe.and_then(Path::parent);
     let beside_exe = exe_dir.map(|dir| dir.join("ui"));
     let install_root = exe_dir.and_then(Path::parent).map(|dir| dir.join("ui"));
-    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ui/dist");
     env.into_iter()
         .chain(beside_exe)
         .chain(install_root)
-        .chain(std::iter::once(repo))
+        .chain(nail_build_info::dev_ui_dist())
         .find(|dir| dir.join("index.html").is_file())
 }
 

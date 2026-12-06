@@ -78,6 +78,8 @@ printing HTML mail as you see it.
   too, the question says that Save also creates the new group.
 - **Command keys in the palette** — Windows and Linux no longer show
   Win+A for **Select all in list**: that key never reaches Nail there.
+- **No folder paths in the release files** — Nail's program files no
+  longer contain the folder paths of the computer they were built on.
 - **Event dates in a narrow editor** — short dates no longer leave a gap
   beside the time zone.
 - **Label windows count the list** — the label and category windows say

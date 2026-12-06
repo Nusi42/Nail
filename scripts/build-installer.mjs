@@ -26,7 +26,9 @@
  * marks the exe with its installer kind) → Authenticode for the files the
  * bundler does not sign (when configured) → `tauri bundle` (NSIS + MSI,
  * update signatures) → offline NSIS variant → portable zip → SBOMs →
- * checksums. The third-party licence list About shows is written first
+ * checksums. The compiler remaps the build machine's folders, and a privacy
+ * scan checks the payload before `tauri bundle` and the artifacts at the end
+ * (ADR 0290). The third-party licence list About shows is written first
  * (scripts/third-party-licences.mjs) and embedded into both binaries.
  *
  * Signing (scripts/lib/sign.mjs): only with NAIL_SIGN_THUMBPRINT; skipped
@@ -68,7 +70,9 @@ import {
   updaterPluginConfig,
   withoutUpdaterSecrets,
 } from "./lib/build.mjs";
+import { releaseCargoEnv, withRustflags } from "./lib/build-paths.mjs";
 import { readJson } from "./lib/json.mjs";
+import { assertReleaseClean } from "./lib/release-scan.mjs";
 import { run } from "./lib/run.mjs";
 import { findSigntool, signingFromEnv, signtoolArgs, tauriSigning } from "./lib/sign.mjs";
 import { devKeyPaths } from "./lib/updater-key.mjs";
@@ -160,8 +164,13 @@ function main() {
 
   // Update key: the release key from the environment, or the local dev key.
   // Only `tauri bundle` gets it (bundleEnv); everything else runs with
-  // buildEnv, which never holds it.
-  const buildEnv = withoutUpdaterSecrets({ ...process.env, CARGO_TARGET_DIR: targetDir });
+  // buildEnv, which never holds it. buildEnv also remaps the build machine's
+  // folders in the compiler (ADR 0290): no home, checkout or toolchain path
+  // in a shipped binary. Only through the environment, so no log shows them.
+  const buildEnv = releaseCargoEnv(
+    withoutUpdaterSecrets({ ...process.env, CARGO_TARGET_DIR: targetDir }),
+    { repoRoot, buildDirs: [base, targetDir] },
+  );
   /** @type {NodeJS.ProcessEnv} */
   const bundleEnv = bundlerKeyEnv({ ...process.env, CARGO_TARGET_DIR: targetDir });
   /** @type {{ pubkey: string } | null} */
@@ -208,21 +217,23 @@ function main() {
   bundleEnv[LICENCES_ENV] = licences.file;
   console.log(`Third-party licences: ${String(licences.packages)} packages`);
 
+  const uiDir = path.join(repoRoot, "ui", "dist");
   if (!options.skipUi) run("npm", ["run", "build", "-w", "ui"], { env: buildEnv });
-  if (!existsSync(path.join(repoRoot, "ui", "dist", "index.html"))) {
+  if (!existsSync(path.join(uiDir, "index.html"))) {
     throw new Error("ui/dist is missing; run without --skip-ui");
   }
 
   // The CLI and the MAPI DLLs, with the C runtime linked statically (their
   // own target directory: the flag changes every crate's fingerprint).
   const staticTarget = path.join(targetDir, "static-crt");
-  const rustflags = [process.env.RUSTFLAGS, "-C target-feature=+crt-static"]
-    .filter(Boolean)
-    .join(" ");
+  const staticEnv = {
+    ...withRustflags(buildEnv, ["-C", "target-feature=+crt-static"]),
+    CARGO_TARGET_DIR: staticTarget,
+  };
   /** @param {string[]} args */
   const cargoStatic = (args) => {
     run("cargo", ["build", "--release", ...locked, ...args, "--target-dir", staticTarget], {
-      env: { ...buildEnv, CARGO_TARGET_DIR: staticTarget, RUSTFLAGS: rustflags },
+      env: staticEnv,
       shell: false,
     });
   };
@@ -287,6 +298,12 @@ function main() {
   mkdirSync(path.dirname(portableExe), { recursive: true });
   copyFileSync(appExe, portableExe);
   sign(portableExe);
+  // The privacy scan (ADR 0290) of every file the installer and the portable
+  // zip carry, before they are compressed.
+  assertReleaseClean([appExe, ...(cliExe ? [cliExe] : []), ...Object.values(mapiDlls), uiDir], {
+    repoRoot,
+    what: "the files the installers and the portable zip ship",
+  });
 
   // 2. The installers (+ .sig with an update key).
   run(
@@ -369,7 +386,6 @@ function main() {
     const staging = path.join(targetDir, "portable-staging");
     rmSync(staging, { recursive: true, force: true });
     const root = path.join(staging, "Nail");
-    const uiDir = path.join(repoRoot, "ui", "dist");
     const uiFiles = existsSync(uiDir) ? listFiles(uiDir, readdirSync) : [];
     for (const file of portableLayout({ appExe: portableExe, cliExe, uiDir, uiFiles })) {
       const to = path.join(root, file.to);
@@ -392,6 +408,10 @@ function main() {
   writeFileSync(
     path.join(outDir, names.checksums),
     checksumLines(artifacts.map((name) => ({ name, sha256: sha256(path.join(outDir, name)) }))),
+  );
+  assertReleaseClean(
+    [...artifacts, names.checksums].map((name) => path.join(outDir, name)),
+    { repoRoot, what: "the built artifacts" },
   );
   console.log(`\nArtifacts in ${outDir}:`);
   for (const name of [...artifacts, names.checksums]) console.log(`  ${name}`);

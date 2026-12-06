@@ -272,6 +272,38 @@ pub fn crypto_fixture(kind: CryptoFixtures, file_name: &str) -> Option<Vec<u8>> 
     std::fs::read(crypto_fixture_dir(kind).join(file_name)).ok()
 }
 
+/// The end-to-end test vectors seeded runs use (`nail serve --seed`: the
+/// S/MIME test root and the demo accounts' certificates), embedded: an
+/// installed `nail` has no source tree, and a release binary must not carry
+/// the build machine's folder paths (ADR 0290).
+static DEMO_CRYPTO: &[(CryptoFixtures, &str, &[u8])] = &[
+    (
+        CryptoFixtures::Smime,
+        "root-ca.crt",
+        include_bytes!("../corpus/crypto/smime/root-ca.crt"),
+    ),
+    (
+        CryptoFixtures::Smime,
+        "ada-work.p12",
+        include_bytes!("../corpus/crypto/smime/ada-work.p12"),
+    ),
+    (
+        CryptoFixtures::Smime,
+        "ada-home.p12",
+        include_bytes!("../corpus/crypto/smime/ada-home.p12"),
+    ),
+];
+
+/// The bytes of a test vector seeded runs use, embedded in the binary;
+/// `None` for a file that is not one of them (tests read the others with
+/// [`crypto_fixture`]).
+pub fn demo_crypto_fixture(kind: CryptoFixtures, file_name: &str) -> Option<&'static [u8]> {
+    DEMO_CRYPTO
+        .iter()
+        .find(|(k, name, _)| *k == kind && *name == file_name)
+        .map(|(_, _, bytes)| *bytes)
+}
+
 /// Loads a directory laid out like the corpus: one sub-directory per folder,
 /// `.eml` files inside (sorted by file name), optional `flags.txt`. A
 /// sub-directory named [`CRYPTO_FIXTURE_DIR`] is skipped.
@@ -581,6 +613,22 @@ mod tests {
             .collect();
         assert_eq!(unread, [7], "the 8th message is the unread one");
         assert!(members.last().unwrap().seen, "the newest is read");
+    }
+
+    #[test]
+    fn the_embedded_demo_vectors_are_the_checked_in_files() {
+        for (kind, name, bytes) in DEMO_CRYPTO {
+            assert_eq!(
+                crypto_fixture(*kind, name).as_deref(),
+                Some(*bytes),
+                "{name}"
+            );
+            assert_eq!(demo_crypto_fixture(*kind, name), Some(*bytes));
+        }
+        assert_eq!(
+            demo_crypto_fixture(CryptoFixtures::Smime, "alice.p12"),
+            None
+        );
     }
 
     #[test]

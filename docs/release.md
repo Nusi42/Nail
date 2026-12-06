@@ -77,6 +77,36 @@ user replace the administrator's update policy, the embedded update key,
 or make the MAPI DLL start any program inside other (elevated) programs.
 `build-installer.mjs` never enables them.
 
+## Privacy scan
+
+Release files must not tell where they were built (ADR 0290): no home
+folder, user name, checkout, cargo or rustup folder of the build machine.
+
+- `build-installer.mjs` compiles with `--remap-path-prefix` for those
+  folders (`scripts/lib/build-paths.mjs`; the values are computed at build
+  time and passed only through `CARGO_ENCODED_RUSTFLAGS`, added to any
+  `RUSTFLAGS`; a cargo configuration that sets `rustflags` is refused,
+  because the environment would replace it), and MSVC's C compiler trims
+  the same folders off `__FILE__` (`/d1trimfile` in `_CL_`). Code that ships never embeds
+  `env!("CARGO_MANIFEST_DIR")`: development fallbacks stay under
+  `cfg(debug_assertions)`.
+- The scan (`scripts/lib/release-scan.mjs`) reads every file as bytes, as
+  UTF-8 and as UTF-16LE, zip files entry by entry, and looks for the home
+  folder, cargo home, rustup home, the toolchain sysroot, the build and
+  checkout folders, the OS user name (in a home path, and on its own where
+  it is not part of a longer word; the repository's GitHub account is
+  allowed) and the patterns of the `NAIL_PRIVATE_PATTERNS` file when it is
+  configured. A finding names the file, the offset, the encoding and the
+  kind of value, never the value.
+- `build-installer.mjs` scans the payload (Nail.exe, `bin\nail.exe`, the
+  MAPI DLLs, `ui\`) before `tauri bundle` compresses it, and the artifacts
+  at the end; `release:prepare` scans the release folder (installer,
+  portable zip, SBOMs, checksums, `latest.json`, the release text) before
+  it commits or copies anything. Any finding stops the release.
+- By hand, for a built release folder or file:
+  `npm run release:scan -- .nail-build/release/X.Y.Z` (exit code 1 on a
+  finding).
+
 ## Releasing
 
 Releases are GitHub releases of the public repository (ADR 0203). Two

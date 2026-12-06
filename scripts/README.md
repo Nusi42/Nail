@@ -19,6 +19,7 @@ every work folder.
 | `updater-key.mjs` | create / check the development update key (private half outside the repository) |
 | `release-version.mjs` | the app version (`Cargo.toml` `[workspace.package]`), the next patch version, tag check |
 | `release.mjs` | `npm run release:prepare` / `release:publish`: version, checks, installers, manifests, GitHub release (ADR 0203) |
+| `release-scan.mjs` | `npm run release:scan -- <file or folder>`: the privacy scan of release files (build-machine folders, OS user name, private patterns; zip entries included), also run by `build-installer.mjs` and `release:prepare` (ADR 0290) |
 | `import-signing-cert.ps1` | CI: Authenticode certificate from secrets → `NAIL_SIGN_THUMBPRINT` (skipped without) |
 | `verify-signatures.ps1` | CI: every exe / msi signed and timestamped |
 | `sbom.mjs` | CycloneDX SBOMs only (Rust crates from `cargo metadata`, UI packages from `package-lock.json`) |

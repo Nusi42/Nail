@@ -18,6 +18,10 @@
 //! at the file; [`emit`] copies it into the build script's output folder
 //! and [`third_party_licences!`] embeds it as text (empty without the
 //! variable: development builds carry no list).
+//!
+//! [`dev_ui_dist`]: the repository's UI build as the last place a
+//! development binary looks for its UI files. Release builds carry no path
+//! of the build machine (ADR 0290).
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -54,6 +58,22 @@ macro_rules! build_info {
             cfg!(debug_assertions),
         )
     };
+}
+
+/// The repository's `ui/dist` in a development build (the last place
+/// `nail serve` and the remote UI look for the UI files); `None` in a
+/// release build, which finds them beside its executable and must not
+/// carry the build machine's folder paths (ADR 0290).
+#[must_use]
+pub fn dev_ui_dist() -> Option<PathBuf> {
+    #[cfg(debug_assertions)]
+    {
+        Some(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ui/dist"))
+    }
+    #[cfg(not(debug_assertions))]
+    {
+        None
+    }
 }
 
 /// For a build script: passes the commit and its date to the compiler and
@@ -185,6 +205,18 @@ mod tests {
 
     fn here() -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+    }
+
+    #[test]
+    fn the_ui_build_of_the_repository_is_a_development_fallback_only() {
+        let dist = dev_ui_dist();
+        if cfg!(debug_assertions) {
+            let dist = dist.unwrap();
+            assert!(dist.ends_with("ui/dist"), "{}", dist.display());
+            assert!(here().join("../../ui").is_dir());
+        } else {
+            assert_eq!(dist, None);
+        }
     }
 
     #[test]

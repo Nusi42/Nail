@@ -8,6 +8,19 @@ decisions behind each change are in [`docs/adr/`](docs/adr/).
 
 ## [Unreleased]
 
+### Security — release files without build-machine paths (ADR 0290)
+
+- Release files no longer contain the build machine's folder paths: the
+  release build remaps the home, checkout, build, cargo and rustup folders
+  in the compilers (`--remap-path-prefix`, MSVC `/d1trimfile`;
+  `scripts/lib/build-paths.mjs`),
+  the binaries no longer embed `CARGO_MANIFEST_DIR` (the repository's
+  `ui/dist` is a development fallback only, `nail_build_info::dev_ui_dist`;
+  the demo seeds' S/MIME files are embedded, `demo_crypto_fixture`), and
+  `release:prepare` and `build-installer.mjs` fail when a shipped file holds
+  such a path, the OS user name or a private pattern
+  (`scripts/lib/release-scan.mjs`; by hand: `npm run release:scan`).
+
 ### Fixed — follow-ups that touch data, packages (ADRs 0282, 0283)
 
 - Snoozes survive any stop: `Store::snooze_hidden` and `apply_mail_batch_part`

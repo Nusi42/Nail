@@ -897,7 +897,9 @@ scripts/               build-installer.mjs (NSIS + MSI, --arch / --offline-webvi
                        release.mjs (release:prepare / release:publish; lib/release.mjs, lib/version.mjs: the one
                        version and repository, lib/run.mjs; ADR 0203), import-signing-cert.ps1 / verify-signatures.ps1, lib/ (minisign, sign, winget, …; M4b
                        ADR 0089), check-socket-binds.mjs (ADR 0057), check-private.mjs + lib/private-patterns.mjs
-                       (private-data guard, ADR 0192), test/ (node:test);
+                       (private-data guard, ADR 0192), release-scan.mjs + lib/release-scan.mjs + lib/build-paths.mjs
+                       (build-machine paths remapped in release builds, privacy scan of release files, ADR 0290),
+                       test/ (node:test);
                        interop/ = separate Cargo workspace (copy the root Cargo.lock in first) (ADR 0040);
                        dev.mjs + tauri.mjs + lib/dev-port.mjs (free dev-server port, Tauri devUrl override);
                        stress.mjs + lib/stress.mjs (a test command in parallel copies, round after round, under
@@ -2130,3 +2132,15 @@ The contract, integration and review notes of each wave, in short; the ADRs name
   fetch before invalidating (the PIM event handler). e2e helpers: `support/slowCore.ts` `slowAnswers` (hold the
   core's answer to a request), `support/mailArrival.ts` `waitUntilWorkWatches` / `deliverFromGrace`, `support/pim.ts`
   `recentMailButton`.
+
+### Release paths
+
+- ADR 0290: release builds remap the build machine's folders in the compiler (`scripts/lib/build-paths.mjs`
+  `buildPaths` / `releaseCargoEnv`: home, cargo home, rustup home, toolchain sysroot, build folders, checkout →
+  `~`, `cargo`, `rustup`, `rust`, `build`, `nail`; through `CARGO_ENCODED_RUSTFLAGS`, added to `RUSTFLAGS`;
+  cargo configuration with `rustflags` is refused; C code: `msvcTrimOptions`, `/d1trimfile` in `_CL_`). No `CARGO_MANIFEST_DIR` in code that ships:
+  `nail_build_info::dev_ui_dist` (debug builds only) is the UI fallback of `nail serve` and the remote UI;
+  `nail_testkit::demo_crypto_fixture` embeds the S/MIME files the demo seeds use. `scripts/lib/release-scan.mjs`
+  scans shipped files (UTF-8 and UTF-16LE, zip entries) for those folders, the OS user name and the private patterns;
+  `build-installer.mjs` scans the payload before `tauri bundle` and the artifacts, `release:prepare` the release
+  folder before it commits or copies; `npm run release:scan -- <path>` by hand.

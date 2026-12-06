@@ -13,7 +13,9 @@
  * alert, `cargo deny` advisories, `npm audit --omit=dev`), builds the x64 NSIS installer and the portable
  * zip with update signatures, writes the update manifest `latest.json` (every
  * signature checked against packaging/updater/release.pub) and the GitHub
- * release's text, then commits `chore(release): release X.Y.Z` and writes
+ * release's text, scans every file it publishes for the build machine's
+ * folders, user name and private patterns (ADR 0290), then commits
+ * `chore(release): release X.Y.Z` and writes
  * `<build dir>/release/X.Y.Z/release.json`; with `NAIL_RELEASES_DIR` set
  * (environment, `.env.local` or the master's `.env.local`) it copies that
  * folder to `<NAIL_RELEASES_DIR>/X.Y.Z/`. The update key comes from
@@ -42,6 +44,7 @@ import { forEachArg } from "./lib/args.mjs";
 import { buildBase, withoutUpdaterSecrets } from "./lib/build.mjs";
 import { ensureCargoJobs } from "./lib/cargo.mjs";
 import { readJson } from "./lib/json.mjs";
+import { assertReleaseClean } from "./lib/release-scan.mjs";
 import { confirm, repoRoot, runMain } from "./lib/program.mjs";
 import {
   ADVISORY_CHECKS,
@@ -246,17 +249,24 @@ function prepare(argv) {
       // the bundler.
       { env: key.env, shell: false },
     );
+    const updates = path.join(dir, "updates");
     const manifest = writeUpdateManifest({
       version,
       artifacts: [artifacts],
       downloadBase: downloadBase(repo, version),
-      out: path.join(dir, "updates"),
+      out: updates,
       notes: updateNotes(section, page),
       pubDate: new Date().toISOString(),
       publicKey: key.publicKey,
     });
     const notes = path.join(dir, "notes.md");
     writeFileSync(notes, githubNotes(section, repo, version));
+    // Everything that is published, before anything is copied or committed
+    // (ADR 0290; build-installer.mjs scanned the payload before bundling).
+    assertReleaseClean([artifacts, updates, notes], {
+      repoRoot,
+      what: `release ${version}`,
+    });
 
     /** @type {import("./lib/release.mjs").ReleaseRecord} */
     const record = {

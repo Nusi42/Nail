@@ -340,7 +340,8 @@ pub async fn proxy_response(
 /// The UI files the remote UI serves: `NAIL_UI_DIR`, the bundled `ui`
 /// resource, `ui` beside the executable (the portable zip; the installer's
 /// resource directory is the same place), or the repository's `ui/dist`
-/// (development). Candidates without an `index.html` are skipped.
+/// (development builds only, `nail_build_info::dev_ui_dist`). Candidates
+/// without an `index.html` are skipped.
 fn remote_ui_dir(
     env: Option<std::path::PathBuf>,
     resource_dir: Option<std::path::PathBuf>,
@@ -349,9 +350,7 @@ fn remote_ui_dir(
     env.into_iter()
         .chain(resource_dir.map(|d| d.join("ui")))
         .chain(exe.and_then(std::path::Path::parent).map(|d| d.join("ui")))
-        .chain(std::iter::once(
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ui/dist"),
-        ))
+        .chain(nail_build_info::dev_ui_dist())
         .find(|dir| dir.join("index.html").is_file())
 }
 

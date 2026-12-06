@@ -46,8 +46,8 @@ use nail_proto_graph::testing::MockGraphServer;
 use nail_proto_imap::{Credentials, ImapConfig, Security};
 use nail_store::{BlobStore, Store};
 use nail_testkit::{
-    CorpusFolder, CryptoFixtures, MailStore, MockImapConfig, MockImapServer, crypto_fixture,
-    demo_corpus, demo_corpus_with_conversations,
+    CorpusFolder, CryptoFixtures, MailStore, MockImapConfig, MockImapServer, demo_corpus,
+    demo_corpus_with_conversations, demo_crypto_fixture,
 };
 use nail_testkit_net::{
     DnsZone, MockDavConfig, MockDavServer, MockDavUser, MockDnsServer, MockHttpServer,
@@ -146,8 +146,8 @@ impl HttpClient for OfflineKeyLookup {
 
 /// The S/MIME test root of the corpus as the only trust anchor.
 pub fn test_trust_anchors() -> Arc<dyn nail_smime::TrustAnchors> {
-    let roots = crypto_fixture(CryptoFixtures::Smime, "root-ca.crt")
-        .and_then(|der| nail_smime::Cert::parse_many(&der).ok())
+    let roots = demo_crypto_fixture(CryptoFixtures::Smime, "root-ca.crt")
+        .and_then(|der| nail_smime::Cert::parse_many(der).ok())
         .unwrap_or_default();
     Arc::new(nail_smime::FixedTrustAnchors::new(roots))
 }
@@ -1145,10 +1145,10 @@ account "{MULTI_EWS_ID}" email="{MULTI_EWS_EMAIL}" name="Corp" enabled=#false {{
                     }
                     let smime = s.smime();
                     if smime.signer(email, None).is_err()
-                        && let Some(data) = crypto_fixture(CryptoFixtures::Smime, p12)
+                        && let Some(data) = demo_crypto_fixture(CryptoFixtures::Smime, p12)
                     {
                         smime.import_pkcs12(
-                            &data,
+                            data,
                             DEMO_PKCS12_PASSWORD,
                             &SecretProtection::Keychain,
                         )?;

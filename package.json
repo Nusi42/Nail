@@ -36,6 +36,7 @@
     "e2e:only": "npm run test -w e2e",
     "release:prepare": "node scripts/release.mjs prepare",
     "release:publish": "node scripts/release.mjs publish",
+    "release:scan": "node scripts/release-scan.mjs",
     "visual": "node e2e/visual/run-visual.mjs",
     "visual:update": "node e2e/visual/run-visual.mjs --update",
     "readme:media": "node scripts/readme-media.mjs",
