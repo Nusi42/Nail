@@ -1,5 +1,5 @@
 // The build machine's folders and the privacy scan of release files
-// (ADR 0290). Synthetic example values only.
+// (ADR 0284). Synthetic example values only.
 // Run: node --test scripts/test/
 import assert from "node:assert/strict";
 import fs from "node:fs";

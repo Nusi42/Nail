@@ -8,7 +8,7 @@ decisions behind each change are in [`docs/adr/`](docs/adr/).
 
 ## [Unreleased]
 
-### Security — release files without build-machine paths (ADR 0290)
+### Security — release files without build-machine paths (ADR 0284)
 
 - Release files no longer contain the build machine's folder paths: the
   release build remaps the home, checkout, build, cargo and rustup folders

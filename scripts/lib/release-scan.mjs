@@ -1,5 +1,5 @@
 /**
- * The privacy scan of release files (ADR 0290): every shipped file is read
+ * The privacy scan of release files (ADR 0284): every shipped file is read
  * as bytes and searched for the build machine's folders
  * (scripts/lib/build-paths.mjs), the OS user name (inside a path, and on its
  * own where it is not part of a longer word) and the private patterns

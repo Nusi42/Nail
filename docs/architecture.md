@@ -898,7 +898,7 @@ scripts/               build-installer.mjs (NSIS + MSI, --arch / --offline-webvi
                        version and repository, lib/run.mjs; ADR 0203), import-signing-cert.ps1 / verify-signatures.ps1, lib/ (minisign, sign, winget, …; M4b
                        ADR 0089), check-socket-binds.mjs (ADR 0057), check-private.mjs + lib/private-patterns.mjs
                        (private-data guard, ADR 0192), release-scan.mjs + lib/release-scan.mjs + lib/build-paths.mjs
-                       (build-machine paths remapped in release builds, privacy scan of release files, ADR 0290),
+                       (build-machine paths remapped in release builds, privacy scan of release files, ADR 0284),
                        test/ (node:test);
                        interop/ = separate Cargo workspace (copy the root Cargo.lock in first) (ADR 0040);
                        dev.mjs + tauri.mjs + lib/dev-port.mjs (free dev-server port, Tauri devUrl override);
@@ -2135,7 +2135,7 @@ The contract, integration and review notes of each wave, in short; the ADRs name
 
 ### Release paths
 
-- ADR 0290: release builds remap the build machine's folders in the compiler (`scripts/lib/build-paths.mjs`
+- ADR 0284: release builds remap the build machine's folders in the compiler (`scripts/lib/build-paths.mjs`
   `buildPaths` / `releaseCargoEnv`: home, cargo home, rustup home, toolchain sysroot, build folders, checkout →
   `~`, `cargo`, `rustup`, `rust`, `build`, `nail`; through `CARGO_ENCODED_RUSTFLAGS`, added to `RUSTFLAGS`;
   cargo configuration with `rustflags` is refused; C code: `msvcTrimOptions`, `/d1trimfile` in `_CL_`). No `CARGO_MANIFEST_DIR` in code that ships:

@@ -79,7 +79,7 @@ or make the MAPI DLL start any program inside other (elevated) programs.
 
 ## Privacy scan
 
-Release files must not tell where they were built (ADR 0290): no home
+Release files must not tell where they were built (ADR 0284): no home
 folder, user name, checkout, cargo or rustup folder of the build machine.
 
 - `build-installer.mjs` compiles with `--remap-path-prefix` for those

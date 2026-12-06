@@ -28,7 +28,7 @@
  * update signatures) → offline NSIS variant → portable zip → SBOMs →
  * checksums. The compiler remaps the build machine's folders, and a privacy
  * scan checks the payload before `tauri bundle` and the artifacts at the end
- * (ADR 0290). The third-party licence list About shows is written first
+ * (ADR 0284). The third-party licence list About shows is written first
  * (scripts/third-party-licences.mjs) and embedded into both binaries.
  *
  * Signing (scripts/lib/sign.mjs): only with NAIL_SIGN_THUMBPRINT; skipped
@@ -165,7 +165,7 @@ function main() {
   // Update key: the release key from the environment, or the local dev key.
   // Only `tauri bundle` gets it (bundleEnv); everything else runs with
   // buildEnv, which never holds it. buildEnv also remaps the build machine's
-  // folders in the compiler (ADR 0290): no home, checkout or toolchain path
+  // folders in the compiler (ADR 0284): no home, checkout or toolchain path
   // in a shipped binary. Only through the environment, so no log shows them.
   const buildEnv = releaseCargoEnv(
     withoutUpdaterSecrets({ ...process.env, CARGO_TARGET_DIR: targetDir }),
@@ -298,7 +298,7 @@ function main() {
   mkdirSync(path.dirname(portableExe), { recursive: true });
   copyFileSync(appExe, portableExe);
   sign(portableExe);
-  // The privacy scan (ADR 0290) of every file the installer and the portable
+  // The privacy scan (ADR 0284) of every file the installer and the portable
   // zip carry, before they are compressed.
   assertReleaseClean([appExe, ...(cliExe ? [cliExe] : []), ...Object.values(mapiDlls), uiDir], {
     repoRoot,

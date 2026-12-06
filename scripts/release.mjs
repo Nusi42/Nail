@@ -14,7 +14,7 @@
  * zip with update signatures, writes the update manifest `latest.json` (every
  * signature checked against packaging/updater/release.pub) and the GitHub
  * release's text, scans every file it publishes for the build machine's
- * folders, user name and private patterns (ADR 0290), then commits
+ * folders, user name and private patterns (ADR 0284), then commits
  * `chore(release): release X.Y.Z` and writes
  * `<build dir>/release/X.Y.Z/release.json`; with `NAIL_RELEASES_DIR` set
  * (environment, `.env.local` or the master's `.env.local`) it copies that
@@ -262,7 +262,7 @@ function prepare(argv) {
     const notes = path.join(dir, "notes.md");
     writeFileSync(notes, githubNotes(section, repo, version));
     // Everything that is published, before anything is copied or committed
-    // (ADR 0290; build-installer.mjs scanned the payload before bundling).
+    // (ADR 0284; build-installer.mjs scanned the payload before bundling).
     assertReleaseClean([artifacts, updates, notes], {
       repoRoot,
       what: `release ${version}`,

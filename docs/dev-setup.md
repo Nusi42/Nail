@@ -144,7 +144,7 @@ cargo build -p nail-app      # the desktop shell (needs ui/dist)
 | Playwright only (already built) | `npm run e2e:only` |
 | The desktop app for the WebView2 smoke test | `npm run build:desktop` |
 | Installer and release scripts (node:test) | `node --test "scripts/test/*.test.mjs"` |
-| Privacy scan of built release files (ADR 0290; also part of `release:prepare` and `build-installer.mjs`) | `npm run release:scan -- <file or folder>` |
+| Privacy scan of built release files (ADR 0284; also part of `release:prepare` and `build-installer.mjs`) | `npm run release:scan -- <file or folder>` |
 | The Simple MAPI DLL as x86 (32-bit Office) under WOW64 | `cargo test -p nail-mapi --target i686-pc-windows-msvc` (once: `rustup target add i686-pc-windows-msvc`) |
 | Licences, bans, sources, advisories | `cargo deny check` (advisories need the RustSec database from GitHub) |
 | The performance benchmark (M4c, budgets in `e2e/perf/budgets.json`) | `cargo run -p nail-bench --release -- --corpus small` (`standard` = 100k messages; `--tolerant` = shared-machine tolerance 1.5, `--no-check`, `--in-process`, `--work-dir DIR`) |

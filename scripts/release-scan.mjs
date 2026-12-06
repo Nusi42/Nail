@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The privacy scan of release files (ADR 0290, scripts/lib/release-scan.mjs):
+// The privacy scan of release files (ADR 0284, scripts/lib/release-scan.mjs):
 // searches the given files and folders (zip files entry by entry) for this
 // machine's folders, the OS user name and the private patterns, and fails
 // on a finding. Findings name file, offset and kind, never the value.

@@ -1,5 +1,5 @@
 /**
- * The build machine's folders a release must not carry (ADR 0290): the
+ * The build machine's folders a release must not carry (ADR 0284): the
  * home folder, the checkout, the build folder, cargo's and rustup's homes
  * and the toolchain's sysroot. The release build remaps them in rustc
  * (`--remap-path-prefix`) and trims them in MSVC's C compiler

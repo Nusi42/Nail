@@ -1,4 +1,4 @@
-# 0290 — No build-machine paths in release files
+# 0284 — No build-machine paths in release files
 
 Status: accepted (2026-12-06)
 

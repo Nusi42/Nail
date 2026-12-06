@@ -35,7 +35,7 @@ export const PINS = [
   },
   {
     key: "SIGNATURE_SEPARATOR",
-    rust: { file: "crates/nail-compose/src/signature.rs", name: "SIGNATURE_SEPARATOR" },
+    rust: { file: "crates/nail-mime/src/flowed.rs", name: "SIGNATURE_SEPARATOR" },
     ts: { file: "ui/src/state/compose.ts", name: "SIGNATURE_SEPARATOR" },
   },
   {
