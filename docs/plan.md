@@ -2508,7 +2508,8 @@ waited 5 s and `DuplicateTheme` took up to 4 s under load (sweep-step deadline).
 *Status (integration):* done. Follow-ups in `docs/backlog.md`: tags on moves inside one Exchange account and on rule
 copies into Gmail / Exchange; the extra Exchange folder listing while no Snoozed folder record exists; inbox before
 the first full pass; a shared `invalidateWhileLoading` for every event-driven invalidation (and the groups field
-nit, `DuplicateTheme` latency); the settings save under load and specs still opening with a 5 s wait.
+nit, `DuplicateTheme` latency); the settings save under load and specs still opening with a 5 s wait; one
+timeout of the updated meeting request in `tests/scheduling.rs` (not reproduced in 16 loaded runs).
 
 ## 11. Later milestones (outline; each gets a detailed section before it starts)
 

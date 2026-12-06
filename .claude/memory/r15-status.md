@@ -41,3 +41,6 @@ metadata:
 - `nail-proto-smtp` `implicit_tls_and_starttls` timed out (5 s) once in the full run: the TLS tests connected to
   `localhost`, and on Windows the connect to `::1` (nothing listens) retries about 2 s before 127.0.0.1, so each
   session took 2 s. SMTP and POP3 TLS tests now connect to `127.0.0.1` (the mock certificate names it).
+- e2e `icalTime` dates are UTC: shortly after local midnight the UTC date is yesterday's, so an event "today" lands
+  outside a week view that starts today (`r7-p3-tasks` declined test). Pages in the machine's time zone that need
+  the local day pass `icalTime(days, hour, minute, "local")`; pages run in UTC or on a controlled clock keep UTC.

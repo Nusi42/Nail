@@ -32,9 +32,21 @@ export async function syncCalendars(page: Page): Promise<void> {
 export const eventChip = (scope: Locator, title: string) =>
   scope.getByRole("button", { name: new RegExp(`^${title},`) }).first();
 
-/** Today + `days` at `hour`:`minute` UTC, as an iCalendar UTC time. */
-export function icalTime(days: number, hour: number, minute = 0): string {
-  const d = new Date();
+/**
+ * Today + `days` at `hour`:`minute` UTC, as an iCalendar UTC time. "Today" is
+ * the UTC date, or with `day` "local" the test machine's date: a page in the
+ * machine's time zone shows that day, and shortly after local midnight the UTC
+ * date can still be yesterday's.
+ */
+export function icalTime(
+  days: number,
+  hour: number,
+  minute = 0,
+  day: "utc" | "local" = "utc",
+): string {
+  const now = new Date();
+  const d =
+    day === "local" ? new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())) : now;
   d.setUTCDate(d.getUTCDate() + days);
   d.setUTCHours(hour, minute, 0, 0);
   return d

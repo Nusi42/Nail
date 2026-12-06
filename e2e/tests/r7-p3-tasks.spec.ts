@@ -82,11 +82,17 @@ test("declined invitations are struck through, or hidden with the preference off
   await control(server, "dav-put", {
     collection: "personal",
     name: "declined.ics",
-    data: icsEvent("e2e-r7-declined@example.org", "Vendor pitch", icalTime(0, 6), icalTime(0, 7), [
-      "ORGANIZER;CN=Grace Hopper:mailto:grace@navy.example",
-      "ATTENDEE;CN=Grace Hopper;PARTSTAT=ACCEPTED:mailto:grace@navy.example",
-      `ATTENDEE;CN=Ada Lovelace;PARTSTAT=DECLINED:mailto:${WORK}`,
-    ]),
+    data: icsEvent(
+      "e2e-r7-declined@example.org",
+      "Vendor pitch",
+      icalTime(0, 6, 0, "local"),
+      icalTime(0, 7, 0, "local"),
+      [
+        "ORGANIZER;CN=Grace Hopper:mailto:grace@navy.example",
+        "ATTENDEE;CN=Grace Hopper;PARTSTAT=ACCEPTED:mailto:grace@navy.example",
+        `ATTENDEE;CN=Ada Lovelace;PARTSTAT=DECLINED:mailto:${WORK}`,
+      ],
+    ),
   });
   const calendar = await open(page);
   await syncCalendars(page);
