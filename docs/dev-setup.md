@@ -451,9 +451,10 @@ NAIL_PRIVATE_PATTERNS=~/.config/common/private-patterns.txt;~/.config/nail/priva
 ```
 
 The shared file holds only what is private everywhere (names, addresses, the
-user name, home paths); Nail's own file the rest. Never put the name of
-another public project into either: the other project's guard would refuse
-its own name. Never commit these files or copy their values anywhere in a
+user name, home paths); Nail's own file the rest. Names of the
+maintainer's other projects go only into Nail's own file, never into the
+shared one: there they keep remarks such as "as in project X" out of Nail,
+while the shared file would make each project's guard refuse its own name. Never commit these files or copy their values anywhere in a
 repository, a commit message, an ADR or memory. Unset (or no listed file
 present), the guard prints a one-line "no private patterns configured" notice
 and passes (other machines); a missing file in the list is skipped. For each

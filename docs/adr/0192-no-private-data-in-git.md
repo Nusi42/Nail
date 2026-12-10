@@ -29,8 +29,9 @@ private. The git author address stays as it is.
    - Amended 2026-12-10: a maintainer with several repositories keeps two files, one shared by all of them
      (`~/.config/common/private-patterns.txt`: what is private everywhere, such as names, addresses, the user name,
      home paths) and one per repository (`~/.config/nail/private-patterns.txt` for Nail). A pattern is in one of
-     them, never both, and no patterns file names another of the maintainer's public projects: a shared pattern
-     that matched one project's name broke that project's guard.
+     them, never both. The names of the maintainer's other projects go only into a repository's own file (they keep
+     remarks such as "as in project X" out of this repository), never into the shared file: a shared pattern that
+     matched one project's name broke that project's guard.
    - For every pattern that is a plain literal (word boundaries and anchors aside), the guard also searches its
      base64 forms at the three byte alignments (the characters that depend only on the literal's bytes, standard
      and URL-safe alphabets; forms under five characters are skipped as too likely in random hashes), so encoded
