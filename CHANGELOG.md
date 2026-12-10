@@ -1279,20 +1279,4 @@ run, the release update key).
   shell.
 
 [0.8.17]: https://github.com/Nusi42/Nail/releases/tag/v0.8.17
-[0.8.16]: https://github.com/Nusi42/Nail/releases/tag/v0.8.16
-[0.8.15]: https://github.com/Nusi42/Nail/releases/tag/v0.8.15
-[0.8.14]: https://github.com/Nusi42/Nail/releases/tag/v0.8.14
-[0.8.13]: https://github.com/Nusi42/Nail/releases/tag/v0.8.13
-[0.8.12]: https://github.com/Nusi42/Nail/releases/tag/v0.8.12
-[0.8.11]: https://github.com/Nusi42/Nail/releases/tag/v0.8.11
-[0.8.10]: https://github.com/Nusi42/Nail/releases/tag/v0.8.10
-[0.8.9]: https://github.com/Nusi42/Nail/releases/tag/v0.8.9
-[0.8.8]: https://github.com/Nusi42/Nail/releases/tag/v0.8.8
-[0.8.6]: https://github.com/Nusi42/Nail/releases/tag/v0.8.6
-[0.8.5]: https://github.com/Nusi42/Nail/releases/tag/v0.8.5
-[0.8.4]: https://github.com/Nusi42/Nail/releases/tag/v0.8.4
-[0.8.3]: https://github.com/Nusi42/Nail/releases/tag/v0.8.3
-[0.8.2]: https://github.com/Nusi42/Nail/releases/tag/v0.8.2
-[0.8.1]: https://github.com/Nusi42/Nail/releases/tag/v0.8.1
-[0.8.0]: https://github.com/Nusi42/Nail/releases/tag/v0.8.0
 [1.0.0-rc.1]: docs/release-checklist.md
