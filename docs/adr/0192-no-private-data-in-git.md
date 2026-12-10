@@ -20,17 +20,24 @@ private. The git author address stays as it is.
    prose and `<work root>/nail-work-<N>` / `<master>` in commands (agents run Git Bash, which
    expands `~`).
 2. **Guard** `scripts/check-private.mjs` (logic in `scripts/lib/private-patterns.mjs`):
-   - The patterns live in a file outside every repository, named by `NAIL_PRIVATE_PATTERNS` (the environment, the
-     checkout's gitignored `.env.local` or its master's; one regular expression per line, `#` comments, matched
-     case-insensitively). There is no built-in location (ADR 0234). Unset, or the file absent, the guard prints a
-     one-line "no private patterns configured" notice and passes (other machines).
-     The file and its values are never copied into a repository, ADR, memory file or commit message.
+   - The patterns live in files outside every repository, listed by `NAIL_PRIVATE_PATTERNS` (the environment, the
+     checkout's gitignored `.env.local` or its master's; the OS path delimiter between files, `~` for the home
+     folder; one regular expression per line, `#` comments, matched case-insensitively). There is no built-in
+     location (ADR 0234). Unset, or no listed file present, the guard prints a one-line "no private patterns
+     configured" notice and passes (other machines); a missing file in the list is skipped.
+     The files and their values are never copied into a repository, ADR, memory file or commit message.
+   - Amended 2026-12-10: a maintainer with several repositories keeps two files, one shared by all of them
+     (`~/.config/common/private-patterns.txt`: what is private everywhere, such as names, addresses, the user name,
+     home paths) and one per repository (`~/.config/nail/private-patterns.txt` for Nail). A pattern is in one of
+     them, never both, and no patterns file names another of the maintainer's public projects: a shared pattern
+     that matched one project's name broke that project's guard.
    - For every pattern that is a plain literal (word boundaries and anchors aside), the guard also searches its
      base64 forms at the three byte alignments (the characters that depend only on the literal's bytes, standard
      and URL-safe alphabets; forms under five characters are skipped as too likely in random hashes), so encoded
      test data such as `AUTH PLAIN` tokens is caught. Encoded forms match exactly (base64 is case-sensitive).
-   - Error lines name file, line and column and the pattern's line number; the matched text is masked (first
-     character + `*`), file names in the output too.
+   - Error lines name file, line and column and the pattern's patterns file and line (`private pattern
+     common/private-patterns.txt:4`: the file's folder and name, never its full path); the matched text is masked
+     (first character + `*`), file names in the output too.
    - Where it runs: `--staged` (pre-commit hook: the staged blobs, not the working tree, plus file names),
      `--message` (new commit-msg hook), the whole tracked tree (step `private` of `npm run check`), `--push`
      (pre-push hook: the messages, file names and added lines of the commits not yet on a remote; removed lines

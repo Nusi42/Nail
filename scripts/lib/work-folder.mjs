@@ -21,6 +21,7 @@
  */
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseEnv } from "node:util";
@@ -57,7 +58,41 @@ export function localSettings(root, env = process.env) {
  * @param {{ root: string, master?: string, env?: NodeJS.ProcessEnv }} where
  * @returns {string | undefined}
  */
-export function pathSetting(name, { root, master, env = process.env }) {
+export function pathSetting(name, where) {
+  const found = rawSetting(name, where);
+  return found === undefined ? undefined : path.resolve(found.base, found.value);
+}
+
+/**
+ * A path-list setting ({@link pathSetting}'s sources and rules): the paths
+ * separated by the OS path delimiter (`;` on Windows, `:` elsewhere), blank
+ * entries skipped, a leading `~` standing for the home folder. `undefined`
+ * when no source sets it.
+ *
+ * @param {string} name e.g. `NAIL_PRIVATE_PATTERNS`
+ * @param {{ root: string, master?: string, env?: NodeJS.ProcessEnv, home?: string }} where
+ * @returns {string[] | undefined}
+ */
+export function pathListSetting(name, where) {
+  const found = rawSetting(name, where);
+  if (found === undefined) return undefined;
+  const home = where.home ?? os.homedir();
+  return found.value
+    .split(path.delimiter)
+    .map((entry) => entry.trim())
+    .filter(Boolean)
+    .map((entry) => path.resolve(found.base, entry.replace(/^~(?=$|[\\/])/, home)));
+}
+
+/**
+ * The first source's value of a setting and the folder a relative path in
+ * it is relative to.
+ *
+ * @param {string} name
+ * @param {{ root: string, master?: string, env?: NodeJS.ProcessEnv }} where
+ * @returns {{ base: string, value: string } | undefined}
+ */
+function rawSetting(name, { root, master, env = process.env }) {
   /** @type {[string, Record<string, string | undefined>][]} */
   const sources = [
     [process.cwd(), env],
@@ -66,7 +101,7 @@ export function pathSetting(name, { root, master, env = process.env }) {
   if (master !== undefined) sources.push([master, localSettings(master, {})]);
   for (const [base, settings] of sources) {
     const value = settings[name]?.trim();
-    if (value) return path.resolve(base, value);
+    if (value) return { base, value };
   }
   return undefined;
 }

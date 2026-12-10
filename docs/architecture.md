@@ -1450,8 +1450,8 @@ The contract, integration and review notes of each wave, in short; the ADRs name
   (environment or gitignored `.env.local`, `scripts/lib/work-folder.mjs` `localSettings` / `isMaster`); work-folder
   names from `NAIL_WORK_FOLDER_PREFIX` / `NAIL_WORK_BRANCH_PREFIX`; `nail-wave` takes its folders as args; your local
   setup (paths, remotes) goes in an untracked `CLAUDE.local.md`, the lead's running status in the gitignored
-  `.claude/local/`; the private-data guard reads its patterns only from `NAIL_PRIVATE_PATTERNS`
-  (`scripts/lib/work-folder.mjs` `pathSetting`, shared with `NAIL_RELEASES_DIR`).
+  `.claude/local/`; the private-data guard reads its patterns only from the files `NAIL_PRIVATE_PATTERNS`
+  lists (`scripts/lib/work-folder.mjs` `pathListSetting`; `pathSetting` reads `NAIL_RELEASES_DIR` from the same sources).
 - Commit messages (ADR 0200): Conventional Commits checked by the commit-msg hook (`scripts/check-commit-msg.mjs`, rules
   in `scripts/lib/commit-message.mjs`, also used by `check-private.mjs` for the message text); no session lines,
   claude.ai links or internal vocabulary.

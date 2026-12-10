@@ -38,7 +38,7 @@ A release must not tell who built it or where. The PDB reference is already a ba
    the single-byte / UTF-8 view and the UTF-16LE view at both byte alignments, opens zip files entry by entry, and
    looks for the folders of 1., the OS user name inside a home path (`\Users\<name>`, `/home/<name>`) and on its own
    where it is not part of a longer word (names shorter than four characters only inside a path; text inside the
-   repository's GitHub account is allowed), and the patterns of the `NAIL_PRIVATE_PATTERNS` file through
+   repository's GitHub account is allowed), and the patterns of the `NAIL_PRIVATE_PATTERNS` files through
    `private-patterns.mjs`' loader. Folder needles accept `\`, `/` and escaped `\\` separators, case-insensitively.
    A finding names file, offset, encoding and kind, never the value. `build-installer.mjs` scans the payload
    before `tauri bundle` and the artifacts at the end; `release:prepare` scans the release folder before it

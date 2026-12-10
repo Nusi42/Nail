@@ -95,8 +95,8 @@ folder, user name, checkout, cargo or rustup folder of the build machine.
   folder, cargo home, rustup home, the toolchain sysroot, the build and
   checkout folders, the OS user name (in a home path, and on its own where
   it is not part of a longer word; the repository's GitHub account is
-  allowed) and the patterns of the `NAIL_PRIVATE_PATTERNS` file when it is
-  configured. A finding names the file, the offset, the encoding and the
+  allowed) and the patterns of the `NAIL_PRIVATE_PATTERNS` files when they
+  are configured. A finding names the file, the offset, the encoding and the
   kind of value, never the value.
 - `build-installer.mjs` scans the payload (Nail.exe, `bin\nail.exe`, the
   MAPI DLLs, `ui\`) before `tauri bundle` compresses it, and the artifacts

@@ -17,7 +17,7 @@ import { inflateRawSync } from "node:zlib";
 
 import { buildBase } from "./build.mjs";
 import { localBuildPaths } from "./build-paths.mjs";
-import { loadMatchers, patternsPath } from "./private-patterns.mjs";
+import { loadMatchers, patternName, patternsPaths } from "./private-patterns.mjs";
 import { masterOf } from "./push-plan.mjs";
 import { githubSlug } from "./release.mjs";
 import { workspaceRepository, CARGO_TOML } from "./version.mjs";
@@ -123,11 +123,11 @@ export function needlesFor({ paths, users, matchers = [] }) {
     }
   }
   for (const m of matchers) {
-    const kind =
-      m.kind === "base64"
-        ? `base64 form of private pattern ${String(m.line)}`
-        : `private pattern ${String(m.line)}`;
-    needles.push({ kind, bytes: new RegExp(m.regex.source, m.regex.flags), text: m.regex });
+    needles.push({
+      kind: patternName(m),
+      bytes: new RegExp(m.regex.source, m.regex.flags),
+      text: m.regex,
+    });
   }
   return needles;
 }
@@ -326,8 +326,8 @@ export function reportLines(findings) {
 
 /**
  * This machine's needles and allowed texts: the folders of
- * {@link localBuildPaths}, the OS user name, the private patterns of
- * NAIL_PRIVATE_PATTERNS (when configured) and the repository's GitHub
+ * {@link localBuildPaths}, the OS user name, the private patterns of the
+ * NAIL_PRIVATE_PATTERNS files (when configured) and the repository's GitHub
  * account as allowed.
  *
  * @param {string} repoRoot
@@ -337,7 +337,7 @@ export function reportLines(findings) {
 export function localNeedles(repoRoot, env = process.env) {
   const paths = localBuildPaths({ repoRoot, buildDirs: [buildBase(env, repoRoot)], env });
   const users = [os.userInfo().username, env.USERNAME ?? "", env.USER ?? ""];
-  const patterns = patternsPath({ root: repoRoot, master: masterOf(repoRoot), env });
+  const patterns = patternsPaths({ root: repoRoot, master: masterOf(repoRoot), env });
   const matchers = patterns === undefined ? [] : (loadMatchers(patterns) ?? []);
   const repository = workspaceRepository(readFileSync(path.join(repoRoot, CARGO_TOML), "utf8"));
   const account = githubSlug(repository).split("/")[0] ?? "";

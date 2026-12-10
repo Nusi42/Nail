@@ -169,12 +169,18 @@ test("a non-ASCII user name is found in UTF-8 and UTF-16LE", () => {
   assert.deepEqual(kinds(Buffer.from("C:\\Users\\exämple\\", "utf16le"), needles).length, 2);
 });
 
-test("private patterns are searched too, reported by line", () => {
-  const matchers = matchersFrom("# synthetic\nsecret-example\\.net\n");
+test("private patterns are searched too, reported by file and line", () => {
+  const matchers = matchersFrom(
+    "# synthetic\nsecret-example\\.net\n",
+    "common/private-patterns.txt",
+  );
   const needles = needlesFor({ paths: [], users: [], matchers });
   const found = kinds(Buffer.from("mail@SECRET-example.net and c2VjcmV0LWV4YW1wbGUubmV0"), needles);
-  assert.ok(found.includes("private pattern 2"), found.join());
-  assert.ok(found.includes("base64 form of private pattern 2"), found.join());
+  assert.ok(found.includes("private pattern common/private-patterns.txt:2"), found.join());
+  assert.ok(
+    found.includes("the base64 form of private pattern common/private-patterns.txt:2"),
+    found.join(),
+  );
 });
 
 /**

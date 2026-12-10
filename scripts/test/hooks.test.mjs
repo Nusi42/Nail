@@ -193,7 +193,7 @@ test("pre-commit: a staged file with a private value fails the commit", () => {
     git(work, ["add", "b.txt"]);
     const commit = hooked(work, ["commit", "-q", "-m", "feat: b"]);
     assert.notEqual(commit.status, 0);
-    assert.match(commit.stderr, /^b\.txt:1:\d+: private pattern 1/m);
+    assert.match(commit.stderr, /^b\.txt:1:\d+: private pattern \S+\/[^/:]+:1 /m);
     assert.equal(git(work, ["log", "--format=%s", "-1"]).trim(), "clean");
   });
 });
@@ -204,7 +204,7 @@ test("pre-push: a work folder's push to the master runs the guard on the pushed 
     commitPrivate(work);
     const push = hooked(work, ["push", "origin", "HEAD:refs/heads/work-1"]);
     assert.notEqual(push.status, 0);
-    assert.match(push.stderr, /private pattern 1/);
+    assert.match(push.stderr, /private pattern \S+:1 /);
     assert.match(push.stderr, /pre-push: private-push failed/);
     assert.equal(git(master, ["branch", "--list", "work-1"]), "");
   });
@@ -269,7 +269,7 @@ test("pre-push: the master publishes only main, and the guard checks what it pus
       `refs/heads/main ${sha} refs/heads/main ${ZERO_SHA}\n`,
     );
     assert.equal(main.status, 1);
-    assert.match(main.stderr, /private pattern 1/);
+    assert.match(main.stderr, /private pattern \S+:1 /);
     assert.match(main.stderr, /pre-push: private-push failed/);
   });
 });

@@ -437,16 +437,29 @@ contents, the Windows user name (write `%USERPROFILE%\…` in prose,
 `~/…` in Git Bash commands). Test data uses `example.com` / `example.net` /
 `example.org` and the demo personas.
 
-`scripts/check-private.mjs` enforces it with patterns from the file that
-`NAIL_PRIVATE_PATTERNS` names (one regular expression per line, `#` comments,
-case-insensitive). Set it to a file **outside the repository**, in the
-environment or in the checkout's gitignored `.env.local` (a work folder also
-reads its master's); there is no default location. Never commit that file or
-copy its values anywhere in a repository, a commit message, an ADR or memory.
-Unset (or the file absent), the guard prints a one-line "no private patterns
-configured" notice and passes (other machines). For
-each literal pattern it also searches the base64 forms (three alignments).
-Findings name file and line with the match masked.
+`scripts/check-private.mjs` enforces it with patterns from the files that
+`NAIL_PRIVATE_PATTERNS` lists (one regular expression per line, `#` comments,
+case-insensitive). Set it to files **outside the repository**, separated by
+the OS path delimiter (`;` on Windows, `:` elsewhere; `~` is the home
+folder), in the environment or in the checkout's gitignored `.env.local` (a
+work folder also reads its master's); there is no default location. A
+maintainer of several repositories typically lists a file shared by all of
+them and one for Nail:
+
+```text
+NAIL_PRIVATE_PATTERNS=~/.config/common/private-patterns.txt;~/.config/nail/private-patterns.txt
+```
+
+The shared file holds only what is private everywhere (names, addresses, the
+user name, home paths); Nail's own file the rest. Never put the name of
+another public project into either: the other project's guard would refuse
+its own name. Never commit these files or copy their values anywhere in a
+repository, a commit message, an ADR or memory. Unset (or no listed file
+present), the guard prints a one-line "no private patterns configured" notice
+and passes (other machines); a missing file in the list is skipped. For each
+literal pattern it also searches the base64 forms (three alignments).
+Findings name the file and line where they are and the pattern as
+`<folder>/<file>:<line>` of its patterns file, with the match masked.
 
 ```bash
 node scripts/check-private.mjs              # every tracked file + name (step `private` of npm run check)

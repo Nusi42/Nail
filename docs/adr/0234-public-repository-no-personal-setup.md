@@ -30,8 +30,8 @@ out of git; this ADR covers the development setup.
    open flaky tests, follow-ups) go into the `docs/plan.md` status lines or
    tracked memory notes, without personal detail.
 3. **Private patterns without a default location.** The private-data guard
-   (ADR 0192) reads its patterns only from the file `NAIL_PRIVATE_PATTERNS`
-   names (the environment, the checkout's gitignored `.env.local` or its
+   (ADR 0192) reads its patterns only from the files `NAIL_PRIVATE_PATTERNS`
+   lists (the environment, the checkout's gitignored `.env.local` or its
    master's). Unset, it passes and prints a one-line notice. The code and
    the docs name no location.
 4. **Agents and reviews.** `CLAUDE.md` states the rule; the `nail-wave`

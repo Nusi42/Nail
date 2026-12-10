@@ -19,7 +19,8 @@ import {
   mask,
   maskAll,
   matchersFrom,
-  patternsPath,
+  patternsLabel,
+  patternsPaths,
   pushSections,
   scanText,
 } from "../lib/private-patterns.mjs";
@@ -74,7 +75,7 @@ test("URL-safe base64 forms are searched too", () => {
 });
 
 test("matchers: patterns case-insensitive, base64 forms exact, comments skipped", () => {
-  const matchers = matchersFrom(PATTERNS);
+  const matchers = matchersFrom(PATTERNS, "synthetic.txt");
   assert.equal(matchers.filter((m) => m.kind === "pattern").length, 4);
   assert.ok(matchers.some((m) => m.kind === "base64" && m.line === 5));
   assert.ok(!matchers.some((m) => m.kind === "base64" && m.line === 6));
@@ -102,10 +103,10 @@ test("matchers: patterns case-insensitive, base64 forms exact, comments skipped"
 
 test("an invalid pattern is reported by line, never echoed", () => {
   assert.throws(
-    () => matchersFrom("ok\n(secret-unclosed"),
+    () => matchersFrom("ok\n(secret-unclosed", "synthetic.txt"),
     (error) => {
       assert.ok(error instanceof Error);
-      assert.match(error.message, /line 2/);
+      assert.match(error.message, /synthetic\.txt:2 /);
       assert.doesNotMatch(error.message, /secret/);
       return true;
     },
@@ -113,17 +114,17 @@ test("an invalid pattern is reported by line, never echoed", () => {
 });
 
 test("output masks every match", () => {
-  const matchers = matchersFrom(PATTERNS);
+  const matchers = matchersFrom(PATTERNS, "synthetic.txt");
   assert.equal(mask("joanne"), "j*****");
   assert.equal(maskAll("docs/joanne/notes.md", matchers), "docs/j*****/notes.md");
   const [finding] = scanText("x joanne", matchers);
   assert.ok(finding);
   const line = describe("a.md", finding);
-  assert.equal(line, 'a.md:1:3: private pattern 5 matched "j*****"');
+  assert.equal(line, 'a.md:1:3: private pattern synthetic.txt:5 matched "j*****"');
   assert.doesNotMatch(line, /joanne/);
 });
 
-test("the patterns file: environment, .env.local, master; unset or absent = nothing to check", () => {
+test("the patterns files: environment, .env.local, master; unset or absent = nothing to check", () => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), "nail-private-path-"));
   try {
     const work = path.join(base, "work");
@@ -131,19 +132,59 @@ test("the patterns file: environment, .env.local, master; unset or absent = noth
     fs.mkdirSync(work);
     fs.mkdirSync(master);
     // Unset: nothing to check (there is no built-in location).
-    assert.equal(patternsPath({ root: work, master, env: {} }), undefined);
+    assert.equal(patternsPaths({ root: work, master, env: {} }), undefined);
     // The master's .env.local, relative to the master.
     fs.writeFileSync(path.join(master, ".env.local"), `${PATTERNS_ENV}=p.txt\n`);
-    assert.equal(patternsPath({ root: work, master, env: {} }), path.join(master, "p.txt"));
+    assert.deepEqual(patternsPaths({ root: work, master, env: {} }), [path.join(master, "p.txt")]);
     // The checkout's own .env.local wins, the environment over both.
     fs.writeFileSync(path.join(work, ".env.local"), `${PATTERNS_ENV}=own.txt\n`);
-    assert.equal(patternsPath({ root: work, master, env: {} }), path.join(work, "own.txt"));
+    assert.deepEqual(patternsPaths({ root: work, master, env: {} }), [path.join(work, "own.txt")]);
     const absolute = path.join(base, "elsewhere.txt");
-    assert.equal(patternsPath({ root: work, master, env: { [PATTERNS_ENV]: absolute } }), absolute);
+    assert.deepEqual(patternsPaths({ root: work, master, env: { [PATTERNS_ENV]: absolute } }), [
+      absolute,
+    ]);
+    // A list: the OS path delimiter between files, blank entries skipped,
+    // `~` for the home folder.
+    const home = path.join(base, "home");
+    const list = ["~/common/p.txt", "", " own/p.txt "].join(path.delimiter);
+    assert.deepEqual(patternsPaths({ root: work, env: { [PATTERNS_ENV]: list }, home }), [
+      path.join(home, "common", "p.txt"),
+      path.resolve(process.cwd(), "own", "p.txt"),
+    ]);
   } finally {
     fs.rmSync(base, { recursive: true, force: true });
   }
-  assert.equal(loadMatchers(path.join(os.tmpdir(), "nail-no-such-patterns.txt")), undefined);
+  assert.equal(loadMatchers([path.join(os.tmpdir(), "nail-no-such-patterns.txt")]), undefined);
+});
+
+test("two patterns files: both read, a missing one skipped, findings name file and line", () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), "nail-private-two-"));
+  try {
+    const common = path.join(base, "common", "private-patterns.txt");
+    const own = path.join(base, "repo", "private-patterns.txt");
+    fs.mkdirSync(path.dirname(common));
+    fs.mkdirSync(path.dirname(own));
+    fs.writeFileSync(common, "# shared\n\\bjoanne\\b\n");
+    fs.writeFileSync(own, "inv[0-9]+x\n");
+    const missing = path.join(base, "gone", "private-patterns.txt");
+    const matchers = loadMatchers([common, missing, own]);
+    assert.ok(matchers);
+    assert.equal(patternsLabel(common), "common/private-patterns.txt");
+    const found = scanText("joanne inv7x", matchers).map((f) => describe("a.md", f));
+    assert.ok(
+      found.includes('a.md:1:1: private pattern common/private-patterns.txt:2 matched "j*****"'),
+    );
+    assert.ok(
+      found.includes('a.md:1:8: private pattern repo/private-patterns.txt:1 matched "i****"'),
+    );
+    assert.ok(found.every((line) => !/joanne|inv7x/.test(line)));
+    assert.ok(!found.some((line) => line.includes(base)), "never the full path");
+    // An invalid pattern names its file and line, never the pattern.
+    fs.writeFileSync(own, "(secret-unclosed\n");
+    assert.throws(() => loadMatchers([common, own]), /repo\/private-patterns\.txt:1 /);
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
 });
 
 test("push sections: identities, messages, file names and added lines only", () => {
@@ -172,7 +213,7 @@ test("push sections: identities, messages, file names and added lines only", () 
     "+hello",
   ].join("\n");
   const sections = pushSections(log);
-  const matchers = matchersFrom(PATTERNS);
+  const matchers = matchersFrom(PATTERNS, "synthetic.txt");
   const hits = sections.flatMap((s) => scanText(s.text, matchers).map(() => s.where));
   assert.deepEqual(hits, [
     "commit 111111111111 message",
@@ -206,7 +247,8 @@ const run = (dir, args, patterns, input = "") => {
 test("the command checks the tree, staged files, messages and pushes", () => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), "nail-private-"));
   try {
-    const patterns = path.join(base, "patterns.txt");
+    fs.mkdirSync(path.join(base, "common"));
+    const patterns = path.join(base, "common", "patterns.txt");
     fs.writeFileSync(patterns, PATTERNS);
     const repo = path.join(base, "repo");
     fs.mkdirSync(repo);
@@ -225,9 +267,15 @@ test("the command checks the tree, staged files, messages and pushes", () => {
     // Configured, but the file does not exist: passes and says so.
     const absent = run(repo, [], path.join(base, "absent.txt"));
     assert.equal(absent.status, 0);
-    assert.match(absent.stdout, /no private patterns configured \(the NAIL_PRIVATE_PATTERNS file/);
+    assert.match(
+      absent.stdout,
+      /no private patterns configured \(none of the NAIL_PRIVATE_PATTERNS files exists/,
+    );
 
     assert.equal(run(repo, [], patterns).status, 0);
+    // A list with a missing file: the others are still read.
+    const listed = run(repo, [], [path.join(base, "absent.txt"), patterns].join(path.delimiter));
+    assert.match(listed.stdout, /private: 1 tracked files clean \(\d+ matchers\)/);
     // The checkout's gitignored .env.local can name the file too.
     fs.writeFileSync(path.join(repo, ".env.local"), `${PATTERNS_ENV}=${patterns}\n`);
     assert.match(run(repo, [], undefined).stdout, /private: 1 tracked files clean/);
@@ -242,7 +290,10 @@ test("the command checks the tree, staged files, messages and pushes", () => {
     git(repo, ["add", "b.txt", "joanne.txt"]);
     const staged = run(repo, ["--staged"], patterns);
     assert.equal(staged.status, 1);
-    assert.match(staged.stderr, /^b\.txt:2:\d+: the base64 form of private pattern 5/m);
+    assert.match(
+      staged.stderr,
+      /^b\.txt:2:\d+: the base64 form of private pattern common\/patterns\.txt:5/m,
+    );
     assert.match(staged.stderr, /j\*{5}\.txt \(file name\)/);
     assert.doesNotMatch(staged.stderr, /joanne/);
 
@@ -260,7 +311,7 @@ test("the command checks the tree, staged files, messages and pushes", () => {
     fs.writeFileSync(message, "Mail to jo@corp.example.net\n");
     const bad = run(repo, ["--message", message], patterns);
     assert.equal(bad.status, 1);
-    assert.match(bad.stderr, /^commit message:1:9: private pattern 2/m);
+    assert.match(bad.stderr, /^commit message:1:9: private pattern common\/patterns\.txt:2/m);
     // The author and committer about to be recorded count too.
     fs.writeFileSync(message, "Subject\n");
     const author = spawnSync(process.execPath, [SCRIPT, "--message", message], {
@@ -269,7 +320,7 @@ test("the command checks the tree, staged files, messages and pushes", () => {
       env: { ...process.env, [PATTERNS_ENV]: patterns, GIT_AUTHOR_NAME: "Joanne" },
     });
     assert.equal(author.status, 1);
-    assert.match(author.stderr, /^commit author:1:1: private pattern 5/m);
+    assert.match(author.stderr, /^commit author:1:1: private pattern common\/patterns\.txt:5/m);
     assert.doesNotMatch(author.stderr, /commit committer/);
 
     // The tree check sees committed files.
@@ -279,7 +330,7 @@ test("the command checks the tree, staged files, messages and pushes", () => {
     git(repo, ["commit", "-q", "-m", "c"]);
     const tree = run(repo, [], patterns);
     assert.equal(tree.status, 1);
-    assert.match(tree.stderr, /^c\.txt:1:1: private pattern 3/m);
+    assert.match(tree.stderr, /^c\.txt:1:1: private pattern common\/patterns\.txt:3/m);
 
     // Push: the commits not on any remote, as git's pre-push hook lists them.
     const head = git(repo, ["rev-parse", "HEAD"]).trim();
@@ -302,8 +353,14 @@ test("the command checks the tree, staged files, messages and pushes", () => {
       patterns,
       `refs/heads/main ${named} refs/heads/main ${zero}\n`,
     );
-    assert.match(pushed.stderr, /^commit [0-9a-f]{12} author:1:1: private pattern 5/m);
-    assert.match(pushed.stderr, /^commit [0-9a-f]{12} committer:1:1: private pattern 5/m);
+    assert.match(
+      pushed.stderr,
+      /^commit [0-9a-f]{12} author:1:1: private pattern common\/patterns\.txt:5/m,
+    );
+    assert.match(
+      pushed.stderr,
+      /^commit [0-9a-f]{12} committer:1:1: private pattern common\/patterns\.txt:5/m,
+    );
     // A deleted ref pushes nothing.
     const deleted = run(repo, ["--push"], patterns, `(delete) ${zero} refs/heads/x ${head}\n`);
     assert.equal(deleted.status, 0);

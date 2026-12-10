@@ -41,8 +41,10 @@ Nail (working name) is an email + PIM client: Rust core, TypeScript/React UI, Ta
   ADRs, memory, workflow args or commit messages. Write paths as `%USERPROFILE%\…` (prose) / `~/…` (Git Bash); test
   data = `example.com` / `.net` / `.org` and the demo personas; pass the maintainer's bug reports to agents generically. The guard
   `scripts/check-private.mjs` (pre-commit staged content, commit-msg, pre-push, step `private` of `npm run check`)
-  reads its patterns from the file `NAIL_PRIVATE_PATTERNS` names (environment or the gitignored `.env.local`); keep
-  that file outside the repository, never commit it or copy its values anywhere (unset = passes with a notice).
+  reads its patterns from the files `NAIL_PRIVATE_PATTERNS` lists (environment or the gitignored `.env.local`; OS path
+  delimiter between files, typically a shared `~/.config/common/private-patterns.txt` and Nail's own
+  `~/.config/nail/private-patterns.txt`; a missing file is skipped); keep them outside the repository, never commit
+  them or copy their values anywhere, never name another public project in them (unset = passes with a notice).
 - **Public repository: no personal development setup (ADR 0234).** Everything tracked (code, docs, ADRs, memory,
   workflow files, commit messages) describes only what anyone who clones Nail needs to build, test, use or release
   it. How or where a developer works is never committed: their folders and sync services, where keys or secrets are

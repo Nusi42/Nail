@@ -18,7 +18,9 @@ provider, folder names) and the agent put them into nail-connlog tests and ADRs 
 account", "a folder", counts only if needed) and add "do not copy any of these details into the repo". Reviews treat
 private data in a diff as a blocking finding. The automatic guard (`scripts/check-private.mjs` in the pre-commit /
 commit-msg / pre-push hooks and `npm run check`; ADR 0192) must stay on: set `NAIL_PRIVATE_PATTERNS` (environment or
-the gitignored `.env.local`) to a patterns file outside the repository; unset, it passes with a notice. History was
+the gitignored `.env.local`) to patterns files outside the repository (a list: a file shared by all of a maintainer's
+repositories plus Nail's own; missing files skipped; never another public project's name in them); unset, it passes
+with a notice. History was
 rewritten twice: ADR 0192 and ADR 0198 (identities, a real name in a byline, another project's name). The guard also
 checks commit identities; a GitHub handle in the patterns is allowed in its GitHub forms (noreply identity,
 github.com URLs) only. Personal development setup is covered by [[public-repo-no-personal-setup]].

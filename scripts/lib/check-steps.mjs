@@ -90,7 +90,7 @@ export function checkSteps(options = {}) {
       install: INSTALL.npm,
     },
     {
-      // ADR 0192: patterns from the file NAIL_PRIVATE_PATTERNS names (outside
+      // ADR 0192: patterns from the files NAIL_PRIVATE_PATTERNS lists (outside
       // the repository); passes with a notice when none is configured.
       id: "private",
       title: "No private data (the configured patterns, every tracked file)",

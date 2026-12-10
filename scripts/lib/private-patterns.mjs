@@ -1,16 +1,20 @@
 // The private-data guard (ADR 0192): private details (addresses, domains,
 // providers, user names, ...) must never reach git. The configured patterns
-// live in a file OUTSIDE every repository, named by NAIL_PRIVATE_PATTERNS
-// (the environment, the checkout's gitignored `.env.local` or its master's;
-// one regular expression per line, `#` starts a comment, matched
-// case-insensitively). Never copy that file or any of its values into the
-// repository; tests use synthetic patterns only. scripts/check-private.mjs
-// runs the checks; scripts/test/private-patterns.test.mjs tests this module.
+// live in files OUTSIDE every repository, named by NAIL_PRIVATE_PATTERNS
+// (the environment, the checkout's gitignored `.env.local` or its master's):
+// a list separated by the OS path delimiter, typically one file shared by
+// all of a maintainer's repositories and one for this repository; a missing
+// file is skipped. One regular expression per line, `#` starts a comment,
+// matched case-insensitively. Never copy those files or any of their values
+// into the repository; tests use synthetic patterns only.
+// scripts/check-private.mjs runs the checks;
+// scripts/test/private-patterns.test.mjs tests this module.
 import fs from "node:fs";
+import path from "node:path";
 
-import { pathSetting } from "./work-folder.mjs";
+import { pathListSetting } from "./work-folder.mjs";
 
-/** The setting that names the patterns file. */
+/** The setting that names the patterns files. */
 export const PATTERNS_ENV = "NAIL_PRIVATE_PATTERNS";
 
 /** Encoded forms shorter than this are not searched (they match random base64 / hex too often). */
@@ -19,6 +23,7 @@ export const MIN_ENCODED_LENGTH = 5;
 /**
  * @typedef {object} Matcher
  * @property {RegExp} regex global regular expression
+ * @property {string} file the patterns file it comes from, as {@link patternsLabel} names it
  * @property {number} line line of the patterns file it comes from (1-based)
  * @property {"pattern" | "base64"} kind a pattern of the file, or the base64 form of a literal one
  */
@@ -32,32 +37,50 @@ export const MIN_ENCODED_LENGTH = 5;
  */
 
 /**
- * Where the patterns file is: the {@link pathSetting} NAIL_PRIVATE_PATTERNS,
- * `undefined` when it is not configured (nothing to check).
+ * Where the patterns files are: the {@link pathListSetting}
+ * NAIL_PRIVATE_PATTERNS, `undefined` when it is not configured (nothing to
+ * check).
  *
- * @param {{ root: string, master?: string, env?: NodeJS.ProcessEnv }} where
- * @returns {string | undefined}
+ * @param {{ root: string, master?: string, env?: NodeJS.ProcessEnv, home?: string }} where
+ * @returns {string[] | undefined}
  */
-export function patternsPath(where) {
-  return pathSetting(PATTERNS_ENV, where);
+export function patternsPaths(where) {
+  return pathListSetting(PATTERNS_ENV, where);
 }
 
 /**
- * Reads the patterns file; `undefined` when it does not exist (nothing to
- * check).
+ * How findings name a patterns file: its folder and file name
+ * (`common/private-patterns.txt`), never the full path, which holds the
+ * home folder.
  *
  * @param {string} file
+ * @returns {string}
+ */
+export function patternsLabel(file) {
+  return `${path.basename(path.dirname(file))}/${path.basename(file)}`;
+}
+
+/**
+ * Reads the patterns files, skipping missing ones; `undefined` when none
+ * exists (nothing to check).
+ *
+ * @param {string[]} files
  * @returns {Matcher[] | undefined}
  */
-export function loadMatchers(file) {
-  let text;
-  try {
-    text = fs.readFileSync(file, "utf8");
-  } catch (error) {
-    if (/** @type {NodeJS.ErrnoException} */ (error).code === "ENOENT") return undefined;
-    throw error;
+export function loadMatchers(files) {
+  /** @type {Matcher[] | undefined} */
+  let matchers;
+  for (const file of files) {
+    let text;
+    try {
+      text = fs.readFileSync(file, "utf8");
+    } catch (error) {
+      if (/** @type {NodeJS.ErrnoException} */ (error).code === "ENOENT") continue;
+      throw error;
+    }
+    matchers = [...(matchers ?? []), ...matchersFrom(text, patternsLabel(file))];
   }
-  return matchersFrom(text);
+  return matchers;
 }
 
 /**
@@ -65,9 +88,10 @@ export function loadMatchers(file) {
  * plus the base64 forms of every pattern that is a plain literal.
  *
  * @param {string} text
+ * @param {string} file how findings name the file ({@link patternsLabel})
  * @returns {Matcher[]}
  */
-export function matchersFrom(text) {
+export function matchersFrom(text, file) {
   /** @type {Matcher[]} */
   const matchers = [];
   const seen = new Set();
@@ -80,18 +104,32 @@ export function matchersFrom(text) {
       regex = new RegExp(source, "gi");
     } catch {
       // Never echo the pattern: it is private.
-      throw new Error(`private patterns: line ${String(line)} is not a valid regular expression`);
+      throw new Error(
+        `private patterns: ${file}:${String(line)} is not a valid regular expression`,
+      );
     }
-    matchers.push({ regex, line, kind: "pattern" });
+    matchers.push({ regex, file, line, kind: "pattern" });
     const literal = literalOf(source);
     if (literal === undefined) return;
     for (const form of base64Forms(literal)) {
       if (seen.has(form)) continue;
       seen.add(form);
-      matchers.push({ regex: new RegExp(escapeRegExp(form), "g"), line, kind: "base64" });
+      matchers.push({ regex: new RegExp(escapeRegExp(form), "g"), file, line, kind: "base64" });
     }
   });
   return matchers;
+}
+
+/**
+ * How a finding names its pattern: `private pattern <file>:<line>`, or the
+ * base64 form of one.
+ *
+ * @param {Matcher} matcher
+ * @returns {string}
+ */
+export function patternName(matcher) {
+  const name = `private pattern ${matcher.file}:${String(matcher.line)}`;
+  return matcher.kind === "base64" ? `the base64 form of ${name}` : name;
 }
 
 /**
@@ -211,11 +249,7 @@ export function maskAll(text, matchers) {
  * @returns {string}
  */
 export function describe(where, finding) {
-  const what =
-    finding.matcher.kind === "base64"
-      ? `the base64 form of private pattern ${String(finding.matcher.line)}`
-      : `private pattern ${String(finding.matcher.line)}`;
-  return `${where}:${String(finding.line)}:${String(finding.column)}: ${what} matched "${finding.masked}"`;
+  return `${where}:${String(finding.line)}:${String(finding.column)}: ${patternName(finding.matcher)} matched "${finding.masked}"`;
 }
 
 /**
