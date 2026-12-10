@@ -8,6 +8,8 @@ decisions behind each change are in [`docs/adr/`](docs/adr/).
 
 ## [Unreleased]
 
+## [0.8.17] — 2026-12-10
+
 ### Security — release files without build-machine paths (ADR 0284)
 
 - Release files no longer contain the build machine's folder paths: the
@@ -1276,6 +1278,7 @@ run, the release update key).
   styled by `theme.kdl`, the web mode (`nail serve`) and the Tauri desktop
   shell.
 
+[0.8.17]: https://github.com/Nusi42/Nail/releases/tag/v0.8.17
 [0.8.16]: https://github.com/Nusi42/Nail/releases/tag/v0.8.16
 [0.8.15]: https://github.com/Nusi42/Nail/releases/tag/v0.8.15
 [0.8.14]: https://github.com/Nusi42/Nail/releases/tag/v0.8.14
