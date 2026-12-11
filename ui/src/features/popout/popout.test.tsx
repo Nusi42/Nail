@@ -215,7 +215,7 @@ describe("the pop-out button", () => {
 
   it("shows the core's reason (too large a context)", async () => {
     const env = desktopEnv();
-    cleanups.push(registerPopOutPreparer("rules", () => ({ big: "x".repeat(20_000) })));
+    cleanups.push(registerPopOutPreparer("rules", () => ({ payload: "x".repeat(20_000) })));
     renderWithProviders(<PopOutButton window="rules" />, env);
     await userEvent.click(await screen.findByRole("button", { name: "Open in new window" }));
     expect(
