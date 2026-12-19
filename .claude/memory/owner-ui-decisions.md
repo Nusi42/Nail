@@ -18,5 +18,3 @@ metadata:
 
 **Why:** decisions on the P1 / P2 human-gate questions and on a question raised by the MCP calendar tests.
 **How to apply:** treat them as settled; changes need the maintainer's approval.
-
-Related: [[r4-status]]

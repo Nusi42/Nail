@@ -3,7 +3,7 @@
 Nail (working name) is an email + PIM client: Rust core, TypeScript/React UI, Tauri 2 desktop shell, a web-server mode that serves the same UI, and MCP access to all data.
 
 - What to build: `docs/design.md` (exported from the living doc linked in its header).
-- How and in which order: `docs/plan.md` (milestones M0–M5, work packages, gates).
+- State, the current wave and how waves run: `docs/plan.md`; open work: `docs/backlog.md`.
 - Decisions and deviations: `docs/adr/NNNN-title.md`.
 - Where the code lives: `docs/architecture.md` (code map + notes by milestone); commands and test conventions:
   `docs/dev-setup.md`.
@@ -114,6 +114,8 @@ are is your local setup (an untracked `CLAUDE.local.md`). A new session picks up
 3. Run waves with the `nail-wave` workflow (`.claude/workflows/README.md`; its args name the folders): packages in
    work folders 2 and up, reset to `main`; reviewers with a fresh context; rebase onto the lead's branch, full suite,
    push it, fast-forward the master's `main`, then publish `main` from the master (`git -C <master> push github main`).
+   After the verify, open follow-ups go to `docs/backlog.md` and the wave's section in `docs/plan.md` shrinks to a
+   line under "Done".
 4. Every agent prompt names the folder, the branch and the work package; agents report the commands they ran and
    their results.
 5. Keep replies short.
@@ -121,7 +123,8 @@ are is your local setup (an untracked `CLAUDE.local.md`). A new session picks up
    CLAUDE.md and .claude/local/next-steps.md". So after every finished step, and whenever background work starts,
    update the untracked `.claude/local/next-steps.md` (state, running work with folder / branch, what is waiting,
    next steps; never committed). Project facts others need (feature status, open flaky tests, follow-ups) go into
-   the `docs/plan.md` status lines or tracked memory notes, without personal detail, with the work commit.
+   `docs/backlog.md`, the current wave's status lines in `docs/plan.md` or tracked memory notes, without personal
+   detail, with the work commit.
 
 ## Git
 

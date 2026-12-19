@@ -1377,8 +1377,8 @@ and connect to `http://127.0.0.1:9333`, for example with Playwright's
 
 ## Layout of the code
 
-See [`architecture.md`](architecture.md) for the crate map, [`plan.md`](plan.md) for
-milestones and [`adr/`](adr/) for decisions. The main ADRs for the M0
+See [`architecture.md`](architecture.md) for the crate map, [`plan.md`](plan.md) for the
+state and the waves and [`adr/`](adr/) for decisions. The main ADRs for the M0
 architecture are:
 
 - **0002:** the protocol

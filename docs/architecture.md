@@ -1,9 +1,9 @@
 # Architecture and code map
 
 Where things live and the cross-cutting decisions every milestone added. What to build is in
-[`design.md`](design.md), the order in [`plan.md`](plan.md), the reasons in [`adr/`](adr/), the
-commands and test conventions in [`dev-setup.md`](dev-setup.md). Keep this file current: a new crate,
-module, request family or convention updates it in the same commit.
+[`design.md`](design.md), the state and the current wave in [`plan.md`](plan.md), the reasons in
+[`adr/`](adr/), the commands and test conventions in [`dev-setup.md`](dev-setup.md). Keep this file current: a
+new crate, module, request family or convention updates it in the same commit.
 
 ## Core facts
 

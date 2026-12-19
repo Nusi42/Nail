@@ -1,7 +1,7 @@
 // ESLint flat config for the Nail renderer: the shared base
 // (../eslint.config.base.js: typescript-eslint strictTypeChecked +
 // stylisticTypeChecked, type-aware) plus React, React Hooks, jsx-a11y and the
-// two project rules (docs/plan.md, "Ground rules"):
+// two project rules (CLAUDE.md, "Non-negotiable rules"):
 //   1. No literal user-visible strings in JSX: text comes from Fluent catalogs.
 //   2. No inline styles and no hard-coded class names: components emit
 //      `data-part` attributes and all styling comes from the compiled theme.

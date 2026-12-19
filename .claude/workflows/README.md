@@ -19,7 +19,7 @@ and then cleans the package folders (`node scripts/work-folders.mjs clean <n>`).
 
 1. Make sure the work folders exist (`node scripts/work-folders.mjs create <n>`
    from `nail-work-1`) and are clean.
-2. Detail the wave in `docs/plan.md` first (work packages, scenarios, gate).
+2. Detail the wave in `docs/plan.md` "Current wave" first (work packages, scenarios, gate).
 3. Write its arguments as `args/<wave>.json` (see `args/m5d.json` for the
    shape) and set `since` to the commit the wave starts from.
 4. Ask Claude to run the `nail-wave` workflow with those arguments
@@ -42,8 +42,7 @@ SSOT / ODR / DRY violations, as must-fix.
 | --- | --- |
 | `wave`, `key` | Display name and short key (target-dir suffixes) |
 | `since` | Commit the verify stage lists changes from |
-| `memoryName` | Memory file the integrator writes (`.claude/memory/<name>.md`) |
-| `planRef` | Where in `docs/plan.md` the wave is described |
+| `planRef` | Where in `docs/plan.md` the wave is described ("Current wave") |
 | `contract` | Task for the sequential contract stage |
 | `slots` | Ownership map the contract prepares for the parallel packages |
 | `build[]` | Parallel packages: `key`, `dirs` (owned paths), `npm` (may add npm packages), `prompt`, optional `folder` (work folder number; default lead + 1 + index) |

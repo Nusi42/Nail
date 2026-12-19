@@ -52,7 +52,7 @@ import {
 } from "../support/windowTour";
 
 /**
- * P1 WP191: the responsive standard (ADR 0139, `docs/plan.md` "Wave P1")
+ * P1 WP191: the responsive standard (ADR 0139)
  * on every window and dialog outside the mail and PIM views, in
  * `nail serve --seed demo-multi`: each one at the eight standard viewport
  * sizes, and each window-manager window also at its min-size, resized

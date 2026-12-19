@@ -1,5 +1,5 @@
 /**
- * The P1 responsive acceptance standard (ADR 0139, `docs/plan.md` "Wave P1")
+ * The P1 responsive acceptance standard (ADR 0139)
  * as a Playwright helper: every view, window and dialog is checked at the
  * standard viewport sizes (and windows at their min-size and resized
  * larger) for

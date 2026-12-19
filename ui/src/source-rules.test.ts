@@ -1,6 +1,6 @@
 // @vitest-environment node
 /**
- * Project rule (docs/plan.md, "Everything themeable"): components never use
+ * Project rule (CLAUDE.md, "Everything themeable"): components never use
  * inline styles or literal class names. ESLint enforces this too; this test
  * is a second, lint-independent check over the component sources.
  */

@@ -1,7 +1,7 @@
 //! OAuth2 providers: the built-in Google and Microsoft endpoints and mail
 //! scopes, merged with the `oauth-provider` entries of `accounts.kdl`
 //! (client ids are never compiled in; registering the apps is an owner
-//! task, see `docs/plan.md`).
+//! task, see `docs/backlog.md` "Real-account and real-server testing").
 
 use nail_api::accounts::{MailProtocol, OAuthProviderConfig, SecretRef};
 

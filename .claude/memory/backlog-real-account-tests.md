@@ -12,5 +12,3 @@ automated suites rely on mock servers and recorded fixtures.
 **How to apply:** don't ask for Google/Microsoft test accounts or grommunio/Exchange labs unless the maintainer brings
 it up; when a milestone needs real-service sign-off, point to the backlog entries. Claude never creates third-party
 accounts on anyone's behalf.
-
-Related: [[r4-status]]

@@ -1,12 +1,13 @@
 # Backlog
 
 Items that are agreed but not scheduled yet: deferred work, follow-ups and known gaps, collected from the follow-up
-and deferral notes in `docs/plan.md`, the ADRs and the project memory. Move an item into `docs/plan.md` when it gets
-scheduled, and remove it here when it is done.
+and deferral notes in `docs/plan.md`, the ADRs and the project memory. Move an item into `docs/plan.md` "Current
+wave" when it gets scheduled, and remove it here when it is done.
 
-Columns: **Source** names the `docs/plan.md` section (follow-up notes of a milestone or wave) and the ADR that
-recorded the item. **Size** is a rough estimate: S = hours to a day, M = a few days, L = a week or more. Items marked
-"(check)" may have been done or changed since they were recorded; confirm before scheduling them.
+Columns: **Source** names the section of the full plan (follow-up notes of a milestone or wave; `git
+show 6dea6bc1:docs/plan.md`) and the ADR that recorded the item. **Size** is a rough estimate: S = hours to a
+day, M = a few days, L = a week or more. Items marked "(check)" may have been done or changed since they
+were recorded; confirm before scheduling them.
 
 The release gates for 1.0 (security review, code signing, smartcard hardware, the update key, the external pentest,
 the encryption-at-rest default) live in `docs/release-checklist.md` "Human gates" and are not repeated here.

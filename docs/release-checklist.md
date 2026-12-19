@@ -3,7 +3,7 @@
 What has to happen between the current version `0.8.0` (the plan M4 candidate,
 once numbered `1.0.0-rc.1`; WP125) and the 1.0 release. The automated gate (every suite green, every
 wave's Playwright scenarios, the installers, the performance budgets) is
-the integrators' job and recorded in `docs/plan.md` section 9; the gates
+the integrators' job and recorded in each wave's ADRs; the gates
 below need people, accounts or keys, and are the maintainer's decisions.
 
 Procedures for keys and signing: [`docs/release.md`](release.md). Real-account
@@ -20,7 +20,7 @@ items: [`docs/backlog.md`](backlog.md).
 | 5 | **Full local verification run** | owner | on a clean checkout of the release commit, all green: `npm run check`, `cargo test --workspace`, `npm test`, `npm run e2e`, `npm run visual`, the desktop smoke tests (`NAIL_E2E_DESKTOP=1`), the MAPI tests, the installer build with `installer-smoke.ps1` and the elevated `msi-smoke.ps1`, the ARM64 installer build, `cargo deny check`, the perf run, and the interop run where Docker is available | There is no hosted CI (ADR 0201); the list is `docs/dev-setup.md` "Verification (no hosted CI)". |
 | 6 | **Release update key** | owner, on a trusted offline machine | the key pair generated, the private key and password kept outside every repository, the public half ready for `NAIL_UPDATER_PUBKEY`; two offline backups of the key | `docs/release.md` "Update key handling". Losing the key means installed copies can never be updated again. |
 | 7 | **External penetration test** | external tester | report, findings fixed | **Only if internet mode is to be unlocked** (`nail_api::remote::internet_mode_lock()`); not needed for 1.0 with internet mode locked. |
-| 8 | **Encryption at rest default** | owner | decision recorded in an ADR | Ships **off** by default (plan section 7); the UI recommends turning it on. Decide whether 1.0 turns it on for new installations. |
+| 8 | **Encryption at rest default** | owner | decision recorded in an ADR | Ships **off** by default (ADR 0032); the UI recommends turning it on. Decide whether 1.0 turns it on for new installations. |
 
 ## Release steps (after the gates)
 
@@ -39,5 +39,5 @@ items: [`docs/backlog.md`](backlog.md).
 
 | Item | State |
 | --- | --- |
-| Automated gate (all suites, Playwright, installers locally, performance budgets) | met after the post-M4c fixes (ADR 0101: initial sync 93–108 s of 300, incremental 734–757 ms of 3,000); see `docs/plan.md` section 9, "M4 automated gate" |
+| Automated gate (all suites, Playwright, installers locally, performance budgets) | met after the post-M4c fixes (ADR 0101: initial sync 93–108 s of 300, incremental 734–757 ms of 3,000) |
 | Gates 1–8 | open |
