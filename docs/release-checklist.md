@@ -1,7 +1,6 @@
 # Release checklist — Nail 1.0
 
-What has to happen between the current version `0.8.0` (the plan M4 candidate,
-once numbered `1.0.0-rc.1`; WP125) and the 1.0 release. The automated gate (every suite green, every
+What has to happen between the current 0.8 version and the 1.0 release. The automated gate (every suite green, every
 wave's Playwright scenarios, the installers, the performance budgets) is
 the integrators' job and recorded in each wave's ADRs; the gates
 below need people, accounts or keys, and are the maintainer's decisions.

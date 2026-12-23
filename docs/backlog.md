@@ -21,16 +21,17 @@ Decided for v1.0 (2026-12-02); the rest of this file waits until after v1.0 unle
 | Item | What is missing | Source | Size |
 | --- | --- | --- | --- |
 | Sieve while uploads fail | A rule edited while uploads fail runs in its old form on the server. | plan.md M2c follow-ups | M |
-| Atomic IMAP moves between accounts | Moves between IMAP accounts can duplicate a message (never lose it). (check) | plan.md "Carried items not in M2" | M |
+| Atomic IMAP moves between accounts | A retried move between accounts can duplicate a message that has no Message-ID (never lose it); others are found by their Message-ID. | plan.md "Carried items not in M2" | M |
 | Other write failures in the summary | Failures of folder, Gmail label and Exchange writes are not in `OpsSummary.failed`; bulk Retry / Dismiss act on message writes only. | plan.md R4 follow-ups (ADR 0231) | M |
 | MAPI registry values | Confirm which values the Windows MAPI stub reads (`DLLPathEx` vs `DLLPath`, HKCU vs HKLM default client) with a real `mapi32.dll` call. | plan.md M4b follow-ups (ADR 0088) | S |
 | MAPI install option | The NSIS MAPI option's elevated step runs only with a UAC prompt; updates do not refresh that copy. | plan.md M4b follow-ups (ADR 0089) | M |
+| Draft import edge cases | Drafts of non-IMAP accounts without a Message-ID; reply-all drafts from other clients; Markdown drafts import as HTML. | R4 follow-ups | M |
 
 ### S/MIME revocation and MCP attachments
 
 | Item | What is missing | Source | Size |
 | --- | --- | --- | --- |
-| Encrypted attachments over MCP | Attachments of encrypted mail are served from the raw (encrypted) message even with the `encrypted` grant. (check) | plan.md M2a follow-ups (ADR 0034) | M |
+| Encrypted attachments over MCP | Attachments of encrypted mail are served from the raw (encrypted) message even with the `encrypted` grant. | plan.md M2a follow-ups (ADR 0034) | M |
 | S/MIME revocation | No revocation checking for S/MIME certificates. | plan.md "Carried items not in M2" | M |
 
 ### Real services

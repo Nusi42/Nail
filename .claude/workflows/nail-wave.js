@@ -25,6 +25,8 @@ const A = args
 //   workRoot / workRootSh: the folder that holds the work folders
 //   folderPrefix / branchPrefix: default nail-work- / work- (as scripts/lib/work-folder.mjs)
 //   trailer: the Co-Authored-By line (never a session line, ADR 0200)
+//   buildRules: optional extra rules for heavy commands on this machine
+//   parallel: how many packages build at the same time (default 4)
 for (const key of ['master', 'masterSh', 'workRoot', 'workRootSh', 'trailer']) {
   if (!A[key]) throw new Error(`nail-wave: args.${key} is required (see the comment above)`)
 }
@@ -43,6 +45,8 @@ const slotOf = (b, i) => b.folder || LEAD + 1 + i
 const FF = `then fast-forward the master: \`git push origin ${LEAD_BRANCH} && git -C ${MASTER_SH} merge --ff-only ${LEAD_BRANCH}\` (the only write ever made in the master; if it fails, report it and stop — never edit files there)`
 const OPTS = { model: 'opus', effort: 'medium' }
 const TRAILER = A.trailer
+const PARALLEL = A.parallel || 4
+const BUILD_RULES = A.buildRules ? `\n- Heavy commands on this machine (follow exactly, never commit this rule): ${A.buildRules}` : ''
 
 const COMMON = `You are implementing "Nail", a Rust + TypeScript/React email & PIM client (Windows 11; Bash tool = Git Bash with POSIX paths like ${REPO_SH}; %USERPROFILE% in this prompt is your home folder, ~ in Git Bash; PowerShell also available). Your shell may start in another directory: cd into your work folder in every command or use absolute paths.
 WHERE YOU WORK: ${MASTER} is the MASTER repository. Never edit, build, test, run or commit anything there (its npm scripts, cargo and git hook refuse anyway). Your work folder is named in your task; the lead's is ${REPO} (branch ${LEAD_BRANCH}). Build output stays inside your work folder (target/, .nail-build/).
@@ -58,7 +62,7 @@ Mandatory rules:
 - Other development work may run on the same machine (other projects' dev servers may hold ports and memory): run cargo with -j 4 (os error 1455 = out of page file -> rerun with -j 2), never bind fixed development ports (take free ports), and never kill processes you did not start.
 - No network except localhost mocks and package registries. A Vite dev server / 'tauri dev' may be running from the user's session: never kill it; if npm ci hits a locked file use npm install and say so.
 - Prefer well-maintained crates/packages; verify real APIs in ~/.cargo/registry or node_modules rather than guessing.
-- SSOT / ODR / DRY (mandatory, CLAUDE.md): every fact (type, constant, id, limit, size, string, rule, mapping, schema) has exactly one source of truth and one definition; other places derive it (generated code, imports, shared tokens, shared helpers) instead of mirroring or copying it by hand. No copy-pasted logic: extract a shared function / component / test helper when the second copy appears. Rust <-> TS facts are generated (ts-rs / gen:api) or checked by a test, never hand-mirrored. The duplicate check in npm run check must stay at 0 findings.`
+- SSOT / ODR / DRY (mandatory, CLAUDE.md): every fact (type, constant, id, limit, size, string, rule, mapping, schema) has exactly one source of truth and one definition; other places derive it (generated code, imports, shared tokens, shared helpers) instead of mirroring or copying it by hand. No copy-pasted logic: extract a shared function / component / test helper when the second copy appears. Rust <-> TS facts are generated (ts-rs / gen:api) or checked by a test, never hand-mirrored. The duplicate check in npm run check must stay at 0 findings.${BUILD_RULES}`
 
 const RESULT = {
   type: 'object',
@@ -79,7 +83,7 @@ const contract = await agent(`${COMMON}
 
 YOUR WORK FOLDER: ${REPO} (branch ${LEAD_BRANCH}). Start with \`git fetch origin\` and fast-forward to origin/${LEAD_BRANCH} if it moved; the tree must be clean (else stop and report).
 YOUR TASK: ${A.contract}
-You are the only agent running now; four agents start after you in parallel, each in its own work folder, and build against what you create. Besides the contract, prepare collision-free slots for them: stub crates (compiling, trivial passing test, added to the workspace, likely deps declared in [workspace.dependencies] and verified to build on Windows MSVC with acceptable licences), UI feature folders ui/src/features/<name>/index.ts registered centrally, locale files locales/en/<name>.ftl + empty locales/de/<name>.ftl, empty modules in shared crates where a parallel package needs one. Parallel package slots needed: ${A.slots}.
+You are the only agent running now; ${A.build.length} package agents start after you (up to ${PARALLEL} at a time), each in its own work folder, and build against what you create. Besides the contract, prepare collision-free slots for them: stub crates (compiling, trivial passing test, added to the workspace, likely deps declared in [workspace.dependencies] and verified to build on Windows MSVC with acceptable licences), UI feature folders ui/src/features/<name>/index.ts registered centrally, locale files locales/en/<name>.ftl + empty locales/de/<name>.ftl, empty modules in shared crates where a parallel package needs one. Parallel package slots needed: ${A.slots}.
 Write an ADR for the contract. Update docs/architecture.md (code map, milestone notes) and docs/dev-setup.md (commands) if they change; CLAUDE.md only for new rules. Run the full suite (npm run build, cargo fmt --check, cargo clippy --workspace --all-targets -- -D warnings, cargo test --workspace, npm run lint, npm test, npm run e2e:only). Commit with a Conventional Commits message that says in plain English what changed (CLAUDE.md "Git"; the commit-msg hook checks it) ending with the trailer below; ${FF}. The parallel packages start from main:
 ${TRAILER}`, { ...OPTS, label: `${A.wave} contract`, phase: 'Contract', schema: RESULT })
 
@@ -91,16 +95,16 @@ if (!contract || (!contract.allTestsPass && !A.acceptContract)) {
 }
 
 const RULES = (key, dirs, npm, n) => `
-YOUR WORK FOLDER: ${folder(n)} (branch ${branchOf(n)}). Four agents work at the same time, each in its own work folder.
+YOUR WORK FOLDER: ${folder(n)} (branch ${branchOf(n)}). Other package agents work at the same time, each in its own work folder.
 - Start: cd there; the tree must be clean (\`git status --porcelain\` empty, else stop and report); \`git fetch origin && git switch ${branchOf(n)} && git reset --hard origin/main\` (= the contract); \`npm ci\` (npm install if files are locked; say so).
-- Finish: commit your work on ${branchOf(n)} (a Conventional Commits message that says in plain English what changed, CLAUDE.md "Git"; trailer below; the pre-commit hook must pass, never --no-verify), then \`git push --force-with-lease origin ${branchOf(n)}\`. The integrator rebases ${branchOf(n)} onto ${LEAD_BRANCH}. No other git writes.
+- Finish: commit your work on ${branchOf(n)} (a Conventional Commits message that says in plain English what changed, CLAUDE.md "Git"; trailer below; the pre-commit hook must pass, never --no-verify), then \`git push --force-with-lease origin ${branchOf(n)}\`. The integrator rebases ${branchOf(n)} onto ${LEAD_BRANCH}. No other git writes. After the push, run \`cargo clean\` and delete .nail-build/ in your work folder: the integrator builds in the lead's.
 ${TRAILER}
-- You own ONLY: ${dirs}. Do not edit anything else (not crates/nail-api, not crates/nail-core, not shared registries, defaults/*.kdl, nail-api fixtures, root Cargo.toml/package.json, or other agents' files). Register UI only through your feature's index.ts; strings only in your own locale file. Everything else goes into apiRequests with exact details for the integrator.
+- You own ONLY: ${dirs}. Do not edit anything outside that list (in particular, unless it is listed: not crates/nail-api, not crates/nail-core, not shared registries, defaults/*.kdl, nail-api fixtures, root Cargo.toml/package.json, and never other agents' files). Register UI only through your feature's index.ts; strings only in your own locale file. Everything else goes into apiRequests with exact details for the integrator.
 - Dependencies only in your own crates' Cargo.toml (workspace = true where declared). ${npm ? 'You MAY add npm packages to ui with npm install -w ui <pkg>.' : 'Do NOT change package.json/package-lock.json.'}
 - Use -p <crate> with cargo (default target dir of your work folder).`
 
 phase('Build')
-const built = await parallel(A.build.map((b, i) => () =>
+const buildPackage = (b, i) =>
   agent(`${COMMON}
 ${RULES(b.key, b.dirs, b.npm, slotOf(b, i))}
 
@@ -110,7 +114,11 @@ Contract follow-ups: ${(contract.followUps || []).join(' | ')}
 
 YOUR TASK: ${b.prompt}`, { ...OPTS, label: b.key, phase: 'Build', schema: RESULT })
     .then(r => ({ key: b.key, ...(r || { summary: 'AGENT FAILED', allTestsPass: false, apiRequests: [], followUps: [], filesChanged: [], testCommands: [], testReport: '' }) }))
-))
+const built = []
+for (let from = 0; from < A.build.length; from += PARALLEL) {
+  const batch = A.build.slice(from, from + PARALLEL)
+  built.push(...await parallel(batch.map((b, k) => () => buildPackage(b, from + k))))
+}
 const buildReport = built.map((r, i) => `### ${r.key} (branch ${branchOf(slotOf(A.build[i], i))}) — allTestsPass=${r.allTestsPass}
 ${r.summary}
 Tests: ${r.testReport}
@@ -151,7 +159,7 @@ const reviews = await parallel(A.reviews.map(r => () =>
 
 YOUR TASK: review ${A.wave} in ${REPO} (read-only: do not modify tracked files, do not commit). Lens: ${r.lens}
 Integration report: ${integ ? integ.summary + '\nTests: ' + integ.testReport : 'integration agent failed'}
-Use CARGO_TARGET_DIR=${REPO_SH}/.nail-build/target-review-${r.key}. Report only real, verified problems with concrete evidence; no nits. Rank by severity.
+Use the default cargo target dir (shared with the other reviewers: the code is the same, Cargo's lock makes you take turns). Report only real, verified problems with concrete evidence; no nits. Rank by severity.
 Always also check the wave's changes (git diff ${A.since}..HEAD) for SSOT / ODR / DRY violations: a fact defined or hand-mirrored in more than one place, copy-pasted logic, a second definition of an existing type / constant / helper. Report each as severity "medium" or higher (must-fix), naming both places and the single source it should come from.
 Also check the same changes (files and commit messages) for personal development setup (the "Public repository" rule above: a developer's folders, sync services, key locations, machines, WSL distributions, other projects, local tool setup, dates or reasons of personal choices). Report each as severity "medium" or higher (must-fix).`, { ...OPTS, label: `review:${r.key}`, phase: 'Review', schema: FINDINGS })
 ))
@@ -184,8 +192,8 @@ const GATE = {
 }
 const verify = await agent(`${COMMON}
 
-YOUR TASK: independent final verification of ${A.wave} in ${REPO} (read-only; do not modify tracked files; do not commit). Use CARGO_TARGET_DIR=${REPO_SH}/.nail-build/target-verify-${A.key}.
-Run from scratch: npm ci (or npm install if a dev server locks files — say so); npm run build; cargo fmt --check; cargo clippy --workspace --all-targets -- -D warnings; cargo test --workspace; npm run lint; npm test (run it twice); npm run e2e; cargo build -p nail-app.
+YOUR TASK: independent final verification of ${A.wave} in ${REPO} (read-only; do not modify tracked files; do not commit). Use the default cargo target dir.
+Run from scratch: \`cargo clean\`; npm ci (or npm install if a dev server locks files — say so); npm run build; cargo fmt --check; cargo clippy --workspace --all-targets -- -D warnings; cargo test --workspace; npm run lint; npm test (run it twice); npm run e2e; cargo build -p nail-app.
 Then: ${A.verify}
 Also check docs (architecture.md, dev-setup.md), CLAUDE.md, plan and memory updated, git status clean, ${LEAD_BRANCH} pushed and the master's main fast-forwarded to it (origin/${LEAD_BRANCH} = origin/main = HEAD), and list commits since ${A.since}. Evidence for each check.`, { ...OPTS, label: `verify ${A.wave}`, phase: 'Verify', schema: GATE })
 

@@ -13,13 +13,40 @@ every finished milestone's and wave's packages, scope decisions and status lines
 
 ## State
 
-Version 0.8.17. Every milestone and wave below is done and verified. Next: the items of `docs/backlog.md` "Before
-v1.0" as waves, then the human gates of `docs/release-checklist.md` and the 1.0 release.
+Version 0.8.17. Every milestone and wave below is done and verified. Next: `docs/backlog.md` as waves, the items of
+"Before v1.0" first (V1, V2), then release hardening (V3) and the rest of the backlog (V4 to V8); then the human gates
+of `docs/release-checklist.md` and the 1.0 release.
 
 ## Current wave
 
-None. Before a wave starts, detail it here: scope decisions, packages (contract, parallel packages, integration),
-the gates. The `nail-wave` workflow's `planRef` names this section; the stages add status lines under it.
+Before a wave starts, detail it here: scope decisions, packages (contract, parallel packages, integration), the gates. The `nail-wave` workflow's `planRef` names this section; the stages add status lines under it.
+
+### V1 — Mail safety
+
+Goal: no mail is lost, duplicated or handled wrongly without the user seeing it.
+
+Scope decisions:
+
+- **Sieve while uploads fail.** Nail cannot change a server it cannot reach, so it must be honest about it: when the
+  server still holds an older script than the rules on disk, the status names the rules that still run in their old
+  form (edited, switched off or deleted since the last successful upload), and the core never applies the new form
+  of such a rule in a way that acts twice on the same message. Known also after a restart. The upload is retried as
+  before.
+- **Moves between accounts.** A retry already finds the first copy by its Message-ID. Mail without a Message-ID needs
+  the same guarantee: the attempt records what is needed to recognise its own copy (for IMAP e.g. the target's
+  UIDVALIDITY and UIDNEXT before the `APPEND`), and a retry compares size and content of the candidates. When it
+  cannot tell, it keeps the source message: a duplicate is better than a loss, and never silent.
+- **Other failed writes.** Failed folder changes, Gmail label changes and Exchange writes count in
+  `OpsSummary.failed`; bulk Retry and Dismiss act on them too, so every counted failure can be cleared. Dismissing
+  one leaves the local state equal to the server's after the next sync. This replaces that part of ADR 0231.
+- **Encrypted attachments over MCP.** With the `encrypted` grant the attachment tools and resources serve the
+  decrypted parts, numbered as the reader numbers them; without it nothing changes. Raw source stays raw.
+
+Packages: contract (shared types, store columns, stubs); V1-1 Sieve; V1-2 moves between accounts; V1-3 failed
+writes; V1-4 MCP attachments; integration.
+
+Gate: every suite green, 0 warnings; a test per scope decision that fails without the fix; Playwright scenarios for
+the Sieve notice and for retrying and dismissing a failed folder or label change.
 
 ## Done
 
@@ -48,7 +75,8 @@ The `nail-wave` workflow (`.claude/workflows/README.md`) runs a wave with Opus 5
 
 1. **Contract** (1 agent, sequential, lead folder): shared types, generated API, stubs and slots for the packages, the
    contract ADR.
-2. **Packages** (up to 4 agents in parallel, own work folders, disjoint directories, own target dirs).
+2. **Packages** (up to 4 agents in parallel, fewer with the `parallel` argument; own work folders, disjoint
+   directories, own target dirs, cleaned after the push).
 3. **Integrate** (1 agent): rebase the package branches onto the lead's branch, renumber ADRs, full suite, docs,
    memory, commit.
 4. **Review** (2 agents in parallel, fresh context): correctness and security; conformance with this section, the
