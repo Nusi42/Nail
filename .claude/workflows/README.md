@@ -53,7 +53,7 @@ SSOT / ODR / DRY violations, as must-fix.
 | `trailer` | The `Co-Authored-By` line (never a session line, ADR 0200); required |
 | `integrate` | Task for the integration stage |
 | `parallel` | How many packages build at the same time (default 4); the rest follow in batches |
-| `buildRules` | Optional extra rules for heavy commands on your machine (e.g. a build queue), added to every prompt; local setup, never committed |
+| `buildRules` | Optional extra rules for heavy commands on your machine, added to every prompt; local setup, never committed |
 | `reviews[]` | Review lenses (`key`, `lens`); one should always be quality or security |
 | `verify` | Extra checks for the independent verify stage |
 | `acceptContract` | `true` to continue past a contract stage whose only red results are expected (pre-existing lint findings, a known flake) |
