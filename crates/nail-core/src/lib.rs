@@ -42,6 +42,7 @@ mod error;
 mod exchange;
 mod folders;
 mod gmail;
+mod gmail_labels;
 mod ids;
 mod imap_engine;
 mod ingest;

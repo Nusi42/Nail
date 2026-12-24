@@ -10,10 +10,10 @@ use nail_api::triage::{
     JunkSettings, JunkSource, JunkVerdict, NotificationOverride, NotificationScope,
     NotificationSettings, NotifyFolders, QuietHours, Weekday,
 };
-use nail_api::{AccountId, ApiError, ErrorCode, FolderId, FolderRole, MessageId, RuleId};
+use nail_api::{AccountId, ApiError, ErrorCode, FolderId, FolderRole, MessageId};
 use nail_store::{
     Error, FlagChange, MCP_SETTINGS_KEY, MessageMeta, Operation, SieveLocation, SieveRecord,
-    SieveUpload, SyncedMessage, TrainOutcome, hash_junk_token, hash_sieve_script,
+    SieveUpload, SyncedMessage, TrainOutcome, UploadedRule, hash_junk_token, hash_sieve_script,
 };
 use pretty_assertions::assert_eq;
 
@@ -738,6 +738,12 @@ fn sieve_state_and_vacation() {
     let error = ApiError::new(ErrorCode::Network, "connection refused");
     store.record_sieve_error(&account, Some(&error)).unwrap();
     let script = "require [\"fileinto\"];\nkeep;\n";
+    let uploaded = |id: &str| UploadedRule {
+        id: id.into(),
+        name: Some(id.to_uppercase()),
+        digest: Some("0".repeat(64)),
+    };
+    let lists = uploaded("lists");
     let location = SieveLocation {
         host: "sieve.example.org".into(),
         port: 4190,
@@ -752,7 +758,7 @@ fn sieve_state_and_vacation() {
                 extensions: &["fileinto".into(), "vacation".into()],
                 other_scripts: &["roundcube".into()],
                 location: &location,
-                server_rules: &["lists".into()],
+                server_rules: std::slice::from_ref(&lists),
                 now: T0,
             },
         )
@@ -768,15 +774,16 @@ fn sieve_state_and_vacation() {
             vacation: vacation.clone(),
             last_error: None,
             location: Some(location.clone()),
-            server_rules: vec!["lists".into()],
+            history: record.history.clone(),
         }
     );
+    assert_eq!(record.history.active(), std::slice::from_ref(&lists));
     // A failed upload keeps what is known to run on the server.
     store
         .record_sieve_error(&account, Some(&ApiError::new(ErrorCode::Network, "down")))
         .unwrap();
     let failed = store.sieve_record(&account).unwrap();
-    assert_eq!(failed.server_rules, [RuleId::from("lists")]);
+    assert_eq!(failed.history, record.history);
     assert_eq!(failed.location, Some(location));
     store.record_sieve_error(&account, Some(&error)).unwrap();
     assert_eq!(
@@ -786,10 +793,28 @@ fn sieve_state_and_vacation() {
     store.record_sieve_error(&account, None).unwrap();
     assert_eq!(store.sieve_record(&account).unwrap().last_error, None);
     // Switching ManageSieve off forgets the upload, not the vacation reply.
-    store.clear_sieve_upload(&account).unwrap();
+    // An upload whose answer is lost is known, also after a restart, until
+    // it is confirmed or ruled out.
+    store
+        .start_sieve_upload(&account, &[uploaded("boss")], T0 + 1_000)
+        .unwrap();
+    let open = store.sieve_record(&account).unwrap().history;
+    assert_eq!(open.unconfirmed().unwrap().rules, [uploaded("boss")]);
+    assert_eq!(open.active(), std::slice::from_ref(&lists));
+    store.drop_sieve_upload(&account).unwrap();
+    assert_eq!(
+        store.sieve_record(&account).unwrap().history,
+        record.history
+    );
+    store.clear_sieve_upload(&account, T0 + 10_000).unwrap();
     let cleared = store.sieve_record(&account).unwrap();
     assert_eq!((cleared.script_hash, cleared.uploaded_at), (None, None));
-    assert_eq!((cleared.location, cleared.server_rules), (None, vec![]));
+    assert_eq!(cleared.location, None);
+    assert_eq!(cleared.history.active(), []);
+    assert!(
+        cleared.history.ran_at(&lists.id, Some(T0 + 5_000)),
+        "mail delivered before the removal was handled by the server"
+    );
     assert_eq!(cleared.vacation, vacation);
     store.delete_account(&account).unwrap();
     assert_eq!(

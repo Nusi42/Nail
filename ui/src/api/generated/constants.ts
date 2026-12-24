@@ -142,6 +142,7 @@ import type { SmartcardKeyUsage } from "./SmartcardKeyUsage";
 import type { SmartcardObjectKind } from "./SmartcardObjectKind";
 import type { SmartcardSettingsIssue } from "./SmartcardSettingsIssue";
 import type { SspiPackage } from "./SspiPackage";
+import type { StaleRuleChange } from "./StaleRuleChange";
 import type { TaskStatus } from "./TaskStatus";
 import type { TextOp } from "./TextOp";
 import type { ThemeKind } from "./ThemeKind";
@@ -808,6 +809,9 @@ export const SIEVE_STATE_VALUES = ["disabled","unavailable","pending","uploading
 
 /** Every `RulePlacement`, in the contract's order. */
 export const RULE_PLACEMENT_VALUES = ["server","client","not-expressible"] as const satisfies readonly RulePlacement[];
+
+/** Every `StaleRuleChange`, in the contract's order. */
+export const STALE_RULE_CHANGE_VALUES = ["edited","disabled","deleted"] as const satisfies readonly StaleRuleChange[];
 
 /** Most undo entries kept per history scope. */
 export const MAX_EDIT_HISTORY = 50 as const;

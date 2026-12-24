@@ -48,6 +48,8 @@ writes; V1-4 MCP attachments; integration.
 Gate: every suite green, 0 warnings; a test per scope decision that fails without the fix; Playwright scenarios for
 the Sieve notice and for retrying and dismissing a failed folder or label change.
 
+Status: contract done (ADR 0285).
+
 ## Done
 
 - **M0 — Foundations:** scaffold and contract, theme and layout config, store, MIME / IMAP / test kit, UI renderer,

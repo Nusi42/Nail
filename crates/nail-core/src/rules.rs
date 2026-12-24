@@ -32,7 +32,7 @@ use nail_rules::{
     AccountInfo, Attachment, CompiledRule, Effect, Env, FolderInfo, MessageData, MessageOutcome,
     PlannedAction, RuleSet, StaticMailbox,
 };
-use nail_store::{BlobStore, RuleRunAction, RuleRunRecord, RuleState, Store};
+use nail_store::{Arrival, BlobStore, RuleRunAction, RuleRunRecord, RuleState, Store};
 
 use crate::error::Result;
 use crate::service::Service;
@@ -1049,7 +1049,14 @@ impl Service {
     /// Runs the arrival rules over the messages waiting in the rule inbox.
     /// Returns how many messages were processed.
     pub(crate) async fn process_rule_inbox(&self) -> Result<usize> {
-        let ids = self.inner.store.call(|s| s.rule_inbox(INBOX_BATCH)).await?;
+        let ids: Vec<MessageId> = self
+            .inner
+            .store
+            .call(|s| s.rule_inbox(INBOX_BATCH))
+            .await?
+            .into_iter()
+            .map(|a| a.message_id)
+            .collect();
         if ids.is_empty() {
             return Ok(0);
         }
@@ -1271,7 +1278,8 @@ pub(crate) async fn run_rules(service: Service) {
 /// Puts new messages into the rule inbox (called by the sync engines
 /// before they announce `NewMail`).
 pub(crate) fn queue_for_rules(store: &Store, ids: &[MessageId]) -> nail_store::Result<()> {
-    store.queue_for_rules(ids, unix_now())
+    let arrivals: Vec<Arrival> = ids.iter().cloned().map(Arrival::from).collect();
+    store.queue_for_rules(&arrivals, unix_now())
 }
 
 /// A message's rule view as the trait object the rule engine takes.

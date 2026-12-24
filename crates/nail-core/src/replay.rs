@@ -131,7 +131,7 @@ struct Deferral {
 
 /// The stored form of a failed attempt: its class and user-facing text
 /// stay with the operation (ADR 0230).
-fn op_error(err: EngineError) -> OpError {
+pub(crate) fn op_error(err: EngineError) -> OpError {
     let message = err.to_string();
     OpError {
         code: err.code,

@@ -383,6 +383,7 @@ function failedOpsBar(env: Env, failed: readonly (readonly [string, string])[]):
   for (const [opId, failedAt] of failed) {
     env.transport.data.opQueue.set(opId, {
       accountId: "acc-personal",
+      queue: "message",
       state: "failed",
       error: "unavailable",
       failedAt,
@@ -456,6 +457,7 @@ describe("status-bar", () => {
         accounts: [{ account_id: "acc-work", pending: 0, in_flight: 0, failed: 1 }],
         newest_failure: {
           op_id: "op-1",
+          queue: "message",
           account_id: "acc-work",
           code: "internal",
           localized: { id: "error-network", args: {} },

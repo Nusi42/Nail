@@ -7,13 +7,15 @@
 //! built. [`Store::move_folder_tree`] renames a folder and its subfolders in
 //! place: ids, messages and sync state stay.
 
-use nail_api::{AccountId, FolderId, MessageId, OpId};
+use nail_api::{AccountId, FolderId, MessageId, OpId, WriteQueue};
 use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Result};
+use crate::queue::OpError;
 use crate::store::Store;
 use crate::util::collect_ids;
+use crate::write_failures::{AttemptEnd, finish_attempt};
 
 /// Schema v20.
 pub(crate) const V20: &str = r"
@@ -78,13 +80,8 @@ pub struct QueuedFolderOp {
 impl QueuedFolderOp {
     /// The operation's id as the protocol shows it (`folder-<n>`).
     pub fn op_id(&self) -> OpId {
-        folder_op_id(self.id)
+        WriteQueue::Folder.op_id(self.id)
     }
-}
-
-/// The protocol id of a folder operation row.
-pub fn folder_op_id(id: i64) -> OpId {
-    OpId::new(format!("folder-{id}"))
 }
 
 /// How replaying a folder change ended.
@@ -93,9 +90,9 @@ pub enum FolderOpOutcome {
     /// Done.
     Done,
     /// Try again later (offline, timeout).
-    Retry(String),
+    Retry(OpError),
     /// Failed for good.
-    Failed(String),
+    Failed(OpError),
 }
 
 impl Store {
@@ -162,20 +159,12 @@ impl Store {
 
     /// Records how replaying a folder change ended.
     pub fn finish_folder_op(&self, id: i64, outcome: &FolderOpOutcome) -> Result<()> {
-        let (state, error) = match outcome {
-            FolderOpOutcome::Done => ("done", None),
-            FolderOpOutcome::Retry(message) => ("pending", Some(message.as_str())),
-            FolderOpOutcome::Failed(message) => ("failed", Some(message.as_str())),
+        let end = match outcome {
+            FolderOpOutcome::Done => AttemptEnd::Done,
+            FolderOpOutcome::Retry(error) => AttemptEnd::Retry(error),
+            FolderOpOutcome::Failed(error) => AttemptEnd::Failed(error),
         };
-        self.with_conn(|conn| {
-            conn.execute(
-                "UPDATE folder_ops SET state = ?2, last_error = ?3, attempts = attempts + 1,
-                     updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-                 WHERE id = ?1",
-                params![id, state, error],
-            )?;
-            Ok(())
-        })
+        self.with_conn(|conn| finish_attempt(conn, WriteQueue::Folder, id, end))
     }
 
     /// Records the IMAP hierarchy separator of a folder (`None` = flat).

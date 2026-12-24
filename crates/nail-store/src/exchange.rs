@@ -35,13 +35,15 @@ use nail_api::exchange::{
 use nail_api::pim::source::PimSourceKind;
 use nail_api::{
     AccountId, AddressBookId, ApiError, CalendarId, ExchangeCategoryId, Folder, FolderId,
-    MessageId, OpId, PimSourceId, RuleId,
+    MessageId, OpId, PimSourceId, RuleId, WriteQueue,
 };
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Result};
+use crate::queue::OpError;
 use crate::store::Store;
+use crate::write_failures::{AttemptEnd, finish_attempt};
 
 /// The store's mailbox key: `''` for the account's own mailbox, else the
 /// lowercase address.
@@ -272,13 +274,8 @@ pub struct QueuedExchangeOp {
 impl QueuedExchangeOp {
     /// The op id clients see.
     pub fn op_id(&self) -> OpId {
-        exchange_op_id(self.id)
+        WriteQueue::Exchange.op_id(self.id)
     }
-}
-
-/// The op id of a queued Exchange operation (`exchange-<n>`).
-pub fn exchange_op_id(id: i64) -> OpId {
-    OpId::new(format!("exchange-{id}"))
 }
 
 /// How replaying an Exchange operation ended.
@@ -290,11 +287,11 @@ pub enum ExchangeOpOutcome {
         server_id: Option<String>,
     },
     /// Try again later (the error, for display).
-    Retry(String),
+    Retry(OpError),
     /// Gave up; the local change is rolled back where possible (a created
     /// category disappears, other records are marked synced and corrected
     /// by the next sync).
-    Failed(String),
+    Failed(OpError),
 }
 
 // ---------------------------------------------------------------------------
@@ -1578,7 +1575,7 @@ impl Store {
                     serde_json::to_string(op)?
                 ],
             )?;
-            Ok((target, exchange_op_id(tx.last_insert_rowid())))
+            Ok((target, WriteQueue::Exchange.op_id(tx.last_insert_rowid())))
         })
     }
 
@@ -1640,17 +1637,12 @@ impl Store {
                 )
                 .optional()?
                 .ok_or_else(|| Error::not_found("Exchange operation", op_id))?;
-            let (state, error) = match outcome {
-                ExchangeOpOutcome::Done { .. } => ("done", None),
-                ExchangeOpOutcome::Retry(e) => ("pending", Some(e.as_str())),
-                ExchangeOpOutcome::Failed(e) => ("failed", Some(e.as_str())),
+            let end = match outcome {
+                ExchangeOpOutcome::Done { .. } => AttemptEnd::Done,
+                ExchangeOpOutcome::Retry(e) => AttemptEnd::Retry(e),
+                ExchangeOpOutcome::Failed(e) => AttemptEnd::Failed(e),
             };
-            tx.execute(
-                "UPDATE exchange_ops SET state = ?2, last_error = ?3, attempts = attempts + 1,
-                     updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-                 WHERE id = ?1",
-                params![op_id, state, error],
-            )?;
+            finish_attempt(tx, WriteQueue::Exchange, op_id, end)?;
             if matches!(outcome, ExchangeOpOutcome::Retry(_)) {
                 return Ok(());
             }
@@ -2247,6 +2239,12 @@ mod tests {
             .finish_exchange_op(queued[0].id, &ExchangeOpOutcome::Failed("no".into()))
             .unwrap();
         assert_eq!(store.failed_exchange_op_count(&account()).unwrap(), 1);
+        let failed = store.failed_writes(Some(&account())).unwrap();
+        assert_eq!(failed.len(), 1);
+        assert_eq!(
+            (&failed[0].op_id, failed[0].message.as_deref()),
+            (&queued[0].op_id(), Some("no"))
+        );
         assert_eq!(store.pending_exchange_op_count(&account()).unwrap(), 0);
         assert!(
             store

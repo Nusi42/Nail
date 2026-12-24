@@ -155,12 +155,63 @@ const fn waiting(pending: u32, in_flight: u32) -> u32 {
     pending.saturating_add(in_flight)
 }
 
+/// The core's write queues (ADR 0285). An operation's [`OpId`] names its
+/// queue and its row there: `op-7`, `folder-7`, `gmail-label-7`,
+/// `exchange-7`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "kebab-case")]
+pub enum WriteQueue {
+    /// Message writes: flags, tags, moves, deletes, filed copies.
+    Message,
+    /// Folder changes: create, rename, move, delete.
+    Folder,
+    /// Gmail label changes.
+    GmailLabel,
+    /// Exchange writes: categories, automatic replies, inbox rules,
+    /// Focused Inbox.
+    Exchange,
+}
+
+impl WriteQueue {
+    /// Every queue.
+    pub const ALL: [WriteQueue; 4] = [
+        Self::Message,
+        Self::Folder,
+        Self::GmailLabel,
+        Self::Exchange,
+    ];
+
+    /// What the queue's op ids start with.
+    const fn op_prefix(self) -> &'static str {
+        match self {
+            Self::Message => "op-",
+            Self::Folder => "folder-",
+            Self::GmailLabel => "gmail-label-",
+            Self::Exchange => "exchange-",
+        }
+    }
+
+    /// The op id of row `row` of this queue.
+    pub fn op_id(self, row: i64) -> OpId {
+        OpId::new(format!("{}{row}", self.op_prefix()))
+    }
+
+    /// The queue and row an op id names; `None` when it is not one of ours.
+    pub fn parse_op_id(id: &OpId) -> Option<(Self, i64)> {
+        Self::ALL.into_iter().find_map(|queue| {
+            nail_util::row_id::parse_row_id(id.as_str(), queue.op_prefix()).map(|row| (queue, row))
+        })
+    }
+}
+
 /// The newest write the core gave up on, for the status bar's text and its
 /// Retry (ADR 0230).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct OpFailure {
     /// The operation (for [`crate::Request::RetryOp`]).
     pub op_id: OpId,
+    /// The queue it failed in (what kind of change it was).
+    pub queue: WriteQueue,
     /// Its account.
     pub account_id: AccountId,
     /// Error class (the UI shows a localized text).
@@ -276,6 +327,18 @@ mod tests {
         );
     }
 
+    #[test]
+    fn op_ids_name_their_queue() {
+        let ids = WriteQueue::ALL.map(|q| q.op_id(7).as_str().to_owned());
+        assert_eq!(ids, ["op-7", "folder-7", "gmail-label-7", "exchange-7"]);
+        for queue in WriteQueue::ALL {
+            assert_eq!(WriteQueue::parse_op_id(&queue.op_id(42)), Some((queue, 42)));
+        }
+        for other in ["", "op-", "op-x", "batch-3", "folder-7-1", "7"] {
+            assert_eq!(WriteQueue::parse_op_id(&other.into()), None, "{other}");
+        }
+    }
+
     fn row(account: &str, pending: u32, in_flight: u32, failed: u32) -> OpsAccountSummary {
         OpsAccountSummary {
             account_id: AccountId::new(account),
@@ -289,6 +352,7 @@ mod tests {
     fn ops_summary_sums_accounts_and_narrows() {
         let failure = OpFailure {
             op_id: "op-7".into(),
+            queue: WriteQueue::Message,
             account_id: AccountId::new("b"),
             code: ErrorCode::NotFound,
             localized: None,

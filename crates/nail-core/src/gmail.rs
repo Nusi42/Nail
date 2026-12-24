@@ -17,7 +17,7 @@
 //! * **Replay** ([`GmailExecutor`]): queued flag / tag changes, moves,
 //!   deletes and appends become `RemoteWrite`s by the message's remote id;
 //!   `Gone` drops the write; an append records the new remote id.
-//! * **Labels**: the label queue (`gmail_label_ops`) through
+//! * **Labels**: the label queue (`crate::gmail_labels`) through
 //!   `create_label` / `update_label` / `delete_label`; the server's label
 //!   list is applied with `replace_gmail_labels` on every pass.
 //! * **Sending** goes through the engine as the account's
@@ -37,7 +37,7 @@ use nail_api::{
 };
 use nail_proto_gmail::{GmailEngine, GmailLabelInfo, PollTimer};
 use nail_store::exchange::RemoteExtras;
-use nail_store::gmail::{GmailLabelOp, GmailLabelOpOutcome, GmailLabelRecord, GmailSyncRecord};
+use nail_store::gmail::{GmailLabelOp, GmailLabelRecord, GmailSyncRecord};
 use nail_store::{Operation, QueuedOp, SyncedMessage};
 use nail_util::time::unix_now;
 use tokio::sync::watch;
@@ -380,7 +380,7 @@ pub(crate) async fn run(
 
 /// Replays the label queue and the mail queue (errors keep them queued).
 async fn replay(service: &Service, account: &AccountId, engine: &Arc<GmailEngine>) {
-    if let Err(err) = replay_label_ops(service, account, engine).await {
+    if let Err(err) = crate::gmail_labels::replay_label_ops(service, account, engine).await {
         tracing::info!(%account, %err, "Gmail label operations deferred");
     }
     let executor = GmailExecutor {
@@ -503,64 +503,6 @@ fn record_of(account: &AccountId, label: &GmailLabelInfo) -> GmailLabelRecord {
             label.folder.map(|f| ids::folder_id(account, f.path())),
         ),
     }
-}
-
-/// Replays queued label operations; a failure that may pass keeps the
-/// rest queued.
-async fn replay_label_ops(
-    service: &Service,
-    account: &AccountId,
-    engine: &Arc<GmailEngine>,
-) -> Result<()> {
-    let id = account.clone();
-    let ops = service
-        .store()
-        .call(move |s| s.pending_gmail_label_ops(&id))
-        .await?;
-    if ops.is_empty() {
-        return Ok(());
-    }
-    for op in ops {
-        let result = match &op.op {
-            GmailLabelOp::Create(settings) => engine
-                .create_label(settings)
-                .await
-                .map(|info| Some(info.id)),
-            GmailLabelOp::Update(settings) => engine
-                .update_label(op.label_id.as_str(), settings)
-                .await
-                .map(|_| None),
-            GmailLabelOp::Delete => engine
-                .delete_label(op.label_id.as_str())
-                .await
-                .map(|()| None),
-        };
-        let (outcome, stop) = match result {
-            Ok(server_id) => (GmailLabelOpOutcome::Done { server_id }, false),
-            Err(err) => {
-                let err: EngineError = err.into();
-                if err.retryable && op.attempts < 5 {
-                    (GmailLabelOpOutcome::Retry(err.message.clone()), true)
-                } else {
-                    tracing::warn!(%account, error = %err, "a Gmail label operation failed");
-                    (GmailLabelOpOutcome::Failed(err.message.clone()), false)
-                }
-            }
-        };
-        let row = op.id;
-        service
-            .store()
-            .call(move |s| s.finish_gmail_label_op(row, &outcome))
-            .await?;
-        if stop {
-            break;
-        }
-    }
-    service.broadcast(Event::GmailLabelsChanged {
-        account_id: account.clone(),
-    });
-    service.broadcast_ops_changed().await;
-    Ok(())
 }
 
 /// A full listing (resuming an interrupted one), merged with the store.

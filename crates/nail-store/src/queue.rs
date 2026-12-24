@@ -44,6 +44,7 @@ use nail_api::{AccountId, ErrorCode, FolderId, FolderRole, LocalizedMessage, Mes
 use rusqlite::{OptionalExtension, Row, Transaction, params};
 use serde::{Deserialize, Serialize};
 
+use crate::copy_attempt::CopyAttempt;
 use crate::error::{Error, Result};
 use crate::mail::{folder_account_in_tx, message_in_tx, set_flags_in_tx, set_tags_in_tx};
 use crate::store::Store;
@@ -570,6 +571,9 @@ pub struct QueuedOp {
     /// The user-facing text of the last failed attempt, when the replayer
     /// had a more specific one than the error class (ADR 0043).
     pub error_localized: Option<LocalizedMessage>,
+    /// What an earlier attempt recorded before it filed a copy on another
+    /// server (ADR 0285); `None` = no copy can have been filed.
+    pub copy_attempt: Option<CopyAttempt>,
     /// When it was enqueued (RFC 3339, UTC).
     pub created_at: String,
     /// When its state last changed (RFC 3339, UTC).
@@ -776,7 +780,7 @@ pub(crate) fn has_waiting_op(message: &str) -> String {
 
 const OP_COLS: &str =
     "id, account_id, payload, state, attempts, last_error, created_at, updated_at,
-     error_code, error_localized";
+     error_code, error_localized, copy_attempt";
 
 /// Schema v22 (ADR 0230): the error class and user-facing text of an
 /// operation's last failed attempt next to its English `last_error`.
@@ -812,6 +816,18 @@ fn op_from_row(row: &Row<'_>) -> rusqlite::Result<QueuedOp> {
         error_localized: row
             .get::<_, Option<String>>(9)?
             .and_then(|json| serde_json::from_str(&json).ok()),
+        // Never read as "no attempt": a copy may be there.
+        copy_attempt: row
+            .get::<_, Option<String>>(10)?
+            .map(|json| serde_json::from_str(&json))
+            .transpose()
+            .map_err(|e| {
+                rusqlite::Error::FromSqlConversionFailure(
+                    10,
+                    rusqlite::types::Type::Text,
+                    Box::new(e),
+                )
+            })?,
     })
 }
 
@@ -924,14 +940,16 @@ impl Store {
 
     /// Replaces the stored form of a `pending` or `in_flight` operation,
     /// e.g. when a replayer finished part of it and a retry must not repeat
-    /// that part. The local tables are not touched. Returns whether the
-    /// operation was still waiting.
+    /// that part (a recorded [`CopyAttempt`] belongs to that part and goes).
+    /// The local tables are not touched. Returns whether the operation was
+    /// still waiting.
     pub fn update_op(&self, id: OpId, operation: &Operation) -> Result<bool> {
         let payload = serde_json::to_string(operation)?;
         self.with_conn(|conn| {
             Ok(conn.execute(
                 &format!(
-                    "UPDATE op_queue SET kind = ?2, payload = ?3, updated_at = {NOW}
+                    "UPDATE op_queue SET kind = ?2, payload = ?3, copy_attempt = NULL,
+                     updated_at = {NOW}
                      WHERE id = ?1 AND state IN {WAITING_STATES}"
                 ),
                 params![id.0, operation.kind(), payload],

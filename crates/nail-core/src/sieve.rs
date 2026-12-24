@@ -16,7 +16,7 @@
 //! * A rule placed `server` by the last successful upload is skipped by
 //!   the arrival rules for that account (manual runs still work), so a
 //!   rule never runs twice on a message. The store keeps that list
-//!   (`sieve_state.server_rules`) until the script is removed: after a
+//!   (`sieve_state.history`) until the script is removed: after a
 //!   restart and after failed uploads the old script is still active on
 //!   the server, so its rules stay skipped.
 //! * The store also keeps where the script was uploaded (host, port, TLS,
@@ -33,15 +33,14 @@ use std::sync::Mutex;
 use nail_api::accounts::{AccountConfig, IncomingServer, ServerEndpoint};
 use nail_api::rules::Rule;
 use nail_api::sieve::{
-    ManageSieveConfig, RulePlacement, RuleSieveStatus, SieveAccountStatus, SieveState,
-    VacationSettings,
+    ManageSieveConfig, RuleSieveStatus, SieveAccountStatus, SieveState, VacationSettings,
 };
 use nail_api::{AccountId, ApiError, Event, FolderRole, Request, Response, RuleId};
 use nail_sieve::{
     CompileOptions, CompiledScript, FolderMap, FolderResolver, SieveAuth, SieveConfig, SieveError,
     SieveSession, reasons,
 };
-use nail_store::{SieveLocation, SieveRecord, SieveUpload};
+use nail_store::{SieveLocation, SieveRecord, SieveUpload, UploadedRule};
 use sha2::{Digest, Sha256};
 use tokio::sync::Notify;
 
@@ -401,7 +400,12 @@ impl Service {
         }
         let id = account.clone();
         match self.store().call(move |s| s.sieve_record(&id)).await {
-            Ok(record) if record.script_hash.is_some() => record.server_rules,
+            Ok(record) if record.script_hash.is_some() => record
+                .history
+                .active()
+                .iter()
+                .map(|r| r.id.clone())
+                .collect(),
             Ok(_) => Vec::new(),
             Err(err) => {
                 tracing::warn!(%account, %err, "cannot read the Sieve state");
@@ -613,12 +617,12 @@ impl Service {
                     report.extensions.clone(),
                     report.other_scripts.clone(),
                 );
-                let server_rules: Vec<RuleId> = report
-                    .compiled
+                let placed = report.compiled.server_rules();
+                let server_rules: Vec<UploadedRule> = inputs
                     .rules
                     .iter()
-                    .filter(|r| r.placement == RulePlacement::Server)
-                    .map(|r| r.rule_id.clone())
+                    .filter(|r| placed.contains(&r.id.as_str()))
+                    .map(UploadedRule::from)
                     .collect();
                 let account_id = id.clone();
                 if let Err(err) = self
@@ -772,8 +776,12 @@ impl Service {
         let removed = match result {
             Ok(restored) => {
                 tracing::info!(account = %account.id, ?restored, "Sieve script removed");
-                let id = account.id.clone();
-                if let Err(err) = self.store().call(move |s| s.clear_sieve_upload(&id)).await {
+                let (id, now) = (account.id.clone(), self.triage_now());
+                if let Err(err) = self
+                    .store()
+                    .call(move |s| s.clear_sieve_upload(&id, now))
+                    .await
+                {
                     tracing::warn!(%err, "cannot record the removed Sieve script");
                 }
                 true
@@ -933,6 +941,7 @@ pub(crate) fn account_status(account: &AccountConfig, record: SieveRecord) -> Si
         extensions: record.extensions,
         other_scripts: record.other_scripts,
         rules: Vec::new(),
+        stale_rules: Vec::new(),
         vacation_active: record.script_hash.is_some() && record.vacation.enabled,
         error: error.as_ref().map(|e| e.code),
         message: error.as_ref().map(|e| e.message.clone()),

@@ -196,6 +196,30 @@ pub struct RuleSieveStatus {
     pub reasons: Vec<LocalizedMessage>,
 }
 
+/// How a rule on disk differs from the form the server still runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "kebab-case")]
+pub enum StaleRuleChange {
+    /// Its triggers, scope, conditions or actions changed.
+    Edited,
+    /// It was switched off.
+    Disabled,
+    /// It was deleted.
+    Deleted,
+}
+
+/// A rule the server still runs in its old form, because the script with
+/// the user's change could not be uploaded yet (ADR 0285).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct StaleServerRule {
+    /// The rule.
+    pub rule_id: RuleId,
+    /// Its name now, or for a deleted rule its name when it was uploaded.
+    pub name: String,
+    /// What the user changed.
+    pub change: StaleRuleChange,
+}
+
 /// State of an account's Sieve script.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "kebab-case")]
@@ -239,6 +263,11 @@ pub struct SieveAccountStatus {
     /// order.
     #[serde(default)]
     pub rules: Vec<RuleSieveStatus>,
+    /// The rules the server still runs in their old form, in the order of
+    /// the uploaded script; empty while the server runs the current rules
+    /// (ADR 0285).
+    #[serde(default)]
+    pub stale_rules: Vec<StaleServerRule>,
     /// Whether the uploaded script contains an active vacation reply.
     #[serde(default)]
     pub vacation_active: bool,
@@ -534,6 +563,11 @@ mod tests {
                 placement: RulePlacement::NotExpressible,
                 reasons: vec![LocalizedMessage::new("sieve-reason-age")],
             }],
+            stale_rules: vec![StaleServerRule {
+                rule_id: "lists".into(),
+                name: "Lists".into(),
+                change: StaleRuleChange::Disabled,
+            }],
             vacation_active: false,
             error: None,
             message: None,
@@ -542,6 +576,7 @@ mod tests {
         let value = serde_json::to_value(&status).unwrap();
         assert_eq!(value["state"], json!("in-sync"));
         assert_eq!(value["rules"][0]["placement"], json!("not-expressible"));
+        assert_eq!(value["stale_rules"][0]["change"], json!("disabled"));
         assert!(value.get("localized").is_none());
         assert_eq!(
             serde_json::from_value::<SieveAccountStatus>(value).unwrap(),

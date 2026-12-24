@@ -6,7 +6,7 @@ import { TransportClient } from "./client";
 import type { Event as NailEvent, FlagChange, OpsSummary } from "./generated";
 import { MockTransport } from "./mock";
 import { createMockData } from "./mockData";
-import { opsSummaryOf, type MockOpQueue } from "./mockOps";
+import { opsSummaryOf, type MockOpQueue, type MockQueuedOp } from "./mockOps";
 
 const FLAG: FlagChange = {
   seen: null,
@@ -38,22 +38,25 @@ function setup() {
 
 describe("the mock core's queue summary", () => {
   it("sums accounts and keeps the newest failure", () => {
-    const queue: MockOpQueue = new Map([
-      ["op-1", { accountId: "a", state: "pending", error: null, failedAt: null }],
-      ["op-2", { accountId: "a", state: "in-flight", error: null, failedAt: null }],
+    const waiting = { accountId: "a", queue: "message", error: null, failedAt: null } as const;
+    const failed = { accountId: "b", state: "failed" } as const;
+    const queue: MockOpQueue = new Map<string, MockQueuedOp>([
+      ["op-1", { ...waiting, state: "pending" }],
+      ["op-2", { ...waiting, state: "in-flight" }],
+      ["op-3", { ...failed, queue: "message", error: "network", failedAt: "2026-11-21T10:00:00Z" }],
       [
-        "op-3",
-        { accountId: "b", state: "failed", error: "network", failedAt: "2026-11-21T10:00:00Z" },
-      ],
-      [
-        "op-4",
-        { accountId: "b", state: "failed", error: "not_found", failedAt: "2026-11-21T10:00:01Z" },
+        "folder-1",
+        { ...failed, queue: "folder", error: "not_found", failedAt: "2026-11-21T10:00:01Z" },
       ],
     ]);
     const summary = opsSummaryOf(queue);
     expect(summary).toMatchObject({ pending: 1, in_flight: 1, failed: 2 });
     expect(summary.accounts.map((a) => a.account_id)).toEqual(["a", "b"]);
-    expect(summary.newest_failure).toMatchObject({ op_id: "op-4", code: "not_found" });
+    expect(summary.newest_failure).toMatchObject({
+      op_id: "folder-1",
+      queue: "folder",
+      code: "not_found",
+    });
     expect(opsSummaryOf(new Map())).toEqual(EMPTY);
   });
 

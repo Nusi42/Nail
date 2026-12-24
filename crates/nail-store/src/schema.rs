@@ -118,7 +118,7 @@ const V7: &str = include_str!("migrations/v07.sql");
 ///   host, port, TLS mode, script name), so switching ManageSieve off or
 ///   changing the host, port or script name removes Nail's script from the
 ///   place it was uploaded to, not from the current settings' place.
-/// * `sieve_state.server_rules` — the rules the uploaded (and still active)
+/// * `sieve_state.server_rules` (until v36: `history`) — the rules the uploaded (and still active)
 ///   script runs (JSON array of rule ids). Arrival rules skip them for the
 ///   account's mail; it survives restarts and failed uploads (the script
 ///   stays active on the server) and is cleared only when the script is
@@ -435,6 +435,11 @@ pub(crate) const MIGRATIONS: &[Migration] = &[
     // Schema v35 (R14, ADR 0278): whether the server keeps keywords in a
     // folder (IMAP `PERMANENTFLAGS`).
     Migration::sql(crate::triage::V35),
+    // Schema v36 (ADR 0285): the scripts a Sieve server ran, the delivery
+    // time of mail waiting for the rules, what a move into another account
+    // recorded before it filed a copy, and the error class of failed folder,
+    // label and Exchange writes.
+    Migration::sql(include_str!("migrations/v36.sql")),
 ];
 
 /// The schema version this build creates and understands.
@@ -585,7 +590,49 @@ mod tests {
             assert!(outbox.iter().any(|c| c == column), "{column}");
         }
         assert!(columns("folders").iter().any(|c| c == "keeps_keywords"));
-        assert_eq!(SCHEMA_VERSION, 35);
+        assert_eq!(SCHEMA_VERSION, 36);
+    }
+
+    /// ADR 0285: the rules recorded as running on the Sieve server stay
+    /// known, writes that failed before read as failures without a class.
+    #[test]
+    fn v36_keeps_server_rules_and_failed_writes() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        migrate_to_version(&mut conn, 35).unwrap();
+        conn.execute_batch(
+            "INSERT INTO accounts (id, name, email, kind) VALUES
+                 ('a', 'A', 'a@x', 'imap'), ('b', 'B', 'b@x', 'imap');
+             INSERT INTO sieve_state (account_id, script_hash, uploaded_at, server_rules) VALUES
+                 ('a', hex(zeroblob(32)), 1000, '[\"lists\",\"boss\"]'), ('b', NULL, NULL, '[]');
+             INSERT INTO folder_ops (account_id, payload, state, last_error)
+                 VALUES ('a', '{}', 'failed', 'refused');",
+        )
+        .unwrap();
+        assert_eq!(migrate(&mut conn).unwrap(), SCHEMA_VERSION);
+        let history = |account: &str| -> crate::SieveHistory {
+            let json: String = conn
+                .query_row(
+                    "SELECT history FROM sieve_state WHERE account_id = ?1",
+                    [account],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            serde_json::from_str(&json).unwrap()
+        };
+        let ids: Vec<String> = history("a")
+            .active()
+            .iter()
+            .map(|r| r.id.to_string())
+            .collect();
+        assert_eq!(ids, ["lists", "boss"]);
+        assert!(history("a").ran_at(&"boss".into(), Some(5_000)));
+        assert_eq!(history("b"), crate::SieveHistory::default());
+        let failed: (String, Option<String>) = conn
+            .query_row("SELECT last_error, error_code FROM folder_ops", [], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .unwrap();
+        assert_eq!(failed, ("refused".into(), None));
     }
 
     #[test]
@@ -977,7 +1024,7 @@ mod tests {
             .unwrap();
         assert_eq!(marked, ["fa"], "the other Snoozed folder is the user's");
         let rules: String = conn
-            .query_row("SELECT server_rules FROM sieve_state", [], |r| r.get(0))
+            .query_row("SELECT history FROM sieve_state", [], |r| r.get(0))
             .unwrap();
         assert_eq!(rules, "[]");
     }

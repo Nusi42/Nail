@@ -45,12 +45,13 @@ use nail_api::triage::{
     JunkSettings, JunkSource, JunkVerdict, NotificationOverride, NotificationScope,
     NotificationSettings,
 };
-use nail_api::{AccountId, ApiError, FolderId, MessageId, RuleId};
+use nail_api::{AccountId, ApiError, FolderId, MessageId};
 use rusqlite::{OptionalExtension, Row, Transaction, params};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::error::{Error, Result};
+use crate::sieve_history::{SieveHistory, UploadedRule};
 use crate::store::Store;
 
 /// `app_settings` key of the global notification settings (the overrides
@@ -214,9 +215,9 @@ pub struct SieveRecord {
     /// Where the uploaded script lives (`None` = never uploaded, or
     /// uploaded before schema v8).
     pub location: Option<SieveLocation>,
-    /// The rules the uploaded script runs on the server (arrival rules
-    /// skip them). Kept after failed uploads: the script stays active.
-    pub server_rules: Vec<RuleId>,
+    /// The scripts the server ran, with their rules (arrival rules skip
+    /// them). Kept after failed uploads: the script stays active.
+    pub history: SieveHistory,
 }
 
 /// Where Nail's script was uploaded: the ManageSieve endpoint and the
@@ -245,7 +246,7 @@ pub struct SieveUpload<'a> {
     /// Where it was uploaded.
     pub location: &'a SieveLocation,
     /// The rules it runs on the server.
-    pub server_rules: &'a [RuleId],
+    pub server_rules: &'a [UploadedRule],
     /// When (Unix seconds).
     pub now: i64,
 }
@@ -1104,7 +1105,7 @@ impl Store {
             let row = conn
                 .query_row(
                     "SELECT script_hash, uploaded_at, extensions, other_scripts, vacation,
-                         last_error, location, server_rules
+                         last_error, location, history
                      FROM sieve_state WHERE account_id = ?1",
                     [account.as_str()],
                     |r| {
@@ -1121,8 +1122,7 @@ impl Store {
                     },
                 )
                 .optional()?;
-            let Some((hash, uploaded, ext, other, vacation, error, location, server_rules)) = row
-            else {
+            let Some((hash, uploaded, ext, other, vacation, error, location, history)) = row else {
                 return Ok(SieveRecord::default());
             };
             Ok(SieveRecord {
@@ -1136,7 +1136,7 @@ impl Store {
                     .unwrap_or_default(),
                 last_error: error.map(|e| serde_json::from_str(&e)).transpose()?,
                 location: location.map(|l| serde_json::from_str(&l)).transpose()?,
-                server_rules: serde_json::from_str(&server_rules)?,
+                history: serde_json::from_str(&history)?,
             })
         })
     }
@@ -1176,45 +1176,83 @@ impl Store {
         })
     }
 
+    /// Changes the account's script history inside `tx`.
+    fn change_sieve_history(
+        tx: &Transaction<'_>,
+        account: &AccountId,
+        change: impl FnOnce(&mut SieveHistory),
+    ) -> Result<()> {
+        let stored: Option<String> = tx
+            .query_row(
+                "SELECT history FROM sieve_state WHERE account_id = ?1",
+                [account.as_str()],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let Some(stored) = stored else { return Ok(()) };
+        let mut history: SieveHistory = serde_json::from_str(&stored)?;
+        change(&mut history);
+        tx.execute(
+            "UPDATE sieve_state SET history = ?2 WHERE account_id = ?1",
+            params![account.as_str(), serde_json::to_string(&history)?],
+        )?;
+        Ok(())
+    }
+
+    /// Records that an upload of a script with `rules` starts (Unix seconds
+    /// `now`): called before the first command that may change the server's
+    /// script, so a lost answer or a crash leaves the upload known as
+    /// unconfirmed (ADR 0285).
+    pub fn start_sieve_upload(
+        &self,
+        account: &AccountId,
+        rules: &[UploadedRule],
+        now: i64,
+    ) -> Result<()> {
+        self.with_tx(|tx| {
+            Self::ensure_sieve_row(tx, account)?;
+            Self::change_sieve_history(tx, account, |h| h.start(rules.to_vec(), now))
+        })
+    }
+
+    /// Forgets an unconfirmed upload: the server is known to still run the
+    /// last confirmed script.
+    pub fn drop_sieve_upload(&self, account: &AccountId) -> Result<()> {
+        self.with_tx(|tx| Self::change_sieve_history(tx, account, SieveHistory::drop_unconfirmed))
+    }
+
     /// Records a successful upload (clears the last error).
     pub fn record_sieve_upload(&self, account: &AccountId, upload: &SieveUpload<'_>) -> Result<()> {
         let hash = hash_sieve_script(upload.script);
         let ext = serde_json::to_string(upload.extensions)?;
         let other = serde_json::to_string(upload.other_scripts)?;
         let location = serde_json::to_string(upload.location)?;
-        let rules = serde_json::to_string(upload.server_rules)?;
         self.with_tx(|tx| {
             Self::ensure_sieve_row(tx, account)?;
             tx.execute(
                 "UPDATE sieve_state SET script_hash = ?2, uploaded_at = ?3, extensions = ?4,
-                     other_scripts = ?5, last_error = NULL, location = ?6, server_rules = ?7
+                     other_scripts = ?5, last_error = NULL, location = ?6
                  WHERE account_id = ?1",
-                params![
-                    account.as_str(),
-                    hash,
-                    upload.now,
-                    ext,
-                    other,
-                    location,
-                    rules
-                ],
+                params![account.as_str(), hash, upload.now, ext, other, location],
             )?;
-            Ok(())
+            Self::change_sieve_history(tx, account, |h| {
+                h.confirm(upload.server_rules.to_vec(), upload.now);
+            })
         })
     }
 
     /// Forgets the recorded upload (Nail's script was removed from the
-    /// server, or ManageSieve was switched off); keeps the vacation
-    /// settings.
-    pub fn clear_sieve_upload(&self, account: &AccountId) -> Result<()> {
-        self.with_conn(|conn| {
-            conn.execute(
+    /// server at `now`, or ManageSieve was switched off); keeps the vacation
+    /// settings and, for mail delivered before, the script history.
+    pub fn clear_sieve_upload(&self, account: &AccountId, now: i64) -> Result<()> {
+        self.with_tx(|tx| {
+            tx.execute(
                 "UPDATE sieve_state SET script_hash = NULL, uploaded_at = NULL, last_error = NULL,
-                     location = NULL, server_rules = '[]'
+                     location = NULL
                  WHERE account_id = ?1",
                 [account.as_str()],
             )?;
-            Ok(())
+            Self::change_sieve_history(tx, account, |h| h.confirm(Vec::new(), now))
         })
     }
 

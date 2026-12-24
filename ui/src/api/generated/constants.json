@@ -212,6 +212,7 @@
   "VACATION_ISSUE_MESSAGE_IDS": {"address":"vacation-issue-address","date":"vacation-issue-date","days":"vacation-issue-days","empty-body":"vacation-issue-empty-body","end-before-start":"vacation-issue-end-before-start","subject":"vacation-issue-subject"},
   "SIEVE_STATE_VALUES": ["disabled","unavailable","pending","uploading","in-sync","failed"],
   "RULE_PLACEMENT_VALUES": ["server","client","not-expressible"],
+  "STALE_RULE_CHANGE_VALUES": ["edited","disabled","deleted"],
   "MAX_EDIT_HISTORY": 50,
   "MAX_UI_STATE_KEY_CHARS": 64,
   "MAX_UI_STATE_VALUE_BYTES": 16384,

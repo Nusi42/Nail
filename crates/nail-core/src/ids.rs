@@ -4,7 +4,7 @@
 //! deterministically from server identity, so re-syncing (or re-seeding) the
 //! same mailbox yields the same ids and upserts instead of duplicating rows.
 
-use nail_api::{AccountId, FolderId, MessageId, OpId};
+use nail_api::{AccountId, FolderId, MessageId, OpId, WriteQueue};
 use sha2::{Digest, Sha256};
 
 /// Length of the hash part of derived ids, in hex characters (64 bits).
@@ -92,15 +92,16 @@ pub(crate) fn local_message_id(folder: &FolderId, content: &str) -> MessageId {
 
 /// The wire form of a queued operation's id (`op-42`).
 pub(crate) fn op_id(id: nail_store::OpId) -> OpId {
-    OpId::new(format!("op-{}", id.0))
+    WriteQueue::Message.op_id(id.0)
 }
 
-/// The store's id of a wire op id; `None` when it is not one of ours.
+/// The store's id of a message write's wire op id; `None` when it is not
+/// one.
 pub(crate) fn parse_op_id(id: &OpId) -> Option<nail_store::OpId> {
-    id.as_str()
-        .strip_prefix("op-")
-        .and_then(|n| n.parse().ok())
-        .map(nail_store::OpId)
+    match WriteQueue::parse_op_id(id)? {
+        (WriteQueue::Message, row) => Some(nail_store::OpId(row)),
+        _ => None,
+    }
 }
 
 #[cfg(test)]

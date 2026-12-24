@@ -91,7 +91,7 @@ pub fn pim_change_id(n: i64) -> String {
 /// The row id of a `change-<n>` id; `None` for anything else.
 #[must_use]
 pub fn parse_pim_change_id(id: &str) -> Option<i64> {
-    crate::util::parse_row_id(id, "change-")
+    nail_util::row_id::parse_row_id(id, "change-")
 }
 
 /// Whether change `n` was undone and when it was made; `None` when it is

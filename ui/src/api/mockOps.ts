@@ -1,10 +1,10 @@
 /**
- * The mock core's queue of message writes (ADR 0230): every queued write
+ * The mock core's write queues (ADRs 0230, 0285): every queued write
  * with its state, the summary `GetOpsSummary` answers and `OpsChanged`
  * carries (one per queued batch and one per replayed write here; the core
  * coalesces further), Retry / Dismiss of failed writes. Like the core,
  * message writes send no `OpStatus` (ADR 0230); folder changes still do
- * (`opStatus`, ADR 0196: the folder dialogs wait for their one operation).
+ * (ADR 0196: the folder dialogs wait for their one operation).
  */
 import type {
   AccountId,
@@ -14,6 +14,7 @@ import type {
   OpsSummary,
   OpState,
   Response,
+  WriteQueue,
 } from "./generated";
 import type { MockCore } from "./mockMail";
 import { errorResponse } from "./mockMail";
@@ -21,12 +22,11 @@ import { errorResponse } from "./mockMail";
 /** One queued write of the mock core. */
 export interface MockQueuedOp {
   accountId: AccountId;
+  queue: WriteQueue;
   state: OpState;
   error: ErrorCode | null;
   /** When it failed (ISO 8601), for the newest failure. */
   failedAt: string | null;
-  /** Reports its replay with `OpStatus` too (folder changes only). */
-  opStatus?: true;
 }
 
 /** The queue (op id → write), in enqueue order; `done` writes are removed. */
@@ -50,6 +50,7 @@ export function opsSummaryOf(queue: MockOpQueue): OpsSummary {
       if (newest === null || failedAt >= newest.failed_at) {
         newest = {
           op_id: opId,
+          queue: op.queue,
           account_id: op.accountId,
           code: op.error ?? "internal",
           message: "mock replay failed",
@@ -82,21 +83,21 @@ function setState(core: MockCore, opId: string, op: MockQueuedOp, state: OpState
 }
 
 /**
- * Queues writes (one per entry) and replays them asynchronously; with
- * `opStatus` (folder changes) each also reports `OpStatus`.
+ * Queues writes (one per entry) in `queue` and replays them
+ * asynchronously; a folder change also reports `OpStatus`.
  */
 export function enqueueOps(
   core: MockCore,
   ops: readonly { opId: string; accountId: AccountId }[],
-  options: { opStatus?: true } = {},
+  queue: WriteQueue = "message",
 ) {
   for (const { opId, accountId } of ops) {
     core.data.opQueue.set(opId, {
       accountId,
+      queue,
       state: "pending",
       error: null,
       failedAt: null,
-      ...options,
     });
   }
   emitOpsChanged(core);
@@ -111,7 +112,7 @@ function emitOpStatus(
   state: OpState,
   message: string | null = null,
 ): void {
-  if (op.opStatus !== true) return;
+  if (op.queue !== "folder") return;
   const error = state === "failed" ? op.error : null;
   core.emit({
     type: "OpStatus",

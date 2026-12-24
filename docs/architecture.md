@@ -486,7 +486,7 @@ crates/nail-core       Service: routes requests; owns store, search index, accou
                        task (mail per folder, ExchangeExecutor replay, Exchange queue, Graph polling / EWS streaming),
                        settings.rs (categories, automatic replies, rule placement as inbox rules, vacation mapping),
                        pim.rs (`exchange:<account>` source, ExchangeReplayer: meetings through the meeting APIs),
-                       snoozed.rs (the server Snoozed folder record, ADR 0282));
+                       snoozed.rs (the server Snoozed folder record, ADR 0282), ops.rs (the Exchange queue's replay));
                        `focus:` (search filter, rules' message view);
                        M4a (ADRs 0079, 0084): agents.rs (confirmations, policies, plug-in activity; the one
                        StoreBroker `confirmation_broker`; `actor_writes` / `actor_write` = plug-in writes through
@@ -2144,3 +2144,14 @@ The contract, integration and review notes of each wave, in short; the ADRs name
   scans shipped files (UTF-8 and UTF-16LE, zip entries) for those folders, the OS user name and the private patterns;
   `build-installer.mjs` scans the payload before `tauri bundle` and the artifacts, `release:prepare` the release
   folder before it commits or copies; `npm run release:scan -- <path>` by hand.
+
+### V1
+
+- Contract (ADR 0285, schema v36 `migrations/v36.sql`): `nail-store` `sieve_history.rs` (`SieveHistory` in
+  `sieve_state.history`: the scripts a server ran with rule digests; `stale` = rules running in their old form,
+  `ran_at` = whether a rule ran on the server for a message delivered at a time), `Arrival` /
+  `rule_inbox.delivered_at`; `copy_attempt.rs` (`CopyAttempt`, `Store::record_copy_attempt`: the target's state before
+  a copy is filed); `write_failures.rs` (`Store::failed_writes` over all four queues, `finish_attempt`). `nail-api`:
+  `WriteQueue` (the queues and their operation ids), `OpFailure.queue`, `StaleServerRule` in
+  `SieveAccountStatus.stale_rules`. `nail-core`: `gmail_labels.rs` and `exchange/ops.rs` replay the label and Exchange
+  queues (split from `gmail.rs` / `exchange/sync.rs`). `nail_util::row_id::parse_row_id`.

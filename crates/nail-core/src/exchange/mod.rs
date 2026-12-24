@@ -25,6 +25,7 @@
 //! [`FolderPoll`]: nail_proto_graph::FolderPoll
 
 pub(crate) mod batch;
+mod ops;
 pub(crate) mod pim;
 pub(crate) mod settings;
 pub(crate) mod setup;

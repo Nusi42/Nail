@@ -95,6 +95,7 @@ mod agents;
 pub mod blob;
 mod bodies;
 mod compose;
+mod copy_attempt;
 mod crypto;
 pub mod dbfile;
 mod error;
@@ -120,6 +121,7 @@ pub mod scheduling;
 mod schema;
 pub mod seal;
 mod send_copies;
+mod sieve_history;
 pub mod store;
 mod summary_facts;
 mod sync_errors;
@@ -133,6 +135,7 @@ mod triage;
 mod undo;
 mod util;
 mod values;
+mod write_failures;
 
 use std::path::Path;
 
@@ -140,6 +143,7 @@ pub use agents::InsertedConfirmation;
 pub use blob::{BlobHash, BlobStore, RemovalMark};
 pub use bodies::{BodyFetchTarget, StoredBody};
 pub use compose::{DraftServerCopy, SendOutcome, check_revision, draft_revision};
+pub use copy_attempt::CopyAttempt;
 pub use crypto::{
     AutocryptPeerRecord, KeyData, MessageSecurityRecord, SECURITY_SETTINGS_KEY, SecretKeyData,
     StoredKey, VaultRecord,
@@ -148,7 +152,7 @@ pub use dbfile::{DatabaseKey, FileEncryption, file_encryption};
 pub use error::{Error, Result};
 pub use filter::{MessageFilter, SizeCmp};
 pub use flowed_backfill::StoredPreview;
-pub use folder_ops::{FolderOp, FolderOpOutcome, QueuedFolderOp, folder_op_id};
+pub use folder_ops::{FolderOp, FolderOpOutcome, QueuedFolderOp};
 pub use lock::{DataDirLock, LOCK_FILE, LockError, LockHolder};
 pub use mail::{
     FolderCounts, FolderSyncState, MergeReport, MessageMeta, MessagePage, StoredMessage,
@@ -173,11 +177,14 @@ pub use remote::{
     REMOTE_UI_SETTINGS_KEY, RemoteAuditRecord, RemoteCredentials, StoredPasskey, ThrottleRecord,
     ThrottleWindowFrom, hash_remote_secret,
 };
-pub use rules::{RuleRunAction, RuleRunRecord, RuleRunUndo, RuleState};
+pub use rules::{Arrival, RuleRunAction, RuleRunRecord, RuleRunUndo, RuleState};
 pub use schema::SCHEMA_VERSION;
 pub use seal::{
     CipherError, DataCipher, FieldCounts, SEALED_COLUMNS, SEALED_FIELD_PREFIX, SEALED_MAGIC,
     SealMode, SealedColumn,
+};
+pub use sieve_history::{
+    SIEVE_CLOCK_SLACK_SECS, SieveHistory, SieveScript, UploadedRule, rule_digest,
 };
 pub use store::{BLOB_DIR_NAME, DB_FILE_NAME, Store};
 pub use summary_facts::MessageFacts;

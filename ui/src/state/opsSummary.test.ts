@@ -28,6 +28,7 @@ function summary(pending: number, inFlight = 0, failed = 0): OpsSummary {
       failed > 0
         ? {
             op_id: "op-1",
+            queue: "message",
             account_id: "acc-work",
             code: "network",
             message: null,

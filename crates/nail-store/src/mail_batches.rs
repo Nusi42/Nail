@@ -56,7 +56,7 @@ pub fn mail_batch_id(n: i64) -> String {
 /// The row id of a `batch-<n>` id; `None` for anything else.
 #[must_use]
 pub fn parse_mail_batch_id(id: &str) -> Option<i64> {
-    crate::util::parse_row_id(id, "batch-")
+    nail_util::row_id::parse_row_id(id, "batch-")
 }
 
 /// What [`Store::apply_mail_batch`] should record.

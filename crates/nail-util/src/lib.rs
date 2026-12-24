@@ -37,6 +37,7 @@ pub mod mime_text;
 pub mod named;
 pub mod percent;
 pub mod redact;
+pub mod row_id;
 pub mod sieve_lex;
 pub mod snapshot;
 pub mod time;

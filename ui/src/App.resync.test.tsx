@@ -94,6 +94,7 @@ describe("resync after lost events", () => {
     for (let n = 0; n < 14; n++) {
       env.transport.data.opQueue.set(`lost-${String(n)}`, {
         accountId: "acc-work",
+        queue: "message",
         state: "pending",
         error: null,
         failedAt: null,

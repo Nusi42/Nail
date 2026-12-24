@@ -4,6 +4,7 @@ import type { ErrorCode } from "./ErrorCode";
 import type { LocalizedMessage } from "./LocalizedMessage";
 import type { RuleSieveStatus } from "./RuleSieveStatus";
 import type { SieveState } from "./SieveState";
+import type { StaleServerRule } from "./StaleServerRule";
 
 /**
  * The Sieve state of one account.
@@ -39,6 +40,12 @@ other_scripts: Array<string>,
  * order.
  */
 rules: Array<RuleSieveStatus>, 
+/**
+ * The rules the server still runs in their old form, in the order of
+ * the uploaded script; empty while the server runs the current rules
+ * (ADR 0285).
+ */
+stale_rules: Array<StaleServerRule>, 
 /**
  * Whether the uploaded script contains an active vacation reply.
  */

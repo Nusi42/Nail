@@ -8,8 +8,8 @@ use std::time::Duration;
 use crate::common::{account, folder, message, seeded_store};
 use nail_api::{FolderId, FolderRole, MessageId};
 use nail_store::{
-    Error, FlagChange, OpId, OpState, Operation, QueuedOp, ReplayOutcome, ReplayPolicy, Replayer,
-    Store,
+    CopyAttempt, Error, FlagChange, OpId, OpState, Operation, QueuedOp, ReplayOutcome,
+    ReplayPolicy, Replayer, Store,
 };
 use pretty_assertions::assert_eq;
 use serde_json::json;
@@ -24,13 +24,28 @@ fn mark_seen(id: &str, seen: bool) -> Operation {
     }
 }
 
-fn store_with_messages(ids: &[&str]) -> Store {
-    let store = seeded_store();
+fn add_messages(store: &Store, ids: &[&str]) {
     for id in ids {
         store
             .upsert_message(&message(id, "a1", "inbox", "2026-01-01T00:00:00Z"))
             .unwrap();
     }
+}
+
+fn store_with_messages(ids: &[&str]) -> Store {
+    let store = seeded_store();
+    add_messages(&store, ids);
+    store
+}
+
+/// A new store file with the account `a1`, its inbox and messages `ids`.
+fn store_on_disk(path: &std::path::Path, ids: &[&str]) -> Store {
+    let store = Store::open(path).unwrap();
+    store.upsert_account(&account("a1")).unwrap();
+    store
+        .upsert_folder(&folder("inbox", "a1", "INBOX", None, FolderRole::Inbox))
+        .unwrap();
+    add_messages(&store, ids);
     store
 }
 
@@ -303,16 +318,7 @@ async fn in_flight_ops_are_recovered_after_restart() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join(nail_store::DB_FILE_NAME);
     let (first, second) = {
-        let store = Store::open(&path).unwrap();
-        store.upsert_account(&account("a1")).unwrap();
-        store
-            .upsert_folder(&folder("inbox", "a1", "INBOX", None, FolderRole::Inbox))
-            .unwrap();
-        for id in ["m1", "m2"] {
-            store
-                .upsert_message(&message(id, "a1", "inbox", "2026-01-01T00:00:00Z"))
-                .unwrap();
-        }
+        let store = store_on_disk(&path, &["m1", "m2"]);
         let first = store.enqueue(&mark_seen("m1", true)).unwrap().op.id;
         let second = store.enqueue(&mark_seen("m2", true)).unwrap().op.id;
 
@@ -560,6 +566,92 @@ fn write_queue_counts_include_folder_changes() {
         (counts[0].pending, counts[0].in_flight, counts[0].failed),
         (2, 0, 0)
     );
+}
+
+/// ADR 0285: what a move recorded before it filed a copy stays through a
+/// retry by the user and a restart; replacing the operation drops it.
+#[tokio::test]
+async fn a_copy_attempt_stays_until_the_operation_is_replaced() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(nail_store::DB_FILE_NAME);
+    let attempt = CopyAttempt::Imap {
+        uid_validity: 7,
+        uid_next: 42,
+    };
+    let id = {
+        let store = store_on_disk(&path, &["m1"]);
+        let id = store.enqueue(&mark_seen("m1", true)).unwrap().op.id;
+        assert_eq!(store.get_op(id).unwrap().copy_attempt, None);
+        assert!(store.record_copy_attempt(id, &attempt).unwrap());
+        let replayer = ScriptedReplayer::with_script([ReplayOutcome::Fail("lost".into())]);
+        store
+            .replay_pending(&replayer, ReplayPolicy::default())
+            .await
+            .unwrap();
+        // Only an operation that waits can record one.
+        let late = CopyAttempt::Api {
+            baseline: "9001".into(),
+        };
+        assert!(!store.record_copy_attempt(id, &late).unwrap());
+        id
+    };
+    let store = Store::open(&path).unwrap();
+    assert_eq!(store.retry_failed_ops(None).unwrap(), [id]);
+    let op = store.get_op(id).unwrap();
+    assert_eq!((op.attempts, op.copy_attempt), (0, Some(attempt)));
+    assert!(store.update_op(id, &mark_seen("m1", false)).unwrap());
+    assert_eq!(store.get_op(id).unwrap().copy_attempt, None);
+}
+
+/// ADR 0285: failures of every queue read alike, the newest first.
+#[tokio::test]
+async fn failed_writes_of_every_queue() {
+    use nail_api::{AccountId, ErrorCode, WriteQueue};
+    use nail_store::{FolderOp, FolderOpOutcome, OpError};
+
+    let store = store_with_messages(&["m1"]);
+    let account: AccountId = "a1".into();
+    let refused = OpError {
+        code: ErrorCode::Conflict,
+        localized: Some(nail_api::LocalizedMessage::new("folder-issue-name-taken")),
+        message: "taken".into(),
+    };
+    store.enqueue(&mark_seen("m1", true)).unwrap();
+    let replayer = ScriptedReplayer::with_script([ReplayOutcome::Fail("gone".into())]);
+    store
+        .replay_pending(&replayer, ReplayPolicy::default())
+        .await
+        .unwrap();
+    let folder = store
+        .enqueue_folder_op(
+            &account,
+            &FolderOp::Create {
+                parent_id: None,
+                name: "Receipts".into(),
+            },
+        )
+        .unwrap();
+    // Still waiting: not a failure.
+    store
+        .finish_folder_op(folder, &FolderOpOutcome::Retry(refused.clone()))
+        .unwrap();
+    assert_eq!(store.failed_writes(None).unwrap().len(), 1);
+    std::thread::sleep(Duration::from_millis(5));
+    store
+        .finish_folder_op(folder, &FolderOpOutcome::Failed(refused.clone()))
+        .unwrap();
+
+    let failed = store.failed_writes(Some(&account)).unwrap();
+    let queues: Vec<WriteQueue> = failed.iter().map(|f| f.queue).collect();
+    assert_eq!(queues, [WriteQueue::Folder, WriteQueue::Message]);
+    assert_eq!(failed[0].op_id, WriteQueue::Folder.op_id(folder));
+    assert_eq!(
+        (failed[0].code, &failed[0].localized),
+        (refused.code, &refused.localized)
+    );
+    assert_eq!(failed[0].message.as_deref(), Some("taken"));
+    assert_eq!(failed[1].code, ErrorCode::Internal, "only a text");
+    assert_eq!(store.failed_writes(Some(&"other".into())).unwrap(), []);
 }
 
 /// Stores message `id` in the inbox with UID 7 and Message-ID

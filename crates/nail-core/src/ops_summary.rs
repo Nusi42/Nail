@@ -7,7 +7,7 @@
 
 use std::time::{Duration, Instant};
 
-use nail_api::{AccountId, ErrorCode, Event, OpFailure, OpId, OpsSummary};
+use nail_api::{AccountId, ErrorCode, Event, OpFailure, OpId, OpsSummary, WriteQueue};
 
 use crate::error::Result;
 use crate::ids;
@@ -31,6 +31,7 @@ impl Service {
         // (schema v22); writes that failed before it know only the text.
         let newest_failure = newest.map(|op| OpFailure {
             op_id: ids::op_id(op.id),
+            queue: WriteQueue::Message,
             account_id: op.account_id,
             code: op.error_code.unwrap_or(ErrorCode::Internal),
             localized: op.error_localized,

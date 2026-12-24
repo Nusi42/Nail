@@ -3,6 +3,7 @@ import type { AccountId } from "./AccountId";
 import type { ErrorCode } from "./ErrorCode";
 import type { LocalizedMessage } from "./LocalizedMessage";
 import type { OpId } from "./OpId";
+import type { WriteQueue } from "./WriteQueue";
 
 /**
  * The newest write the core gave up on, for the status bar's text and its
@@ -13,6 +14,10 @@ export type OpFailure = {
  * The operation (for [`crate::Request::RetryOp`]).
  */
 op_id: OpId, 
+/**
+ * The queue it failed in (what kind of change it was).
+ */
+queue: WriteQueue, 
 /**
  * Its account.
  */

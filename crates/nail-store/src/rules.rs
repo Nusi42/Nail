@@ -16,6 +16,26 @@ use crate::error::{Error, Result};
 use crate::queue::{OpId, Operation};
 use crate::store::Store;
 
+/// A new message for the arrival rules.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Arrival {
+    /// The message.
+    pub message_id: MessageId,
+    /// When the server received it (IMAP `INTERNALDATE`, Unix seconds), to
+    /// tell which Sieve script handled it (ADR 0285); `None` = not known.
+    pub delivered_at: Option<i64>,
+}
+
+/// Its delivery time is not known.
+impl From<MessageId> for Arrival {
+    fn from(message_id: MessageId) -> Self {
+        Self {
+            message_id,
+            delivered_at: None,
+        }
+    }
+}
+
 /// Schema v21 (R2, ADR 0222): what a run acted on
 /// ([`RuleRunTarget`] JSON; `NULL` = the rule's own messages, also for
 /// every run before v21).
@@ -483,26 +503,36 @@ impl Store {
 
     /// Queues new messages for the arrival rules (already queued ones are
     /// kept with their first time).
-    pub fn queue_for_rules(&self, messages: &[MessageId], at: i64) -> Result<()> {
+    pub fn queue_for_rules(&self, messages: &[Arrival], at: i64) -> Result<()> {
         self.with_tx(|tx| {
             let mut stmt = tx.prepare_cached(
-                "INSERT OR IGNORE INTO rule_inbox (message_id, queued_at)
-                 SELECT ?1, ?2 WHERE EXISTS (SELECT 1 FROM messages WHERE id = ?1)",
+                "INSERT OR IGNORE INTO rule_inbox (message_id, queued_at, delivered_at)
+                 SELECT ?1, ?2, ?3 WHERE EXISTS (SELECT 1 FROM messages WHERE id = ?1)",
             )?;
-            for id in messages {
-                stmt.execute(params![id.as_str(), at])?;
+            for arrival in messages {
+                stmt.execute(params![
+                    arrival.message_id.as_str(),
+                    at,
+                    arrival.delivered_at
+                ])?;
             }
             Ok(())
         })
     }
 
     /// Up to `limit` messages waiting for the arrival rules, oldest first.
-    pub fn rule_inbox(&self, limit: u32) -> Result<Vec<MessageId>> {
+    pub fn rule_inbox(&self, limit: u32) -> Result<Vec<Arrival>> {
         self.with_conn(|conn| {
             let mut stmt = conn.prepare_cached(
-                "SELECT message_id FROM rule_inbox ORDER BY queued_at, message_id LIMIT ?1",
+                "SELECT message_id, delivered_at FROM rule_inbox
+                 ORDER BY queued_at, message_id LIMIT ?1",
             )?;
-            let rows = stmt.query_map([limit], |r| Ok(MessageId(r.get(0)?)))?;
+            let rows = stmt.query_map([limit], |r| {
+                Ok(Arrival {
+                    message_id: MessageId(r.get(0)?),
+                    delivered_at: r.get(1)?,
+                })
+            })?;
             Ok(rows.collect::<rusqlite::Result<_>>()?)
         })
     }
@@ -854,6 +884,13 @@ mod tests {
         assert_eq!(store.list_rule_runs(None, 10).unwrap().len(), 1);
     }
 
+    fn arrival(id: &str, delivered_at: Option<i64>) -> Arrival {
+        Arrival {
+            message_id: id.into(),
+            delivered_at,
+        }
+    }
+
     #[test]
     fn rule_state_and_inbox() {
         let store = store_with_message();
@@ -876,14 +913,18 @@ mod tests {
         assert_eq!(store.rule_state(&rule).unwrap(), RuleState::default());
 
         store
-            .queue_for_rules(&["m1".into(), "gone".into()], 5)
+            .queue_for_rules(&[arrival("m1", Some(4)), arrival("gone", None)], 5)
             .unwrap();
-        store.queue_for_rules(&["m1".into()], 9).unwrap();
-        assert_eq!(store.rule_inbox(10).unwrap(), [MessageId::from("m1")]);
+        store.queue_for_rules(&[arrival("m1", None)], 9).unwrap();
+        assert_eq!(
+            store.rule_inbox(10).unwrap(),
+            [arrival("m1", Some(4))],
+            "the first entry stays"
+        );
         store.clear_rule_inbox(&["m1".into()]).unwrap();
         assert_eq!(store.rule_inbox(10).unwrap().len(), 0);
         // Deleting a message drops it from the inbox.
-        store.queue_for_rules(&["m1".into()], 11).unwrap();
+        store.queue_for_rules(&[arrival("m1", None)], 11).unwrap();
         store.delete_message(&"m1".into()).unwrap();
         assert_eq!(store.rule_inbox(10).unwrap().len(), 0);
     }

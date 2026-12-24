@@ -251,7 +251,7 @@ pub use mcp::{McpClient, McpGrant, McpRateLimits, McpScope, McpSettings};
 pub use menus::{ResolvedMenu, ResolvedMenuEntry};
 pub use message_source::{MessageSource, SourceChunk};
 pub use ops::{
-    FlagChange, MoveTarget, OpFailure, OpState, OpStatus, OpsAccountSummary, OpsSummary,
+    FlagChange, MoveTarget, OpFailure, OpState, OpStatus, OpsAccountSummary, OpsSummary, WriteQueue,
 };
 pub use pim::{
     Calendar, CalendarEvent, Contact, PimSource, PimSourceConfig, PimTime, Reminder, Task,
@@ -280,7 +280,7 @@ pub use security::{
 };
 pub use sieve::{
     ManageSieveConfig, RulePlacement, RuleSieveStatus, SieveAccountStatus, SieveState,
-    VacationSettings,
+    StaleRuleChange, StaleServerRule, VacationSettings,
 };
 pub use sync::{BodyState, FolderSyncPolicy};
 pub use triage::{

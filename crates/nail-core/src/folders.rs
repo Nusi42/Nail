@@ -19,12 +19,12 @@ use nail_api::folders::FolderIssue;
 use nail_api::rules::{Condition, FolderRef, RuleAction, RuleScope};
 use nail_api::{
     AccountId, AccountKind, ApiError, ErrorCode, Event, Folder, FolderId, FolderRole,
-    LocalizedMessage, OpId, OpState, OpStatus, Request, Response,
+    LocalizedMessage, OpId, OpState, OpStatus, Request, Response, WriteQueue,
 };
-use nail_store::{FolderOp, FolderOpOutcome, QueuedFolderOp, Store, folder_op_id};
+use nail_store::{FolderOp, FolderOpOutcome, OpError, QueuedFolderOp, Store};
 
 use crate::error::{CoreError, Result};
-use crate::replay::OpExecutor;
+use crate::replay::{OpExecutor, op_error};
 use crate::service::Service;
 
 /// Attempts before a retryable failure fails the change.
@@ -147,7 +147,7 @@ pub(crate) async fn handle(service: &Service, request: Request) -> Result<Respon
             .call(move |s| s.enqueue_folder_op(&account, &op))
             .await?
     };
-    let op_id = folder_op_id(id);
+    let op_id = WriteQueue::Folder.op_id(id);
     broadcast_status(service, &op_id, &account, OpState::Pending, None);
     // Waiting folder changes count in the queue's summary (ADR 0230).
     service.broadcast_ops_changed().await;
@@ -532,7 +532,7 @@ pub(crate) async fn replay_folder_ops(
                     OpState::Pending,
                     Some((err, None)),
                 );
-                (FolderOpOutcome::Retry(err.message.clone()), true)
+                (FolderOpOutcome::Retry(op_error(err.clone())), true)
             }
             Err(err) => {
                 tracing::warn!(%account, op = %op_id, error = %err, "a folder change failed");
@@ -543,7 +543,14 @@ pub(crate) async fn replay_folder_ops(
                     OpState::Failed,
                     Some((err, localized(err))),
                 );
-                (FolderOpOutcome::Failed(err.message.clone()), false)
+                let error = op_error(err.clone());
+                (
+                    FolderOpOutcome::Failed(OpError {
+                        localized: localized(err).or_else(|| error.localized.clone()),
+                        ..error
+                    }),
+                    false,
+                )
             }
         };
         let row = op.id;

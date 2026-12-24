@@ -21,11 +21,13 @@ use nail_api::gmail::{
     GmailCategory, GmailLabel, GmailLabelColor, GmailLabelKind, GmailLabelListVisibility,
     GmailLabelSettings, GmailLabelSync, GmailMessageInfo, GmailMessageListVisibility,
 };
-use nail_api::{AccountId, FolderId, GmailLabelId, MessageId, OpId, ThreadId};
+use nail_api::{AccountId, FolderId, GmailLabelId, MessageId, OpId, ThreadId, WriteQueue};
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 
 use crate::error::{Error, Result};
+use crate::queue::OpError;
 use crate::store::Store;
+use crate::write_failures::{AttemptEnd, finish_attempt};
 
 /// Prefix of the temporary id of a label created locally.
 pub const LOCAL_LABEL_PREFIX: &str = "local-";
@@ -129,13 +131,8 @@ pub struct QueuedGmailLabelOp {
 impl QueuedGmailLabelOp {
     /// The operation's id as the protocol shows it (`gmail-label-<n>`).
     pub fn op_id(&self) -> OpId {
-        gmail_label_op_id(self.id)
+        WriteQueue::GmailLabel.op_id(self.id)
     }
-}
-
-/// The protocol id of a label operation row.
-pub fn gmail_label_op_id(id: i64) -> OpId {
-    OpId::new(format!("gmail-label-{id}"))
 }
 
 /// How replaying a label operation ended.
@@ -147,10 +144,10 @@ pub enum GmailLabelOpOutcome {
         server_id: Option<String>,
     },
     /// Try again later (offline, rate limited).
-    Retry(String),
+    Retry(OpError),
     /// Failed for good (the local change stays; the next label sync
     /// restores the server's state).
-    Failed(String),
+    Failed(OpError),
 }
 
 use crate::util::{enum_parse, enum_str};
@@ -599,7 +596,10 @@ impl Store {
                  VALUES (?1, ?2, ?3, ?4)",
                 params![account.as_str(), label_id.as_str(), kind, payload],
             )?;
-            Ok((label_id, gmail_label_op_id(tx.last_insert_rowid())))
+            Ok((
+                label_id,
+                WriteQueue::GmailLabel.op_id(tx.last_insert_rowid()),
+            ))
         })
     }
 
@@ -654,13 +654,7 @@ impl Store {
                 .ok_or_else(|| Error::not_found("Gmail label operation", op_id))?;
             match outcome {
                 GmailLabelOpOutcome::Done { server_id } => {
-                    tx.execute(
-                        "UPDATE gmail_label_ops SET state = 'done', last_error = NULL,
-                             attempts = attempts + 1,
-                             updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-                         WHERE id = ?1",
-                        [op_id],
-                    )?;
+                    finish_attempt(tx, WriteQueue::GmailLabel, op_id, AttemptEnd::Done)?;
                     let mut label = label_id.clone();
                     if let Some(server_id) = server_id
                         && server_id != &label_id
@@ -692,20 +686,10 @@ impl Store {
                     }
                 }
                 GmailLabelOpOutcome::Retry(error) => {
-                    tx.execute(
-                        "UPDATE gmail_label_ops SET attempts = attempts + 1, last_error = ?2,
-                             updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-                         WHERE id = ?1",
-                        params![op_id, error],
-                    )?;
+                    finish_attempt(tx, WriteQueue::GmailLabel, op_id, AttemptEnd::Retry(error))?;
                 }
                 GmailLabelOpOutcome::Failed(error) => {
-                    tx.execute(
-                        "UPDATE gmail_label_ops SET state = 'failed', attempts = attempts + 1,
-                             last_error = ?2, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-                         WHERE id = ?1",
-                        params![op_id, error],
-                    )?;
+                    finish_attempt(tx, WriteQueue::GmailLabel, op_id, AttemptEnd::Failed(error))?;
                 }
             }
             Ok(())
@@ -1032,6 +1016,12 @@ mod tests {
         store
             .finish_gmail_label_op(pending[1].id, &GmailLabelOpOutcome::Failed("gone".into()))
             .unwrap();
+        let failed = store.failed_writes(None).unwrap();
+        assert_eq!(failed.len(), 1);
+        assert_eq!(
+            (&failed[0].op_id, failed[0].message.as_deref()),
+            (&pending[1].op_id(), Some("gone"))
+        );
         assert_eq!(store.pending_gmail_label_ops(&account()).unwrap().len(), 1);
     }
 }

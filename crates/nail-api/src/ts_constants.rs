@@ -1542,7 +1542,9 @@ fn triage(c: Constants) -> Result<Constants, serde_json::Error> {
 
 /// Server-side rules and vacation replies (`nail_api::sieve`).
 fn sieve(c: Constants) -> Result<Constants, serde_json::Error> {
-    use crate::sieve::{self as s, RulePlacement, SieveState, VacationIssue, VacationSettings};
+    use crate::sieve::{
+        self as s, RulePlacement, SieveState, StaleRuleChange, VacationIssue, VacationSettings,
+    };
     c.typed(
         "DEFAULT_VACATION",
         "The vacation reply until the user changes it (`VacationSettings::default()`).",
@@ -1565,6 +1567,10 @@ fn sieve(c: Constants) -> Result<Constants, serde_json::Error> {
     .enum_values(
         "RulePlacement",
         &every!(RulePlacement: Server, Client, NotExpressible),
+    )?
+    .enum_values(
+        "StaleRuleChange",
+        &every!(StaleRuleChange: Edited, Disabled, Deleted),
     )
 }
 

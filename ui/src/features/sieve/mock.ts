@@ -107,6 +107,7 @@ function status(core: MockCore, account: AccountConfig): SieveAccountStatus {
     extensions: uploaded ? [...MOCK_EXTENSIONS] : [],
     other_scripts: uploaded ? ["roundcube"] : [],
     rules: enabled ? placements(core, account) : [],
+    stale_rules: [],
     vacation_active: uploaded !== null && (s.vacation[account.id]?.enabled ?? false),
     error: failed ? s.failWith : null,
     message: failed ? "upload failed" : null,
