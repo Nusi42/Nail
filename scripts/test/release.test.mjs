@@ -227,7 +227,7 @@ test("a release checks the advisories of every database with network", () => {
   const commands = ADVISORY_CHECKS.map((c) => [c.command, ...c.args].join(" "));
   assert.deepEqual(commands, ["npm run check -- --advisories", "npm audit --omit=dev"]);
   const source = readFileSync(path.join(repoRoot, "scripts/release.mjs"), "utf8");
-  assert.match(source, /\.\.\.ADVISORY_CHECKS/);
+  assert.match(source, /\.\.\.suiteSteps\(ADVISORY_CHECKS\)/);
   assert.match(source, /openAlerts\(/);
   assert.deepEqual(dependabotAlertsArgs("example/nail"), [
     "api",

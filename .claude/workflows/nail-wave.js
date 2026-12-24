@@ -84,7 +84,7 @@ const contract = await agent(`${COMMON}
 YOUR WORK FOLDER: ${REPO} (branch ${LEAD_BRANCH}). Start with \`git fetch origin\` and fast-forward to origin/${LEAD_BRANCH} if it moved; the tree must be clean (else stop and report).
 YOUR TASK: ${A.contract}
 You are the only agent running now; ${A.build.length} package agents start after you (up to ${PARALLEL} at a time), each in its own work folder, and build against what you create. Besides the contract, prepare collision-free slots for them: stub crates (compiling, trivial passing test, added to the workspace, likely deps declared in [workspace.dependencies] and verified to build on Windows MSVC with acceptable licences), UI feature folders ui/src/features/<name>/index.ts registered centrally, locale files locales/en/<name>.ftl + empty locales/de/<name>.ftl, empty modules in shared crates where a parallel package needs one. Parallel package slots needed: ${A.slots}.
-Write an ADR for the contract. Update docs/architecture.md (code map, milestone notes) and docs/dev-setup.md (commands) if they change; CLAUDE.md only for new rules. Run the full suite (npm run build, cargo fmt --check, cargo clippy --workspace --all-targets -- -D warnings, cargo test --workspace, npm run lint, npm test, npm run e2e:only). Commit with a Conventional Commits message that says in plain English what changed (CLAUDE.md "Git"; the commit-msg hook checks it) ending with the trailer below; ${FF}. The parallel packages start from main:
+Write an ADR for the contract. Update docs/architecture.md (code map, milestone notes) and docs/dev-setup.md (commands) if they change; CLAUDE.md only for new rules. Run the full suite: \`npm run verify\` (build, every linter, all tests and Playwright in the right order; it runs every step and ends with a summary). Commit with a Conventional Commits message that says in plain English what changed (CLAUDE.md "Git"; the commit-msg hook checks it) ending with the trailer below; ${FF}. The parallel packages start from main:
 ${TRAILER}`, { ...OPTS, label: `${A.wave} contract`, phase: 'Contract', schema: RESULT })
 
 // args.acceptContract: resume past a contract stage whose only red test was
@@ -134,10 +134,10 @@ Reports from the parallel packages (each committed on its branch and pushed to o
 ${buildReport}
 
 0. \`git fetch origin\`, then rebase every package branch onto ${LEAD_BRANCH}, one after the other, never with a merge commit (ADR 0208; the pre-push hook refuses them): \`git switch -C integrate origin/<branch> && git rebase ${LEAD_BRANCH} && git switch ${LEAD_BRANCH} && git merge --ff-only integrate\`, resolving conflicts per commit. The branches: ${A.build.map((b, i) => `origin/${branchOf(slotOf(b, i))} (${b.key})`).join(', ')}. A branch that was not pushed means that package failed: say so and finish its work yourself.
-1. Get everything green first (npm run build, cargo fmt/clippy -D warnings/test --workspace, npm run lint, npm test, npm run e2e:only). Resolve all apiRequests, renumber ADRs consistently, regenerate TS types. Commit with a Conventional Commits message that says in plain English what changed (CLAUDE.md "Git"; the commit-msg hook checks it) (trailer below).
+1. Get everything green first: \`npm run verify\` (build, every linter, all tests and Playwright in the right order; it runs every step and ends with a summary). Resolve all apiRequests, renumber ADRs consistently, regenerate TS types. Commit with a Conventional Commits message that says in plain English what changed (CLAUDE.md "Git"; the commit-msg hook checks it) (trailer below).
 2. ${A.integrate}
 3. Update userDocs/en, docs/dev-setup.md, docs/architecture.md (code map, milestone notes), CLAUDE.md (rules only), and docs/plan.md (status line for this wave under its section) and docs/backlog.md (follow-ups/deferrals as rows; remove the rows this wave finished). Add the pitfalls this wave met to .claude/memory/wave-pitfalls.md under the right heading, without repeating one already there.
-4. Full run incl. npm run e2e. Commit with a Conventional Commits message that says in plain English what changed (CLAUDE.md "Git"; the commit-msg hook checks it) with the trailer below; ${FF}.
+4. Full run again: \`npm run verify\`. Commit with a Conventional Commits message that says in plain English what changed (CLAUDE.md "Git"; the commit-msg hook checks it) with the trailer below; ${FF}.
 5. The package folders are idle now: clean each one from ${REPO} with ${A.build.map((b, i) => `\`node scripts/work-folders.mjs clean ${slotOf(b, i)}\``).join(', ')} (branch to main, build output and node_modules removed). A refusal names what is left there (uncommitted changes, commits neither in main nor pushed): report it, never force it.
 The trailer:
 ${TRAILER}`, { ...OPTS, label: `${A.wave} integrate`, phase: 'Integrate', schema: RESULT })
@@ -171,7 +171,7 @@ log(`Review: ${must.length} critical/high/medium, ${lows.length} low`)
 phase('Fix')
 const fix = await agent(`${COMMON}
 
-YOUR TASK: fix the review findings for ${A.wave} in ${REPO} (branch ${LEAD_BRANCH}). For each: confirm it is real (else explain and skip), fix it, add a regression test. Run the full suite (npm run build, cargo fmt --check, clippy -D warnings, cargo test --workspace, npm run lint, npm test — twice, to catch flaky tests — and npm run e2e). Update docs/plan.md status, docs/backlog.md and .claude/memory/wave-pitfalls.md if findings change them. Commit with a Conventional Commits message that says in plain English what changed (CLAUDE.md "Git"; the commit-msg hook checks it) with the trailer below; ${FF}:
+YOUR TASK: fix the review findings for ${A.wave} in ${REPO} (branch ${LEAD_BRANCH}). For each: confirm it is real (else explain and skip), fix it, add a regression test. Run the full suite: \`npm run verify\` (build, every linter, all tests and Playwright in the right order; it runs every step and ends with a summary), then \`npm test\` a second time to catch flaky tests. Update docs/plan.md status, docs/backlog.md and .claude/memory/wave-pitfalls.md if findings change them. Commit with a Conventional Commits message that says in plain English what changed (CLAUDE.md "Git"; the commit-msg hook checks it) with the trailer below; ${FF}:
 ${TRAILER}
 
 MUST-FIX:
@@ -193,7 +193,7 @@ const GATE = {
 const verify = await agent(`${COMMON}
 
 YOUR TASK: independent final verification of ${A.wave} in ${REPO} (read-only; do not modify tracked files; do not commit). Use the default cargo target dir.
-Run from scratch: \`cargo clean\`; npm ci (or npm install if a dev server locks files — say so); npm run build; cargo fmt --check; cargo clippy --workspace --all-targets -- -D warnings; cargo test --workspace; npm run lint; npm test (run it twice); npm run e2e; cargo build -p nail-app.
+Run from scratch: \`cargo clean\`; npm ci (or npm install if a dev server locks files — say so); \`npm run verify\`; npm test a second time; cargo build -p nail-cli -p nail-app.
 Then: ${A.verify}
 Also check docs (architecture.md, dev-setup.md), CLAUDE.md, plan and memory updated, git status clean, ${LEAD_BRANCH} pushed and the master's main fast-forwarded to it (origin/${LEAD_BRANCH} = origin/main = HEAD), and list commits since ${A.since}. Evidence for each check.`, { ...OPTS, label: `verify ${A.wave}`, phase: 'Verify', schema: GATE })
 

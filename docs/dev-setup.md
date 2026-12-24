@@ -130,7 +130,8 @@ cargo build -p nail-app      # the desktop shell (needs ui/dist)
 | What | Command |
 | --- | --- |
 | Rust unit and integration tests | `cargo test --workspace` |
-| Every formatter check and linter, 0 warnings (below) | `npm run check` |
+| Every formatter check and linter, 0 warnings (below); clippy and rustdoc need `ui/dist` (`npm run build` once) | `npm run check` |
+| The whole suite in the right order, with a summary (`-- --skip check` right before a push, whose hook runs the check) | `npm run verify` |
 | Rust lints | `cargo clippy --workspace --all-targets -- -D warnings` |
 | rustdoc lints | `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps` |
 | Rust formatting | `cargo fmt --all --check` |
@@ -1064,10 +1065,7 @@ and before a release, run the full local suite on a clean checkout of the
 commit; everything must be green:
 
 ```sh
-npm run build && cargo test --workspace -j 4     # incl. the Tauri shell
-npm test                                         # socket binds, Vitest, packages, script tests
-node --test "scripts/test/*.test.mjs"            # installer and release scripts
-npm run e2e                                      # Playwright web tests (builds UI, nail, the desktop app)
+npm run verify                                   # build, check, npm test, script tests, cargo test, desktop build, Playwright
 npm run visual                                   # visual regression
 NAIL_E2E_DESKTOP=1 npm run e2e:only -- tests/desktop.spec.ts tests/desktop-m4b.spec.ts tests/desktop-m4c.spec.ts tests/desktop-m5c.spec.ts tests/desktop-health.spec.ts
 cargo test -p nail-mapi --target i686-pc-windows-msvc   # MAPI DLL as x86 under WOW64

@@ -89,6 +89,7 @@ npm run build                              # ui/dist — required before any `ca
 cargo test --workspace -j 4                # incl. the Tauri shell (plain `cargo test` skips app/src-tauri)
 npm test                                   # socket-bind check, Vitest (ui), packages/* tests, script tests
 npm run check                              # every formatter and linter, 0 warnings (node scripts/check.mjs --only a,b / --list)
+npm run verify                             # the whole suite in the right order (build, check, tests, e2e), one summary
 npm run e2e                                # builds ui + nail-cli + desktop app, then Playwright (e2e:only = already built)
 npm run visual                             # visual regression (visual:update writes baselines, then review)
 npm run readme:media                       # re-record the README's GIFs and stills in docs/media (review before commit)

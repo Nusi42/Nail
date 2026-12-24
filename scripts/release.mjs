@@ -69,6 +69,7 @@ import {
   updateNotes,
 } from "./lib/release.mjs";
 import { output, run } from "./lib/run.mjs";
+import { suiteSteps } from "./lib/suite.mjs";
 import { compareVersions, parseVersion } from "./lib/update-manifest.mjs";
 import { devKeyPaths } from "./lib/updater-key.mjs";
 import { CARGO_TOML, setVersion, workspaceRepository } from "./lib/version.mjs";
@@ -90,16 +91,7 @@ const BUNDLES = "nsis";
  */
 const CHECKS = [
   { command: "npm", args: ["ci"] },
-  ...ADVISORY_CHECKS,
-  { command: "npm", args: ["test"] },
-  { command: "node", args: ["--test", "scripts/test/*.test.mjs"] },
-  { command: "npm", args: ["run", "build"] },
-  { command: "cargo", args: ["test", "--workspace"] },
-  // `npm run e2e` without its CLI build: the tests above built
-  // target/debug/nail, which `cargo build -p nail-cli` would compile again
-  // with other dependency features (ADR 0214).
-  { command: "npm", args: ["run", "build:desktop"] },
-  { command: "npm", args: ["run", "e2e:only"] },
+  ...suiteSteps(ADVISORY_CHECKS),
   { command: "npm", args: ["run", "visual"] },
   { command: "npm", args: ["run", "e2e:only", "--", "desktop"], env: { NAIL_E2E_DESKTOP: "1" } },
   { command: "cargo", args: ["test", "-p", "nail-mapi", "--target", "i686-pc-windows-msvc"] },

@@ -178,7 +178,8 @@ export function checkSteps(options = {}) {
 /**
  * Selects steps by id (`only` wins over `skip`); unknown ids are an error.
  *
- * @param {Step[]} steps
+ * @template {{ id: string }} T
+ * @param {T[]} steps
  * @param {{ only?: string[], skip?: string[] }} selection
  */
 export function selectSteps(steps, { only = [], skip = [] }) {
@@ -192,7 +193,7 @@ export function selectSteps(steps, { only = [], skip = [] }) {
 }
 
 /**
- * Parses `check.mjs` arguments.
+ * Parses the arguments of `check.mjs` and `verify.mjs`.
  *
  * @param {string[]} argv
  */
@@ -298,9 +299,10 @@ export function resolveTool(tool, env = {}) {
  * The summary table printed at the end and the overall exit code.
  *
  * @param {StepResult[]} results
+ * @param {string} [name] what ran, for the headline
  * @returns {{ text: string, exitCode: number }}
  */
-export function summarize(results) {
+export function summarize(results, name = "check") {
   const width = Math.max(...results.map((r) => r.id.length), 4);
   const lines = results.map((r) => {
     const mark = r.status === "ok" ? "ok     " : r.status === "missing" ? "MISSING" : "FAILED ";
@@ -310,7 +312,7 @@ export function summarize(results) {
   const bad = results.filter((r) => r.status !== "ok");
   const headline =
     bad.length === 0
-      ? `check: all ${String(results.length)} steps passed`
-      : `check: ${String(bad.length)} of ${String(results.length)} steps failed: ${bad.map((r) => r.id).join(", ")}`;
+      ? `${name}: all ${String(results.length)} steps passed`
+      : `${name}: ${String(bad.length)} of ${String(results.length)} steps failed: ${bad.map((r) => r.id).join(", ")}`;
   return { text: [headline, ...lines].join("\n"), exitCode: bad.length === 0 ? 0 : 1 };
 }
