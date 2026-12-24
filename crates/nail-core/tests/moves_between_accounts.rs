@@ -1,0 +1,634 @@
+//! Moves between accounts never lose a message and never duplicate one
+//! silently (ADR 0285), whatever answer is lost and wherever the process
+//! stops: before the `APPEND`, after it but before its answer, before and
+//! after the expunge at the source; with and without a Message-ID, with an
+//! identical message already in the target, with a UIDVALIDITY change (or
+//! an expired history / delta cursor) in between. Against the demo's mock
+//! servers: IMAP, Gmail and Exchange (Graph) targets, and Exchange → Gmail.
+
+#![cfg(test)]
+
+#[expect(dead_code, reason = "each test crate uses part of the shared helpers")]
+mod common;
+mod cross_account;
+use common::{eventually, ok};
+use cross_account::{Fixture, OTHER, contains, setup, with_subject};
+
+use nail_api::gmail::system::{INBOX, TRASH};
+use nail_api::{ErrorCode, Folder, MessageSummary, Request, Response};
+use nail_core::demo::{DemoMulti, MULTI_EXCHANGE_ID, MULTI_GMAIL_ID, MULTI_WORK_ID};
+use nail_proto_gmail::testing::InjectedError as GmailError;
+use nail_proto_graph::testing::InjectedError as GraphError;
+use nail_store::{OpState, QueuedOp};
+use nail_testkit::{MockImapServer, NO_FLAGS};
+use pretty_assertions::assert_eq;
+
+/// The path of Gmail and Graph uploads.
+const MESSAGES: &str = "/messages";
+/// The id of the text of a move that cannot tell.
+const UNCLEAR: &str = "move-copy-unclear";
+
+/// A message with this subject, with or without a Message-ID.
+fn mail(subject: &str, with_id: bool) -> String {
+    let id = if with_id {
+        format!(
+            "Message-ID: <{}@example.org>\r\n",
+            subject.replace(' ', "-").to_lowercase()
+        )
+    } else {
+        String::new()
+    };
+    format!(
+        "From: Ann <ann@example.org>\r\nTo: ada@work.example\r\nSubject: {subject}\r\n{id}Date: Thu, 03 Sep 2026 10:00:00 +0000\r\n\r\nThe text of {subject}.\r\n"
+    )
+}
+
+fn deliver(server: &MockImapServer, raw: &str) {
+    server
+        .store()
+        .append(INBOX, raw.as_bytes(), NO_FLAGS)
+        .unwrap();
+}
+
+/// How many messages with `subject` a server's Inbox holds.
+fn copies(server: &MockImapServer, subject: &str) -> usize {
+    let header = format!("Subject: {subject}\r\n");
+    server
+        .store()
+        .mailbox(INBOX)
+        .unwrap()
+        .messages
+        .iter()
+        .filter(|m| contains(&m.raw, &header))
+        .count()
+}
+
+/// The labels of every message with `subject` in the Gmail mailbox.
+fn in_gmail(demo: &DemoMulti, subject: &str) -> Vec<Vec<String>> {
+    let header = format!("Subject: {subject}\r\n");
+    demo.gmail.with_mailbox(|mb| {
+        mb.message_ids()
+            .iter()
+            .filter_map(|id| mb.message(id))
+            .filter(|m| contains(&m.raw, &header))
+            .map(|m| m.label_ids.clone())
+            .collect()
+    })
+}
+
+fn exchange_inbox(demo: &DemoMulti) -> String {
+    demo.graph.folder_id(None, "inbox")
+}
+
+/// The ids of the messages with `subject` in the Exchange Inbox.
+fn in_exchange(demo: &DemoMulti, subject: &str) -> Vec<String> {
+    let header = format!("Subject: {subject}\r\n");
+    demo.graph
+        .messages_in(None, &exchange_inbox(demo))
+        .into_iter()
+        .filter(|m| contains(&m.raw, &header))
+        .map(|m| m.id)
+        .collect()
+}
+
+/// The queued moves in `state`.
+fn ops(f: &Fixture, state: OpState) -> Vec<QueuedOp> {
+    f.service.store().list_ops(Some(state)).unwrap()
+}
+
+/// The moves not yet finished after a failed attempt; a further attempt may
+/// be running (the Graph client repeats a refused request for seconds).
+fn retried(f: &Fixture) -> Vec<QueuedOp> {
+    let mut found = ops(f, OpState::Pending);
+    found.extend(ops(f, OpState::InFlight));
+    found.retain(|op| op.last_error.is_some());
+    found
+}
+
+/// Waits until an attempt to send the copy failed and left its record.
+async fn attempted(f: &Fixture) {
+    eventually("an attempt recorded the target's state", || async {
+        retried(f).iter().any(|op| op.copy_attempt.is_some())
+    })
+    .await;
+}
+
+/// Delivers `raw` to the work account and moves it into `account`'s Inbox.
+async fn move_mail(f: &Fixture, raw: &str, subject: &str, account: &str) -> MessageSummary {
+    deliver(&f.demo.work, raw);
+    let target = f.inbox(account).await;
+    let message = f.work_message(subject).await;
+    f.move_to(&message, &target).await;
+    message
+}
+
+/// The move failed for good because it cannot tell; the status says so.
+async fn unclear(f: &Fixture) {
+    eventually("the move failed", || async {
+        !ops(f, OpState::Failed).is_empty()
+    })
+    .await;
+    let Response::OpsSummary { summary } = ok(&f.service, Request::GetOpsSummary).await else {
+        panic!("no summary");
+    };
+    assert_eq!(summary.failed, 1);
+    let failure = summary.newest_failure.unwrap();
+    assert_eq!(failure.code, ErrorCode::Conflict, "{failure:?}");
+    assert_eq!(failure.localized.unwrap().id, UNCLEAR);
+}
+
+async fn dismiss_failed(f: &Fixture) {
+    ok(&f.service, Request::DismissFailedOps { account_id: None }).await;
+}
+
+async fn retry_failed(f: &Fixture) {
+    ok(&f.service, Request::RetryFailedOps { account_id: None }).await;
+}
+
+/// Where a move is interrupted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Stop {
+    /// The connection breaks before the server sees the copy.
+    BeforeAppend,
+    /// The copy is filed, its answer is lost.
+    AfterAppend,
+    /// The copy is filed and recorded, the source not yet expunged.
+    BeforeExpunge,
+    /// The source is expunged, the answer is lost.
+    AfterExpunge,
+}
+
+impl Stop {
+    const ALL: [Self; 4] = [
+        Self::BeforeAppend,
+        Self::AfterAppend,
+        Self::BeforeExpunge,
+        Self::AfterExpunge,
+    ];
+
+    fn arm(self, demo: &DemoMulti) {
+        match self {
+            Self::BeforeAppend => demo.new_imap.disconnect_on(Some("APPEND")),
+            Self::AfterAppend => demo.new_imap.lose_answer_to(Some("APPEND")),
+            Self::BeforeExpunge => demo.work.disconnect_on(Some("UID EXPUNGE")),
+            Self::AfterExpunge => demo.work.lose_answer_to(Some("UID EXPUNGE")),
+        }
+    }
+
+    fn disarm(demo: &DemoMulti) {
+        for server in [&demo.new_imap, &demo.work] {
+            server.disconnect_on(None);
+            server.lose_answer_to(None);
+        }
+    }
+
+    /// Whether the fault was met.
+    fn reached(self, demo: &DemoMulti) -> bool {
+        match self {
+            Self::BeforeAppend | Self::AfterAppend => demo.new_imap.command_count("APPEND") > 0,
+            Self::BeforeExpunge | Self::AfterExpunge => demo.work.command_count("UID EXPUNGE") > 0,
+        }
+    }
+}
+
+/// Interrupts a move at every point; `restart` also stops the process
+/// there. Each time the message ends in the target exactly once more.
+async fn interrupted_moves(restart: bool) {
+    let mut f = setup().await;
+    for stop in Stop::ALL {
+        for with_id in [true, false] {
+            for twin in [false, true] {
+                let subject = format!("Stop {stop:?} id {with_id} twin {twin}");
+                let raw = mail(&subject, with_id);
+                if twin {
+                    // An identical message was in the target before.
+                    deliver(&f.demo.new_imap, &raw);
+                }
+                f.demo.new_imap.clear_commands();
+                f.demo.work.clear_commands();
+                stop.arm(&f.demo);
+                let moved = move_mail(&f, &raw, &subject, OTHER).await;
+                eventually("the fault is met", || async { stop.reached(&f.demo) }).await;
+                if restart {
+                    f = f.restart(Stop::disarm).await;
+                } else {
+                    if stop == Stop::BeforeAppend {
+                        attempted(&f).await;
+                    }
+                    Stop::disarm(&f.demo);
+                }
+                f.settled().await;
+                assert_eq!(
+                    copies(&f.demo.new_imap, &subject),
+                    1 + usize::from(twin),
+                    "in the target: {subject}"
+                );
+                assert_eq!(
+                    copies(&f.demo.work, &subject),
+                    0,
+                    "at the source: {subject}"
+                );
+                let row = f.service.store().get_message(&moved.id).unwrap();
+                assert!(row.uid.is_some(), "the moved row knows its UID: {subject}");
+            }
+        }
+    }
+    f.service.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lost_connection_at_any_point_files_one_copy() {
+    interrupted_moves(false).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stopped_process_at_any_point_files_one_copy() {
+    interrupted_moves(true).await;
+}
+
+/// The move ended: one copy in the target, none at the source.
+async fn moved_once(f: &Fixture, subject: &str) {
+    f.settled().await;
+    assert_eq!(copies(&f.demo.new_imap, subject), 1);
+    assert_eq!(copies(&f.demo.work, subject), 0);
+}
+
+/// Moves `raw` while the target takes no copy, stops the process after the
+/// first attempt, runs `meanwhile` and starts again with a working target.
+async fn refused_then(
+    f: Fixture,
+    raw: &str,
+    subject: &str,
+    meanwhile: impl FnOnce(&DemoMulti),
+) -> Fixture {
+    Stop::BeforeAppend.arm(&f.demo);
+    move_mail(&f, raw, subject, OTHER).await;
+    attempted(&f).await;
+    f.restart(|demo| {
+        meanwhile(demo);
+        Stop::disarm(demo);
+    })
+    .await
+}
+
+/// The target was renumbered after the copy may have been filed: what is
+/// there may be older, so the move fails visibly and keeps the source.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_renumbered_target_keeps_the_source_when_the_copy_may_be_there() {
+    let mut f = setup().await;
+    for with_id in [true, false] {
+        let subject = format!("Renumbered id {with_id}");
+        let raw = mail(&subject, with_id);
+        f = refused_then(f, &raw, &subject, |demo| {
+            deliver(&demo.new_imap, &raw);
+            demo.new_imap.store().reset_uid_validity(INBOX).unwrap();
+        })
+        .await;
+        unclear(&f).await;
+        assert_eq!(copies(&f.demo.new_imap, &subject), 1, "nothing was filed");
+        assert_eq!(copies(&f.demo.work, &subject), 1, "the source stays");
+        dismiss_failed(&f).await;
+    }
+    f.service.shutdown().await;
+}
+
+/// The target was renumbered and the copy never arrived: it is filed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_renumbered_target_without_the_message_gets_the_copy() {
+    let mut f = setup().await;
+    for with_id in [true, false] {
+        let subject = format!("Renumbered empty id {with_id}");
+        f = refused_then(f, &mail(&subject, with_id), &subject, |demo| {
+            demo.new_imap.store().reset_uid_validity(INBOX).unwrap();
+        })
+        .await;
+        moved_once(&f, &subject).await;
+    }
+    f.service.shutdown().await;
+}
+
+/// Two identical messages arrived since the first attempt: which one is the
+/// copy cannot be told, also not by the user's retry. When the user removed
+/// one, the retry finds the other.
+#[tokio::test(flavor = "multi_thread")]
+async fn two_new_identical_messages_keep_the_source() {
+    let mut f = setup().await;
+    for with_id in [true, false] {
+        let subject = format!("Two new id {with_id}");
+        let raw = mail(&subject, with_id);
+        f = refused_then(f, &raw, &subject, |demo| {
+            deliver(&demo.new_imap, &raw);
+            deliver(&demo.new_imap, &raw);
+        })
+        .await;
+        unclear(&f).await;
+        assert_eq!(copies(&f.demo.new_imap, &subject), 2);
+        assert_eq!(copies(&f.demo.work, &subject), 1, "the source stays");
+        retry_failed(&f).await;
+        unclear(&f).await;
+        assert_eq!(copies(&f.demo.work, &subject), 1);
+        let store = f.demo.new_imap.store();
+        let newest = store.mailbox(INBOX).unwrap().messages.last().unwrap().uid;
+        assert!(store.expunge(INBOX, newest));
+        retry_failed(&f).await;
+        moved_once(&f, &subject).await;
+    }
+    f.service.shutdown().await;
+}
+
+/// The copy of mail without a Message-ID was synced before the move was
+/// finished: the message shows once, and the moved row stays.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_copy_synced_before_the_move_ended_shows_once() {
+    const SUBJECT: &str = "Synced early";
+    let f = setup().await;
+    // The copy arrives; the attempts after it fail until it was synced.
+    f.demo.new_imap.lose_answer_to(Some("APPEND"));
+    f.demo.work.disconnect_on(Some("UID EXPUNGE"));
+    let raw = mail(SUBJECT, false);
+    let moved = move_mail(&f, &raw, SUBJECT, OTHER).await;
+    let inbox = f.inbox(OTHER).await;
+    eventually("filed", || async { copies(&f.demo.new_imap, SUBJECT) == 1 }).await;
+    f.sync(OTHER).await;
+    Stop::disarm(&f.demo);
+    f.settled().await;
+    eventually("one row, the moved one", || async {
+        f.sync(OTHER).await;
+        let rows: Vec<_> = common::messages(&f.service, &inbox.id)
+            .await
+            .into_iter()
+            .filter(|m| m.subject == SUBJECT)
+            .map(|m| m.id)
+            .collect();
+        rows == [moved.id.clone()]
+    })
+    .await;
+    f.service.shutdown().await;
+}
+
+/// The API accounts mail moves into.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Api {
+    Gmail,
+    Exchange,
+}
+
+impl Api {
+    const ALL: [Self; 2] = [Self::Gmail, Self::Exchange];
+
+    fn account(self) -> &'static str {
+        match self {
+            Self::Gmail => MULTI_GMAIL_ID,
+            Self::Exchange => MULTI_EXCHANGE_ID,
+        }
+    }
+
+    /// The next `times` uploads fail without storing anything.
+    fn refuse_uploads(self, demo: &DemoMulti, times: u32) {
+        match self {
+            Self::Gmail => demo.gmail.inject(
+                GmailError::status(503)
+                    .method("POST")
+                    .on(MESSAGES)
+                    .times(times),
+            ),
+            Self::Exchange => demo.graph.inject(
+                GraphError::status(503)
+                    .method("POST")
+                    .on(MESSAGES)
+                    .times(times),
+            ),
+        }
+    }
+
+    fn deliver(self, demo: &DemoMulti, raw: &str) {
+        match self {
+            Self::Gmail => drop(demo.gmail.deliver(raw.as_bytes(), &[INBOX])),
+            Self::Exchange => {
+                let inbox = exchange_inbox(demo);
+                drop(demo.graph.deliver(None, &inbox, raw.as_bytes()));
+            }
+        }
+    }
+
+    /// The server forgets the state a retry compares with.
+    fn expire(self, demo: &DemoMulti) {
+        match self {
+            Self::Gmail => demo.gmail.expire_history(),
+            Self::Exchange => demo.graph.expire_deltas(None),
+        }
+    }
+
+    /// The move ended: one copy more than the `twin` before it.
+    async fn filed_once(self, f: &Fixture, subject: &str, twin: bool) {
+        f.settled().await;
+        assert_eq!(self.copies(&f.demo, subject), 1 + usize::from(twin));
+        assert_eq!(copies(&f.demo.work, subject), 0);
+    }
+
+    fn copies(self, demo: &DemoMulti, subject: &str) -> usize {
+        match self {
+            Self::Gmail => in_gmail(demo, subject).len(),
+            Self::Exchange => in_exchange(demo, subject).len(),
+        }
+    }
+}
+
+/// More refused uploads than a test's attempts.
+const ALWAYS: u32 = 10_000;
+
+/// A lost answer of a Gmail or Exchange upload: the copy is found although
+/// the mail has no Message-ID and an identical message was there before.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lost_upload_answer_files_one_copy_in_api_accounts() {
+    let mut f = setup().await;
+    for api in Api::ALL {
+        for twin in [false, true] {
+            // Refused once: the retry sends the copy.
+            let subject = format!("{api:?} refused twin {twin}");
+            let raw = mail(&subject, false);
+            f.inbox(api.account()).await;
+            if twin {
+                api.deliver(&f.demo, &raw);
+            }
+            api.refuse_uploads(&f.demo, 1);
+            move_mail(&f, &raw, &subject, api.account()).await;
+            api.filed_once(&f, &subject, twin).await;
+        }
+    }
+    for api in Api::ALL {
+        for twin in [false, true] {
+            // Stored, but the answer said otherwise: nothing is sent again
+            // (every further upload would fail).
+            let subject = format!("{api:?} stored twin {twin}");
+            let raw = mail(&subject, false);
+            if twin {
+                api.deliver(&f.demo, &raw);
+            }
+            api.refuse_uploads(&f.demo, ALWAYS);
+            move_mail(&f, &raw, &subject, api.account()).await;
+            attempted(&f).await;
+            f = f.restart(|demo| api.deliver(demo, &raw)).await;
+            api.filed_once(&f, &subject, twin).await;
+        }
+    }
+    f.service.shutdown().await;
+}
+
+/// The history or delta cursor expired in between: an identical message may
+/// be older, so the source stays.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_expired_api_state_keeps_the_source_when_the_copy_may_be_there() {
+    for api in Api::ALL {
+        let subject = format!("{api:?} expired");
+        let raw = mail(&subject, false);
+        let f = setup().await;
+        api.refuse_uploads(&f.demo, ALWAYS);
+        move_mail(&f, &raw, &subject, api.account()).await;
+        attempted(&f).await;
+        let f = f
+            .restart(|demo| {
+                api.deliver(demo, &raw);
+                api.expire(demo);
+            })
+            .await;
+        unclear(&f).await;
+        assert_eq!(api.copies(&f.demo, &subject), 1);
+        assert_eq!(copies(&f.demo.work, &subject), 1, "the source stays");
+        f.service.shutdown().await;
+    }
+}
+
+/// The same without a copy: the upload is sent with a new state.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_expired_api_state_without_the_message_sends_the_copy() {
+    for api in Api::ALL {
+        let subject = format!("{api:?} expired empty");
+        let f = setup().await;
+        // Some refusals are left after the restart.
+        api.refuse_uploads(&f.demo, 6);
+        move_mail(&f, &mail(&subject, false), &subject, api.account()).await;
+        attempted(&f).await;
+        let f = f.restart(|demo| api.expire(demo)).await;
+        eventually("retried", || async {
+            f.sync(MULTI_WORK_ID).await;
+            f.service.store().pending_op_count().unwrap() == 0
+        })
+        .await;
+        api.filed_once(&f, &subject, false).await;
+        f.service.shutdown().await;
+    }
+}
+
+/// The target folder is gone: nothing was filed, so the source stays.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_vanished_api_folder_keeps_the_source() {
+    const SUBJECT: &str = "Folder gone";
+    let f = setup().await;
+    f.inbox(MULTI_EXCHANGE_ID).await;
+    f.demo.graph.inject(
+        GraphError::not_found()
+            .method("POST")
+            .on(MESSAGES)
+            .times(ALWAYS),
+    );
+    move_mail(&f, &mail(SUBJECT, true), SUBJECT, MULTI_EXCHANGE_ID).await;
+    eventually("the move failed", || async {
+        !ops(&f, OpState::Failed).is_empty()
+    })
+    .await;
+    assert_eq!(
+        ops(&f, OpState::Failed)[0].error_code,
+        Some(ErrorCode::NotFound)
+    );
+    assert_eq!(copies(&f.demo.work, SUBJECT), 1, "the source stays");
+    f.service.shutdown().await;
+}
+
+/// Gmail keeps one message per Message-ID. When that one is in Trash, where
+/// Gmail deletes it after 30 days, the move takes it out.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_move_into_gmail_does_not_end_in_its_trash() {
+    const SUBJECT: &str = "Trashed before";
+    let f = setup().await;
+    let raw = mail(SUBJECT, true);
+    f.inbox(MULTI_GMAIL_ID).await;
+    f.demo.gmail.deliver(raw.as_bytes(), &[TRASH]);
+    move_mail(&f, &raw, SUBJECT, MULTI_GMAIL_ID).await;
+    f.settled().await;
+    let found = in_gmail(&f.demo, SUBJECT);
+    assert_eq!(found.len(), 1);
+    assert!(found[0].iter().any(|l| l == INBOX), "{found:?}");
+    assert!(!found[0].iter().any(|l| l == TRASH), "{found:?}");
+    f.service.shutdown().await;
+}
+
+/// The message with `subject` in the Exchange Inbox, once synced.
+async fn exchange_message(f: &Fixture, inbox: &Folder, subject: &str) -> MessageSummary {
+    eventually("the Exchange mail synced", || async {
+        f.sync(MULTI_EXCHANGE_ID).await;
+        with_subject(&f.service, inbox, subject).await.is_some()
+    })
+    .await;
+    with_subject(&f.service, inbox, subject).await.unwrap()
+}
+
+/// The Gmail Inbox once Gmail's first listing ended: a listing that ends
+/// while a message waits to be moved in from another API account drops the
+/// message's local row (it still has the other account's id), and the move
+/// then fails with the message kept at the source.
+async fn listed_gmail_inbox(f: &Fixture) -> Folder {
+    eventually("Gmail's first listing ended", || async {
+        let state = f.service.store().gmail_sync(&MULTI_GMAIL_ID.into());
+        state.unwrap().history_id.is_some()
+    })
+    .await;
+    f.inbox(MULTI_GMAIL_ID).await
+}
+
+/// Exchange → Gmail: the copy is recorded before the source is deleted, so
+/// a failing deletion never uploads it again, and a lost upload answer is
+/// recognised.
+#[tokio::test(flavor = "multi_thread")]
+async fn moves_out_of_an_api_account_file_one_copy() {
+    const DELETE: &str = "/permanentDelete";
+    let f = setup().await;
+    let source = f.inbox(MULTI_EXCHANGE_ID).await;
+    let gmail = listed_gmail_inbox(&f).await;
+
+    let subject = "Out, deletion fails";
+    Api::Exchange.deliver(&f.demo, &mail(subject, false));
+    let message = exchange_message(&f, &source, subject).await;
+    f.demo.graph.inject(
+        GraphError::status(503)
+            .method("POST")
+            .on(DELETE)
+            .times(ALWAYS),
+    );
+    f.move_to(&message, &gmail).await;
+    eventually("filed, the deletion remains", || async {
+        retried(&f)
+            .iter()
+            .any(|op| op.operation.kind() == "delete_message")
+    })
+    .await;
+    assert_eq!(in_gmail(&f.demo, subject).len(), 1);
+    assert_eq!(in_exchange(&f.demo, subject).len(), 1, "not deleted yet");
+    f.service.shutdown().await;
+
+    let f = setup().await;
+    let source = f.inbox(MULTI_EXCHANGE_ID).await;
+    let gmail = listed_gmail_inbox(&f).await;
+    let subject = "Out, answer lost";
+    let raw = mail(subject, false);
+    Api::Exchange.deliver(&f.demo, &raw);
+    let message = exchange_message(&f, &source, subject).await;
+    Api::Gmail.refuse_uploads(&f.demo, ALWAYS);
+    f.move_to(&message, &gmail).await;
+    attempted(&f).await;
+    let f = f.restart(|demo| Api::Gmail.deliver(demo, &raw)).await;
+    f.settled().await;
+    assert_eq!(in_gmail(&f.demo, subject).len(), 1);
+    assert_eq!(in_exchange(&f.demo, subject), Vec::<String>::new());
+    f.service.shutdown().await;
+}

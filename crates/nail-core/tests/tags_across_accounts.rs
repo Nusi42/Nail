@@ -10,61 +10,20 @@
 
 #[expect(dead_code, reason = "each test crate uses part of the shared helpers")]
 mod common;
-use common::{eventually, folders, messages, ok, run_rule, save_rule, subject_rule};
+#[expect(dead_code, reason = "each test crate uses part of the shared helpers")]
+mod cross_account;
+use common::{run_rule, save_rule, subject_rule};
+use cross_account::{Fixture, OTHER, contains, setup};
 
-use nail_api::accounts::SecretKind;
-use nail_api::engine::SecretStore;
 use nail_api::rules::{FolderRef, RuleAction, RuleTrigger};
-use nail_api::{AccountId, Folder, FolderRole, MessageSummary, MoveTarget, Request, SecretRef};
-use nail_core::demo::{
-    DemoMulti, MULTI_EXCHANGE_ID, MULTI_GMAIL_ID, MULTI_NEW_EMAIL, MULTI_NEW_PASSWORD,
-    MULTI_WORK_ID, start_demo_multi,
-};
-use nail_core::{Service, ServiceOptions};
+use nail_api::{AccountId, Folder, FolderRole};
+use nail_core::demo::{MULTI_EXCHANGE_ID, MULTI_GMAIL_ID};
 use pretty_assertions::assert_eq;
-use tempfile::TempDir;
-
-/// The second IMAP account (the demo's discoverable server).
-const OTHER: &str = "other";
 
 /// The user tags the test mail carries, and system keywords that never
 /// travel.
 const TAGS: [&str; 2] = ["Receipts", "Project-X"];
 const SYSTEM: [&str; 2] = ["$Forwarded", "$MDNSent"];
-
-struct Fixture {
-    demo: DemoMulti,
-    service: Service,
-    _config: TempDir,
-    _data: TempDir,
-}
-
-/// The demo's accounts with Gmail and Exchange switched on, plus a second
-/// IMAP account.
-async fn setup() -> Fixture {
-    let demo = start_demo_multi().await.unwrap();
-    let (config, data) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    let accounts = format!(
-        "{}\naccount \"{OTHER}\" email=\"{MULTI_NEW_EMAIL}\" name=\"Other\" {{\n    imap host=\"127.0.0.1\" port={} tls=\"plaintext\"\n}}\n",
-        demo.accounts_kdl().replace(" enabled=#false", ""),
-        demo.new_imap.port(),
-    );
-    std::fs::write(config.path().join("accounts.kdl"), accounts).unwrap();
-    demo.secrets
-        .set(
-            &SecretRef::default_for(&AccountId::new(OTHER), SecretKind::Password),
-            MULTI_NEW_PASSWORD,
-        )
-        .unwrap();
-    let options = demo.service_options(ServiceOptions::new(data.path(), config.path()));
-    let service = Service::open(options).unwrap();
-    Fixture {
-        demo,
-        service,
-        _config: config,
-        _data: data,
-    }
-}
 
 impl Fixture {
     /// Delivers a message with the test tags and system keywords into the
@@ -144,79 +103,6 @@ impl Fixture {
             .find(|m| contains(&m.raw, &header))
             .map(|m| m.categories)
     }
-
-    async fn sync(&self, account: &str) {
-        ok(
-            &self.service,
-            Request::SyncNow {
-                account_id: Some(AccountId::new(account)),
-            },
-        )
-        .await;
-    }
-
-    /// The account's Inbox once it is listed.
-    async fn inbox(&self, account: &str) -> Folder {
-        eventually("the account's Inbox", || async {
-            inbox_of(&self.service, account).await.is_some()
-        })
-        .await;
-        inbox_of(&self.service, account).await.unwrap()
-    }
-
-    /// The local message with `subject` in the work Inbox, once synced.
-    async fn work_message(&self, subject: &str) -> MessageSummary {
-        let inbox = self.inbox(MULTI_WORK_ID).await;
-        eventually("the tagged mail synced", || async {
-            self.sync(MULTI_WORK_ID).await;
-            with_subject(&self.service, &inbox, subject).await.is_some()
-        })
-        .await;
-        with_subject(&self.service, &inbox, subject).await.unwrap()
-    }
-
-    async fn move_to(&self, message: &MessageSummary, folder: &Folder) {
-        ok(
-            &self.service,
-            Request::MoveMessages {
-                message_ids: vec![message.id.clone()],
-                target: MoveTarget::FolderId(folder.id.clone()),
-            },
-        )
-        .await;
-    }
-
-    /// Every queued write replayed, none failed.
-    async fn settled(&self) {
-        eventually("the queue is replayed", || async {
-            self.service.store().pending_op_count().unwrap() == 0
-        })
-        .await;
-        let failed = self
-            .service
-            .store()
-            .list_ops(Some(nail_store::OpState::Failed))
-            .unwrap();
-        assert!(failed.is_empty(), "failed operations: {failed:?}");
-    }
-}
-
-fn contains(raw: &[u8], text: &str) -> bool {
-    raw.windows(text.len()).any(|w| w == text.as_bytes())
-}
-
-async fn inbox_of(service: &Service, account: &str) -> Option<Folder> {
-    folders(service, account)
-        .await
-        .into_iter()
-        .find(|f| f.role == FolderRole::Inbox && !f.path.starts_with('@'))
-}
-
-async fn with_subject(service: &Service, folder: &Folder, subject: &str) -> Option<MessageSummary> {
-    messages(service, &folder.id)
-        .await
-        .into_iter()
-        .find(|m| m.subject == subject)
 }
 
 /// Whether `names` hold every test tag and no system keyword.

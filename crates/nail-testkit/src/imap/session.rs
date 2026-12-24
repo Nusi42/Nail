@@ -508,6 +508,10 @@ impl Session {
             },
             _ => bad("unsupported command"),
         };
+        if self.shared.control.loses_answer(&full_name) {
+            tracing::debug!(command = %full_name, "mock IMAP: injected loss of the answer");
+            return Ok(Flow::Close);
+        }
         if syncs && self.view.is_some() {
             let out = self.sync_view(allow_expunge);
             self.send(&out).await?;
@@ -1646,6 +1650,10 @@ enum Criterion {
     Text(String),
     /// `BODY <string>`: the body contains it.
     Body(String),
+    /// `LARGER <n>`: more than `n` bytes.
+    Larger(usize),
+    /// `SMALLER <n>`: fewer than `n` bytes.
+    Smaller(usize),
     /// `OR <key> <key>`.
     Or(Box<Criterion>, Box<Criterion>),
     /// `NOT <key>`.
@@ -1671,6 +1679,8 @@ impl Criterion {
                     .map_or(message.raw.len(), |p| p + 4);
                 contains_ci(&message.raw[split..], value)
             }
+            Criterion::Larger(size) => message.raw.len() > *size,
+            Criterion::Smaller(size) => message.raw.len() < *size,
             Criterion::Or(a, b) => {
                 a.matches(message, seq, max_uid, max_seq)
                     || b.matches(message, seq, max_uid, max_seq)
@@ -1774,6 +1784,16 @@ fn parse_key<'a>(iter: &mut impl Iterator<Item = &'a Token>) -> Result<Criterion
             Criterion::Header(key.to_ascii_lowercase(), text(&key)?)
         }
         "TEXT" => Criterion::Text(text("TEXT")?),
+        "LARGER" | "SMALLER" => {
+            let size = text(&key)?
+                .parse()
+                .map_err(|_| format!("{key} needs a number"))?;
+            if key == "LARGER" {
+                Criterion::Larger(size)
+            } else {
+                Criterion::Smaller(size)
+            }
+        }
         "BODY" => Criterion::Body(text("BODY")?),
         "OR" => {
             let a = parse_key(iter)?;
@@ -1923,6 +1943,13 @@ mod tests {
         assert!(matches(b"OR SUBJECT nothing SUBJECT weekly"));
         assert!(!matches(b"NOT TEXT platypus"));
         assert!(matches(b"(SUBJECT weekly TEXT glows)"));
+        let size = message.raw.len();
+        assert!(matches(
+            format!("LARGER {} SMALLER {}", size - 1, size + 1).as_bytes()
+        ));
+        assert!(!matches(format!("LARGER {size}").as_bytes()));
+        assert!(!matches(format!("SMALLER {size}").as_bytes()));
+        assert!(parse_search(&command::tokenize(b"LARGER x").unwrap()).is_err());
     }
 
     #[test]

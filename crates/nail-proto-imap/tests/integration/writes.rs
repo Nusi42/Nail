@@ -5,7 +5,8 @@
 use crate::common::*;
 use nail_api::{ErrorCode, FlagChange, FolderRole};
 use nail_proto_imap::{
-    AppendResult, ExpungeMethod, Flag, ImapError, MoveMethod, StoreMode, UidRange, folder_path,
+    AppendResult, ExpungeMethod, Flag, ImapError, MoveMethod, SearchKey, StoreMode, UidRange,
+    folder_path,
 };
 use nail_testkit::MockCapabilities;
 
@@ -482,4 +483,42 @@ async fn messages_are_found_by_message_id_and_uid_validity_is_reported() {
             .unwrap(),
         [1]
     );
+}
+
+/// An `APPEND` whose answer is lost was still carried out: the message is
+/// found among the UIDs from the UIDNEXT before it.
+#[tokio::test]
+async fn an_append_with_a_lost_answer_is_found_by_its_uid() {
+    let server = modern_server().await;
+    let mut client = login(&server).await;
+    let before = client.select("INBOX").await.unwrap();
+    server.lose_answer_to(Some("APPEND"));
+    client
+        .append("INBOX", &message("lost"), &[], None)
+        .await
+        .unwrap_err();
+    server.lose_answer_to(None);
+
+    let mut client = login(&server).await;
+    let new = SearchKey::UidFrom(before.uid_next);
+    assert_eq!(
+        client.search_messages("INBOX", &new).await.unwrap(),
+        [before.uid_next]
+    );
+    let size = u32::try_from(message("lost").len()).unwrap();
+    let by_size = |larger, smaller| {
+        SearchKey::And(vec![
+            SearchKey::UidFrom(before.uid_next),
+            SearchKey::Larger(larger),
+            SearchKey::Smaller(smaller),
+        ])
+    };
+    let exact = by_size(size - 1, size + 1);
+    assert_eq!(
+        client.search_messages("INBOX", &exact).await.unwrap(),
+        [before.uid_next]
+    );
+    let other = by_size(size, size + 1);
+    let found = client.search_messages("INBOX", &other).await.unwrap();
+    assert_eq!(found, Vec::<u32>::new());
 }

@@ -8,7 +8,8 @@
 //! `UNSELECT`, `FETCH` / `UID FETCH` (`UID FLAGS INTERNALDATE RFC822.SIZE
 //! ENVELOPE MODSEQ BODY[] BODY.PEEK[] BODY[HEADER] BODY[TEXT] RFC822*`, the
 //! `ALL`/`FAST`/`FULL` macros, `CHANGEDSINCE` and `VANISHED` modifiers),
-//! `SEARCH` / `UID SEARCH` (flags, UID / sequence sets, `HEADER`), `STORE` / `UID STORE` (with `UNCHANGEDSINCE`),
+//! `SEARCH` / `UID SEARCH` (flags, UID / sequence sets, `HEADER`, `LARGER`,
+//! `SMALLER`), `STORE` / `UID STORE` (with `UNCHANGEDSINCE`),
 //! `COPY` / `UID COPY`, `MOVE` / `UID MOVE`, `EXPUNGE` / `UID EXPUNGE`,
 //! `APPEND` (with UIDPLUS results and `APPENDLIMIT`), `CREATE`, `DELETE`,
 //! `RENAME`, `SUBSCRIBE`, `UNSUBSCRIBE` and `IDLE`.
@@ -21,8 +22,8 @@
 //!
 //! The advertised extensions are configurable ([`MockCapabilities`]), so
 //! tests can exercise client fallbacks. Failure injection: see
-//! [`MockImapServer::disconnect_on`], [`MockImapServer::fail_on`],
-//! [`MockImapServer::disconnect_after`],
+//! [`MockImapServer::disconnect_on`], [`MockImapServer::lose_answer_to`],
+//! [`MockImapServer::fail_on`], [`MockImapServer::disconnect_after`],
 //! [`MockImapServer::drop_idle_connections`] and
 //! [`MockImapServer::delay_responses`].
 
@@ -228,6 +229,9 @@ pub(crate) struct Control {
     /// Upper-case command name (`"UID FETCH"`, `"EXAMINE"`, ...) on which the
     /// server drops the connection without answering.
     disconnect_on: Mutex<Option<String>>,
+    /// Upper-case command name the server carries out, then drops the
+    /// connection instead of answering.
+    lose_answer_to: Mutex<Option<String>>,
     /// Upper-case command name the server answers with a tagged `NO`.
     fail_on: Mutex<Option<String>>,
     /// Upper-case substring of a command line and how many matching commands
@@ -279,6 +283,10 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 impl Control {
     pub(crate) fn should_disconnect(&self, command: &str) -> bool {
         matches_command(&self.disconnect_on, command)
+    }
+
+    pub(crate) fn loses_answer(&self, command: &str) -> bool {
+        matches_command(&self.lose_answer_to, command)
     }
 
     pub(crate) fn should_fail(&self, command: &str) -> bool {
@@ -456,6 +464,13 @@ impl MockImapServer {
     /// `None` switches failure injection off.
     pub fn disconnect_on(&self, command: Option<&str>) {
         *lock(&self.control.disconnect_on) = command.map(str::to_ascii_uppercase);
+    }
+
+    /// Makes the server carry out `command` (e.g. `"APPEND"`,
+    /// `"UID EXPUNGE"`) and then drop the connection instead of answering:
+    /// the client cannot know whether it was done. `None` switches it off.
+    pub fn lose_answer_to(&self, command: Option<&str>) {
+        *lock(&self.control.lose_answer_to) = command.map(str::to_ascii_uppercase);
     }
 
     /// Makes the server answer `command` (e.g. `"UID FETCH"`) with a tagged

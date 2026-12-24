@@ -17,7 +17,7 @@ use imap_proto::Response;
 use imap_proto::types::MailboxDatum;
 
 use crate::bodies::ImapDate;
-use crate::client::{ImapClient, Part};
+use crate::client::{ImapClient, Part, UidRange};
 use crate::error::{ImapError, Result};
 
 /// An IMAP search key (RFC 3501 6.4.4), as a tree.
@@ -25,6 +25,10 @@ use crate::error::{ImapError, Result};
 pub enum SearchKey {
     /// Every message.
     All,
+    /// Messages with at least this UID (`UID n:*`). The newest message always
+    /// matches as well, even with a smaller UID (RFC 3501 6.4.8), so callers
+    /// that need the bound check the hits against it.
+    UidFrom(u32),
     /// Header or body contains the text.
     Text(String),
     /// Body contains the text.
@@ -162,6 +166,7 @@ impl SearchKey {
         };
         match self {
             Self::All => word(out, "ALL"),
+            Self::UidFrom(uid) => out.push(Piece::Text(format!("UID {}", UidRange::from(*uid)))),
             Self::Text(s) => with_string(out, "TEXT", s)?,
             Self::Body(s) => with_string(out, "BODY", s)?,
             Self::Subject(s) => with_string(out, "SUBJECT", s)?,
@@ -308,10 +313,11 @@ mod tests {
             ]),
             SearchKey::Since(day(2026, 9, 1)),
             SearchKey::Larger(1024),
+            SearchKey::UidFrom(7),
         ]);
         assert_eq!(
             key.to_command().unwrap(),
-            "FROM \"ada@example.org\" NOT SEEN OR SUBJECT \"rust \\\"weekly\\\"\" OR BODY \"async\" KEYWORD $Label1 SINCE 1-Sep-2026 LARGER 1024"
+            "FROM \"ada@example.org\" NOT SEEN OR SUBJECT \"rust \\\"weekly\\\"\" OR BODY \"async\" KEYWORD $Label1 SINCE 1-Sep-2026 LARGER 1024 UID 7:*"
         );
         assert!(!key.needs_utf8());
         assert_eq!(SearchKey::And(vec![]).to_command().unwrap(), "ALL");

@@ -847,14 +847,8 @@ impl GmailExecutor<'_> {
                         return Err(crate::api_moves::unsupported_target());
                     };
                     let source = nail_exchange::transfer::ApiMailbox::Api(self.engine.as_ref());
-                    return crate::api_moves::move_out(
-                        self.service,
-                        message_id,
-                        source,
-                        &remote_id,
-                        &api,
-                    )
-                    .await;
+                    return crate::api_moves::move_out(self.service, op, source, &remote_id, &api)
+                        .await;
                 }
                 self.write(RemoteWrite::Move {
                     remote_id,
@@ -887,30 +881,13 @@ impl GmailExecutor<'_> {
                 folder_id,
             } => {
                 let folder = self.folder_path(folder_id).await?;
-                let Some((raw, flags)) =
-                    crate::replay::stored_raw(self.service, message_id).await?
-                else {
-                    return Ok(());
+                let target = crate::api_moves::ApiTarget::Gmail {
+                    engine: Arc::clone(&self.engine),
+                    folder: folder.path,
                 };
-                if let WriteOutcome::Done {
-                    remote_id: Some(remote),
-                } = self
-                    .write(RemoteWrite::Append {
-                        folder: folder.path,
-                        raw,
-                        flags,
-                        tags: Vec::new(),
-                    })
-                    .await?
-                {
-                    let id = message_id.clone();
-                    drop(
-                        self.service
-                            .store()
-                            .call(move |s| s.set_message_remote_id(&id, Some(&remote)))
-                            .await,
-                    );
-                }
+                let filed =
+                    crate::api_moves::file_stored(self.service, op, message_id, &target).await?;
+                crate::api_moves::record_remote(self.service, message_id, filed).await;
                 Ok(())
             }
             other => Err(EngineError::permanent(

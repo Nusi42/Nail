@@ -10,7 +10,8 @@
 //!   deletes as `\Deleted` + expunge, Sent copies with `APPEND`. Moves into
 //!   another account append the raw message there and remove it from the
 //!   source; once the copy is filed the operation is rewritten to the
-//!   remaining expunge, so a retry never files it twice.
+//!   remaining expunge, so a retry never files it twice. When the answer to
+//!   the append was lost, [`copies`] finds the copy again (ADR 0285).
 //! * A recorded UID is only used while the folder's UIDVALIDITY is the one
 //!   it was recorded with; otherwise (or when the UID is unknown) the
 //!   message is found again by its Message-ID (ADR 0021).
@@ -35,14 +36,17 @@ use nail_api::keywords::{TagTarget, carried_tags};
 use nail_api::{AccountId, ErrorCode, Event, Folder, IncomingServer, MessageId};
 use nail_proto_imap::{Flag, ImapClient, ImapError, MessageFlags};
 use nail_store::{
-    MessageSource, OpError, Operation, QueuedOp, ReplayOutcome, ReplayPolicy, ReplayReport,
-    Replayer,
+    CopyAttempt, MessageSource, OpError, Operation, QueuedOp, ReplayOutcome, ReplayPolicy,
+    ReplayReport, Replayer,
 };
 
 use crate::error::{CoreError, Result};
 use crate::folders::{FolderApplied, FolderChange, server_path};
 use crate::service::Service;
 use crate::sync::{ImapSettings, connect};
+
+pub(crate) mod copies;
+use copies::Earlier;
 
 /// Performs queued operations.
 pub(crate) trait OpExecutor: Send + Sync {
@@ -428,7 +432,9 @@ async fn stored_uid_validity(service: &Service, folder: &Folder) -> Option<u32> 
 /// Records that `op` put its message into `folder` with `uid`: the local
 /// row learns the UID when it is still there without one, and later
 /// queued operations that start from `folder` learn it too (the row may
-/// have moved on or be gone already).
+/// have moved on or be gone already). A sync that saw the server's copy
+/// first stored it as a second row when it could not match it (mail without
+/// a Message-ID); that row goes.
 async fn placed(
     service: &Service,
     op: &QueuedOp,
@@ -443,19 +449,45 @@ async fn placed(
     let result = service
         .store()
         .call(move |s| {
+            let mut twin = None;
             if let Ok(m) = s.get_message(&id)
                 && m.summary.folder_id == target
                 && m.uid.is_none()
-                && s.find_message_by_uid(&target, uid)?.is_none()
             {
-                s.set_message_uid(&id, Some(uid))?;
+                let synced = s.find_message_by_uid(&target, uid)?;
+                let known = s.folder_sync_state(&target)?.uidvalidity;
+                match synced.map(|other| other.summary.id) {
+                    None => s.set_message_uid(&id, Some(uid))?,
+                    Some(other)
+                        if known == uid_validity
+                            && s.pending_ops_for_message(&other)?.is_empty() =>
+                    {
+                        s.set_message_uid(&other, None)?;
+                        s.set_message_uid(&id, Some(uid))?;
+                        twin = Some(other);
+                    }
+                    Some(_) => {}
+                }
             }
             s.rebase_later_ops(&id, after, &target, uid, uid_validity)?;
-            Ok(())
+            Ok(twin)
         })
         .await;
-    if let Err(err) = result {
-        tracing::debug!(%err, "cannot record where the message went");
+    match result {
+        Ok(None) => {}
+        Ok(Some(twin)) => remove_twin(service, &folder.id, twin).await,
+        Err(err) => tracing::debug!(%err, "cannot record where the message went"),
+    }
+}
+
+/// Removes the second local row of a server message in `folder` (a sync
+/// stored it before the operation that filed the message finished).
+pub(crate) async fn remove_twin(service: &Service, folder: &nail_api::FolderId, twin: MessageId) {
+    match crate::ingest::remove_messages(service, vec![twin]).await {
+        Ok(()) => service.broadcast(Event::MailChanged {
+            folder_ids: vec![folder.clone()],
+        }),
+        Err(err) => tracing::debug!(%err, "cannot remove the second row of a filed copy"),
     }
 }
 
@@ -645,15 +677,17 @@ async fn raw_message(
 /// Files a local message in `target` on `client` (`APPEND`) and returns
 /// the new UID and the folder's UIDVALIDITY when known.
 ///
-/// Idempotent across retries: when an earlier attempt of `op` may have
-/// filed it already (the process stopped, or a later step failed before
-/// the operation was updated), the folder is searched for its Message-ID
-/// first, and a copy that is there is not appended again.
+/// Idempotent across retries (ADR 0285): the folder's state is recorded
+/// with `op` before the first `APPEND`; a later attempt looks for the copy
+/// among the messages that are newer ([`copies::earlier_imap_copy`]) and
+/// does not append it again. When it cannot tell, it fails for good and the
+/// source stays.
 ///
 /// Tags never fail the copy (R15, ADR 0281): when the server refuses the
 /// `APPEND` with the carried tags (`NO` / `BAD`), it is sent once more
 /// without them.
 async fn append_once(
+    service: &Service,
     client: &mut ImapClient,
     op: &QueuedOp,
     target: &Folder,
@@ -661,15 +695,25 @@ async fn append_once(
     raw: &[u8],
     flags: &AppendFlags,
 ) -> Result<(Option<u32>, Option<u32>), EngineError> {
-    if op.attempts > 1
-        && let Some(header) = header_message_id
-    {
-        let found = client.find_by_message_id(&target.path, header).await?;
-        if let Some(uid) = found.first() {
-            let status = client.select_for_write(&target.path).await?;
+    // Always a new `SELECT`: a selection's UIDNEXT is the one of its start.
+    let status = client.select(&target.path).await?;
+    let earlier =
+        copies::earlier_imap_copy(client, op, &target.path, &status, header_message_id, raw)
+            .await?;
+    match earlier {
+        Earlier::Filed(uid) => {
             tracing::debug!(op = %op.id, uid, "already filed by an earlier attempt");
-            return Ok((Some(*uid), Some(status.uid_validity)));
+            return Ok((Some(uid), Some(status.uid_validity)));
         }
+        Earlier::Unclear => return Err(copies::unclear(op)),
+        Earlier::Absent => {}
+    }
+    if copies::valid_uid_next(op, &status).is_none() {
+        let attempt = CopyAttempt::Imap {
+            uid_validity: status.uid_validity,
+            uid_next: status.uid_next,
+        };
+        copies::record(service, op, attempt).await?;
     }
     let result = match client
         .append(&target.path, raw, &flags.with_tags, None)
@@ -690,6 +734,16 @@ async fn append_once(
         }
         other => other?,
     };
+    if result.uid.is_none() && header_message_id.is_none() {
+        // A server without UIDPLUS does not say where the copy went, and the
+        // next sync cannot match it by a Message-ID: look now. The copy is
+        // filed, so a failure here changes nothing.
+        let first = Some(status.uid_next);
+        let found = copies::imap_copies(client, &target.path, first, None, raw).await;
+        if let Ok([uid]) = found.as_deref() {
+            return Ok((Some(*uid), Some(status.uid_validity)));
+        }
+    }
     Ok((result.uid, result.uid_validity))
 }
 
@@ -714,15 +768,8 @@ async fn append_to_account(
                 ));
             };
             let (flags, tags) = crate::api_moves::flags_and_tags(service, message, &api).await?;
-            if let Some(remote) = crate::api_moves::append_raw(&api, raw, flags, tags).await? {
-                let id = message.clone();
-                drop(
-                    service
-                        .store()
-                        .call(move |s| s.set_message_remote_id(&id, Some(&remote)))
-                        .await,
-                );
-            }
+            let remote = crate::api_moves::file_copy(service, op, &api, raw, flags, tags).await?;
+            crate::api_moves::record_remote(service, message, remote).await;
         }
         return Ok((None, None));
     };
@@ -734,7 +781,16 @@ async fn append_to_account(
         ));
     };
     let mut client = connect(&settings).await?;
-    let result = append_once(&mut client, op, target, header_message_id, &raw, &flags).await;
+    let result = append_once(
+        service,
+        &mut client,
+        op,
+        target,
+        header_message_id,
+        &raw,
+        &flags,
+    )
+    .await;
     drop(client.logout().await);
     result
 }
@@ -742,7 +798,7 @@ async fn append_to_account(
 /// What remains of a cross-account move once the copy is filed in the
 /// target: removing the message from the source. Stored in place of the
 /// move, so a retry does not file the copy again.
-fn remaining_expunge(op: &QueuedOp, source: &MessageSource) -> Operation {
+pub(crate) fn remaining_expunge(op: &QueuedOp, source: &MessageSource) -> Operation {
     Operation::DeleteMessage {
         message_id: op.operation.message_id().clone(),
         permanent: true,
@@ -751,7 +807,7 @@ fn remaining_expunge(op: &QueuedOp, source: &MessageSource) -> Operation {
     }
 }
 
-async fn record_remaining(service: &Service, op: &QueuedOp, rest: Operation) {
+pub(crate) async fn record_remaining(service: &Service, op: &QueuedOp, rest: Operation) {
     let id = op.id;
     if let Err(err) = service.store().call(move |s| s.update_op(id, &rest)).await {
         tracing::warn!(op = %op.id, %err, "cannot record the filed copy of a move");
@@ -979,7 +1035,16 @@ impl ImapExecutor<'_> {
         };
         let (uid, uid_validity) = {
             let mut client = self.client.lock().await;
-            append_once(&mut client, op, &target, header.as_deref(), &raw, &flags).await?
+            append_once(
+                self.service,
+                &mut client,
+                op,
+                &target,
+                header.as_deref(),
+                &raw,
+                &flags,
+            )
+            .await?
         };
         placed(self.service, op, &target, uid, uid_validity).await;
         Ok(())

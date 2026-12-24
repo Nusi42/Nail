@@ -2196,7 +2196,7 @@ impl ExchangeExecutor<'_> {
                     };
                     return crate::api_moves::move_out(
                         self.service,
-                        message_id,
+                        op,
                         source,
                         &remote_id,
                         &target,
@@ -2268,20 +2268,10 @@ impl ExchangeExecutor<'_> {
                 let Some(folder) = self.folder(folder_id).await? else {
                     return Ok(());
                 };
-                let Some((raw, flags)) =
-                    crate::replay::stored_raw(self.service, message_id).await?
-                else {
-                    return Ok(());
-                };
-                let write = RemoteWrite::Append {
-                    folder: folder.remote_id.clone(),
-                    raw,
-                    flags,
-                    tags: Vec::new(),
-                };
-                if let WriteOutcome::Done {
-                    remote_id: Some(remote),
-                } = self.engine.write(folder.mailbox.as_deref(), &write).await?
+                let target =
+                    crate::api_moves::ApiTarget::exchange(Arc::clone(&self.engine), folder.clone());
+                if let Some(remote) =
+                    crate::api_moves::file_stored(self.service, op, message_id, &target).await?
                 {
                     let (id, f) = (message_id.clone(), folder.clone());
                     let record = item_record(&f, None, None);
