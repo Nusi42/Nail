@@ -230,8 +230,12 @@ async fn rules_and_vacation_run_on_the_sieve_server() {
     };
     assert_eq!(accounts[0].state, SieveState::Uploading);
     eventually("uploaded again", || async {
-        f.demo.sieve.uploads().len() > uploads
-            && sieve_status(&f.service).await.state == SieveState::InSync
+        let state = sieve_status(&f.service).await.state;
+        assert!(
+            matches!(state, SieveState::Uploading | SieveState::InSync),
+            "{state:?} between the upload and its record"
+        );
+        f.demo.sieve.uploads().len() > uploads && state == SieveState::InSync
     })
     .await;
 

@@ -152,12 +152,15 @@ pub(crate) async fn handle(service: &Service, request: Request) -> Result<Respon
             // Forced: also when the inputs did not change.
             service.forget_sieve_upload(&account_id).await;
             service.inner.sieve.force(&account_id);
+            // Read before the upload task wakes: a fast upload could end
+            // first, and the answer would not say `uploading`.
+            let status = service.sieve_status(&account).await;
             service.queue_sieve(Some(&account_id));
             service.broadcast(Event::SieveStatusChanged {
                 account_id: account_id.clone(),
             });
             Response::SieveStatus {
-                accounts: vec![service.sieve_status(&account).await?],
+                accounts: vec![status?],
             }
         }
         Request::PreviewSieveScript { account_id } => {
@@ -600,7 +603,6 @@ impl Service {
             self.remove_sieve_script(account, Some(old)).await;
         }
         let outcome = self.upload_sieve(account, &inputs).await;
-        self.inner.sieve.finish(&id);
         let now = self.triage_now();
         match outcome {
             Ok(report) => {
@@ -678,6 +680,9 @@ impl Service {
                 }
             }
         }
+        // Only now: until the outcome is recorded, the status would call
+        // the account `pending`.
+        self.inner.sieve.finish(&id);
         self.broadcast(Event::SieveStatusChanged { account_id: id });
         true
     }
