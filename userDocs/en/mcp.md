@@ -48,7 +48,7 @@ computers on the network cannot reach it.
 | Read mail | Accounts, folders, messages (headers, text and HTML), threads, search, and your filter rules |
 | Original message source | The complete message as received, with all headers |
 | Attachments | The content of attached files (without it, the agent only sees file names and sizes) |
-| Encrypted messages | Content of encrypted messages: every message Nail decrypts for you, however it is packed (OpenPGP, S/MIME, or an encrypted block inside the text) |
+| Encrypted messages | Content of encrypted messages: every message Nail decrypts for you, however it is packed (OpenPGP, S/MIME, or an encrypted block inside the text). With *Attachments*, also the decrypted files attached to them |
 | What is on screen | The message you have open, the text you selected in it, and the draft you are writing |
 
 The writing permissions:
@@ -70,6 +70,15 @@ item; *Read mail* is not needed for that. Replying to, forwarding or
 quoting a message needs *Read mail* for it, and forwarding a message with
 attachments (or copying an attachment from a message into a draft) also
 needs *Attachments*.
+
+**Encrypted attachments.** An agent with *Attachments* and *Encrypted
+messages* gets the same decrypted files you see in Nail. While the key of a
+message is locked, or you have no key for it, the agent gets an error that
+says so: unlock the key in Nail and let the agent try again. The original
+message source always stays encrypted, as it was received. If a message was
+synced without its body, Nail downloads it before it decides whether an agent
+without *Encrypted messages* may read it; while that is not possible (for
+example offline), the agent gets an error.
 
 **Accounts.** Choose single accounts, a virtual account (which includes its
 member accounts), or **All accounts, including ones added later**. Filter
@@ -174,7 +183,7 @@ Agents see Nail's data as MCP **resources** and **tools**.
 | `nail://folders/{folder}/messages` | The newest messages of a folder (add `?offset=50&limit=50` for more) |
 | `nail://messages/{message}` | One message: headers, text, HTML, flags, tags, attachment list |
 | `nail://messages/{message}/raw` | The original message source (needs *Original message source*) |
-| `nail://messages/{message}/attachments/{n}` | One attachment (needs *Attachments*) |
+| `nail://messages/{message}/attachments/{n}` | One attachment (needs *Attachments*; for an encrypted message also *Encrypted messages*, and the agent gets the decrypted file) |
 | `nail://threads/{thread}` | All messages of a conversation |
 | `nail://rules` | Your filter rules (needs all accounts) |
 | `nail://ui/context` | What is on screen (needs *What is on screen*) |

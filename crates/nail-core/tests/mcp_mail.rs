@@ -19,15 +19,18 @@ use nail_api::agents::{ActionActor, ActionAttribution, ActionKind};
 use nail_api::context::UiContext;
 use nail_api::mail_actions::{MAIL_UNDO_SECS, MailActionIssue, MailActionKind};
 use nail_api::mcp::{McpGrant, McpScope};
+use nail_api::security::{
+    CryptoTechnology, DecryptionState, KeyAlgorithm, SecretProtection, SendCrypto,
+};
 use nail_api::undo::{AgentMailChange, ChangeUndo, NotUndoableReason, UndoHandle};
 use nail_api::{
-    ErrorCode, Event, Folder, FolderRole, MailBatchId, MessageSummary, Request, Response,
+    ErrorCode, Event, Folder, FolderRole, MailBatchId, MessageId, MessageSummary, Request, Response,
 };
 use nail_core::McpCore;
 use nail_core::demo::{
     MULTI_HEADERS_ONLY_FOLDER, MULTI_HOME_EMAIL, MULTI_HOME_ID, MULTI_WORK_EMAIL, MULTI_WORK_ID,
 };
-use nail_mcp::CoreAccess as _;
+use nail_mcp::{CoreAccess as _, McpData as _};
 use serde_json::{Value, json};
 use tokio::sync::broadcast;
 
@@ -1995,4 +1998,311 @@ async fn mail_prompts_carry_the_cores_data_within_the_grant() {
     assert!(refused.to_string().contains("access denied"), "{refused}");
 
     m.stop([agent]).await;
+}
+
+/// The file attached to the encrypted test mail.
+const SECRET_FILE: &str = "berth,crate\n7,tangerine archipelago\n";
+
+/// Sends `SECRET_FILE` encrypted from `from` to the home account and
+/// returns the message as the SMTP server got it.
+async fn encrypted_mail(
+    f: &Multi,
+    from: &str,
+    technology: CryptoTechnology,
+    subject: &str,
+) -> String {
+    let Response::AttachmentUploaded { attachment } = request(
+        &f.service,
+        Request::UploadAttachment {
+            filename: "berths.csv".into(),
+            mime: "text/csv".into(),
+            data: base64(SECRET_FILE),
+            content_id: None,
+        },
+    )
+    .await
+    else {
+        panic!("not uploaded")
+    };
+    let mut draft = nail_api::Draft::new(from);
+    draft.to = vec![nail_api::Address {
+        name: None,
+        email: MULTI_HOME_EMAIL.into(),
+    }];
+    draft.subject = subject.into();
+    draft.text = "The berths are attached.".into();
+    draft.attachments = vec![attachment];
+    draft.crypto = Some(SendCrypto {
+        encrypt: true,
+        technology: Some(technology),
+        protect_headers: Some(false),
+        ..SendCrypto::none()
+    });
+    common::send_now(&f.service, draft).await;
+    until_some("the encrypted mail at the server", || async {
+        f.smtp_data().into_iter().find(|d| d.contains(subject))
+    })
+    .await
+}
+
+/// Mail with the armored text of the PGP/MIME message `pgp` (inline PGP)
+/// next to `SECRET_FILE`, which itself is not encrypted. Its headers do not
+/// tell that it is encrypted.
+fn inline_pgp_mail(pgp: &str, subject: &str) -> String {
+    let start = pgp.find("-----BEGIN PGP MESSAGE-----").unwrap();
+    let end = pgp.find("-----END PGP MESSAGE-----").unwrap();
+    format!(
+        "From: <{MULTI_WORK_EMAIL}>\r\nTo: <{MULTI_HOME_EMAIL}>\r\nSubject: {subject}\r\n\
+         Date: Tue, 29 Sep 2026 10:00:00 +0000\r\nMessage-ID: <{}@example.org>\r\n\
+         MIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=mix\r\n\r\n\
+         --mix\r\nContent-Type: text/plain\r\n\r\n{}-----END PGP MESSAGE-----\r\n\
+         --mix\r\nContent-Type: text/csv; name=berths.csv\r\n\
+         Content-Disposition: attachment; filename=berths.csv\r\n\
+         Content-Transfer-Encoding: base64\r\n\r\n{}\r\n--mix--\r\n",
+        subject.replace(' ', "-"),
+        &pgp[start..end],
+        base64(SECRET_FILE)
+    )
+}
+
+/// Delivers `raw` to `mailbox` of the work account; the message once the
+/// core lists it.
+async fn delivered(f: &Multi, mailbox: &str, raw: &str, subject: &str) -> MessageSummary {
+    f.control("imap-deliver", &json!({ "raw": raw, "mailbox": mailbox }));
+    request(
+        &f.service,
+        Request::SyncNow {
+            account_id: Some(nail_api::AccountId::new(MULTI_WORK_ID)),
+        },
+    )
+    .await;
+    let folder = common::folder_at(&f.service, MULTI_WORK_ID, mailbox)
+        .await
+        .unwrap();
+    until_some(&format!("{subject:?} in {mailbox}"), || async {
+        common::messages(&f.service, &folder.id)
+            .await
+            .into_iter()
+            .find(|m| m.subject == subject)
+    })
+    .await
+}
+
+/// `create_draft` with attachment `index` of the message copied into it.
+async fn copy_attachment(agent: &McpTestClient, id: &MessageId, index: u32) -> Value {
+    let args = json!({
+        "to": ["bob@example.org"],
+        "subject": "Copied",
+        "attachments": [{
+            "filename": "copy.csv",
+            "from_message_id": id,
+            "from_attachment_index": index,
+        }],
+    });
+    call(agent, "create_draft", args).await
+}
+
+fn attachment_uri(id: &MessageId, index: u32) -> String {
+    nail_mcp::uri::ResourceRef::Attachment(id.clone(), index).uri()
+}
+
+const ATTACHMENT_READER: [McpScope; 4] = [
+    McpScope::Read,
+    McpScope::RawSource,
+    McpScope::Attachments,
+    McpScope::Draft,
+];
+
+/// [`ATTACHMENT_READER`] with the encrypted grant.
+fn decrypting() -> Vec<McpScope> {
+    let mut scopes = ATTACHMENT_READER.to_vec();
+    scopes.push(McpScope::Encrypted);
+    scopes
+}
+
+#[tokio::test]
+async fn attachments_of_encrypted_mail_need_the_encrypted_grant_and_are_decrypted() {
+    let m = McpFixture::start().await;
+    let f = &m.f;
+    f.demo.seed_security(&f.service).await.unwrap();
+    let smime = encrypted_mail(f, MULTI_WORK_EMAIL, CryptoTechnology::Smime, "SMIME berths").await;
+    let pgp = encrypted_mail(f, MULTI_WORK_EMAIL, CryptoTechnology::OpenPgp, "PGP berths").await;
+    let inline = inline_pgp_mail(&pgp, "Inline berths");
+
+    let full = m
+        .client("Full", grant(&decrypting(), &[MULTI_WORK_ID]))
+        .await;
+    let plain_only = m
+        .client("Plain only", grant(&ATTACHMENT_READER, &[MULTI_WORK_ID]))
+        .await;
+    let no_files = m
+        .client(
+            "No files",
+            grant(
+                &[McpScope::Read, McpScope::Encrypted, McpScope::Draft],
+                &[MULTI_WORK_ID],
+            ),
+        )
+        .await;
+    let home_only = m
+        .client("Home only", grant(&decrypting(), &[MULTI_HOME_ID]))
+        .await;
+
+    for (raw, subject) in [
+        (&smime, "SMIME berths"),
+        (&pgp, "PGP berths"),
+        (&inline, "Inline berths"),
+    ] {
+        let id = delivered(f, "INBOX", raw, subject).await.id;
+        let read = call(&full, "get_message", json!({"message_id": id})).await;
+        assert_eq!(attachment_names(&read), ["berths.csv"], "{subject}");
+        let listed = &read["attachments"][0];
+        let uri = listed["uri"].as_str().unwrap();
+        let index = u32::try_from(listed["index"].as_u64().unwrap()).unwrap();
+
+        // The resource and a copy into a draft hold the decrypted file.
+        let (bytes, mime) = read_blob(&full, uri).await;
+        assert_eq!(String::from_utf8(bytes).unwrap(), SECRET_FILE, "{subject}");
+        assert_eq!(mime, "text/csv");
+        let copied = draft_id(&copy_attachment(&full, &id, index).await);
+        let draft = composer_draft(f, &copied).await;
+        assert_eq!(draft.attachments[0].size, SECRET_FILE.len() as u64);
+
+        // The raw source stays as received.
+        let (source, _) = read_blob(&full, &format!("nail://messages/{id}/raw")).await;
+        let source = String::from_utf8(source).unwrap();
+        assert!(!source.contains("tangerine"), "{subject}");
+        assert!(
+            source.contains("BEGIN PGP MESSAGE") || source.contains("application/pkcs7-mime"),
+            "{subject}"
+        );
+
+        for client in [&plain_only, &no_files, &home_only] {
+            let refused = read_refused(client, uri).await;
+            assert!(refused.contains("access denied"), "{subject}: {refused}");
+            let refused = copy_attachment(client, &id, index).await;
+            assert_eq!(refused["error"], "denied", "{subject}: {refused}");
+            // A forward would carry the decrypted file too.
+            let forward = json!({"forward_message_id": id, "to": ["bob@example.org"]});
+            let refused = call(client, "create_draft", forward).await;
+            assert_eq!(refused["error"], "denied", "{subject}: {refused}");
+        }
+    }
+    m.stop([full, plain_only, no_files, home_only]).await;
+}
+
+/// Headers do not tell that a message is encrypted: without the grant the
+/// body is downloaded and checked before anything of it is served.
+#[tokio::test]
+async fn encrypted_mail_synced_headers_only_is_gated_before_it_is_served() {
+    let m = McpFixture::start().await;
+    let f = &m.f;
+    f.demo.seed_security(&f.service).await.unwrap();
+    let pgp = encrypted_mail(f, MULTI_WORK_EMAIL, CryptoTechnology::OpenPgp, "Source").await;
+    let full = m
+        .client("Full", grant(&decrypting(), &[MULTI_WORK_ID]))
+        .await;
+    let plain_only = m
+        .client("Plain only", grant(&ATTACHMENT_READER, &[MULTI_WORK_ID]))
+        .await;
+    // Every check starts with a message of its own, not downloaded yet.
+    let unopened = async |name: &str| {
+        let raw = inline_pgp_mail(&pgp, name);
+        let message = delivered(f, MULTI_HEADERS_ONLY_FOLDER, &raw, name).await;
+        assert!(message.headers_only, "{name}");
+        message.id
+    };
+
+    let id = unopened("Unopened file").await;
+    let refused = read_refused(&plain_only, &attachment_uri(&id, 0)).await;
+    assert!(refused.contains("access denied"), "{refused}");
+    let id = unopened("Unopened text").await;
+    let refused = call(&plain_only, "get_message", json!({"message_id": id})).await;
+    assert_eq!(refused["error"], "denied", "{refused}");
+    let id = unopened("Unopened copy").await;
+    let refused = copy_attachment(&plain_only, &id, 0).await;
+    assert_eq!(refused["error"], "denied", "{refused}");
+    let id = unopened("Unopened source").await;
+    let refused = read_refused(&plain_only, &format!("nail://messages/{id}/raw")).await;
+    assert!(refused.contains("access denied"), "{refused}");
+    let id = unopened("Unopened reply").await;
+    let args = json!({"reply_to_message_id": id, "body": "Thanks"});
+    let refused = call(&plain_only, "create_draft", args).await;
+    assert_eq!(refused["error"], "denied", "{refused}");
+
+    // With the grant the first read serves the file, decrypted.
+    let source = delivered(f, MULTI_HEADERS_ONLY_FOLDER, &pgp, "Source").await;
+    assert!(source.headers_only);
+    let (bytes, _) = read_blob(&full, &attachment_uri(&source.id, 0)).await;
+    assert_eq!(String::from_utf8(bytes).unwrap(), SECRET_FILE);
+    let id = unopened("Unopened granted").await;
+    let (bytes, _) = read_blob(&full, &attachment_uri(&id, 0)).await;
+    assert_eq!(String::from_utf8(bytes).unwrap(), SECRET_FILE);
+
+    // The raw source is the whole message, not just the known headers.
+    let id = unopened("Unopened granted source").await;
+    let (source, _) = read_blob(&full, &format!("nail://messages/{id}/raw")).await;
+    assert!(String::from_utf8(source).unwrap().ends_with("--mix--\r\n"));
+
+    // A caller that checked before the download (as plug-ins do) gets
+    // nothing decrypted.
+    let id = unopened("Unopened plugin").await;
+    let data = nail_mcp::CoreData(McpCore(f.service.clone()));
+    assert!(!data.is_encrypted(&id).await.unwrap());
+    let refused = data.attachment(&id, 0).await.unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Forbidden);
+    assert!(data.is_encrypted(&id).await.unwrap());
+
+    m.stop([full, plain_only]).await;
+}
+
+#[tokio::test]
+async fn a_locked_key_is_an_error_and_never_serves_the_encrypted_part() {
+    let m = McpFixture::start().await;
+    let f = &m.f;
+    // The home account's only key has a passphrase.
+    let Response::KeyGenerated { key } = request(
+        &f.service,
+        Request::GenerateKey {
+            identity_id: MULTI_HOME_EMAIL.into(),
+            algorithm: KeyAlgorithm::default(),
+            expires_days: None,
+            protection: SecretProtection::Passphrase {
+                passphrase: "correct horse".into(),
+            },
+        },
+    )
+    .await
+    else {
+        panic!("no key")
+    };
+    let subject = "Locked berths";
+    let raw = encrypted_mail(f, MULTI_HOME_EMAIL, CryptoTechnology::OpenPgp, subject).await;
+    let id = delivered(f, "INBOX", &raw, subject).await.id;
+    let shown = common::body(&f.service, &id).await;
+    let state = shown.security.unwrap().encryption.unwrap().state;
+    assert_eq!(state, DecryptionState::Locked);
+
+    let full = m
+        .client("Full", grant(&decrypting(), &[MULTI_WORK_ID]))
+        .await;
+    // Whatever parts of the encrypted message the reader lists.
+    assert!(!shown.attachments.is_empty(), "the encrypted parts");
+    for part in &shown.attachments {
+        let refused = read_refused(&full, &attachment_uri(&id, part.index)).await;
+        assert!(refused.contains("key is locked"), "{refused}");
+        let refused = copy_attachment(&full, &id, part.index).await;
+        assert!(!refused["error"].is_null(), "{refused}");
+        assert!(refused.to_string().contains("key is locked"), "{refused}");
+    }
+
+    let unlocked = Request::UnlockKey {
+        key_id: key.id,
+        passphrase: "correct horse".into(),
+        remember_minutes: None,
+    };
+    assert_eq!(request(&f.service, unlocked).await, Response::Done);
+    let (bytes, _) = read_blob(&full, &attachment_uri(&id, 0)).await;
+    assert_eq!(String::from_utf8(bytes).unwrap(), SECRET_FILE);
+    m.stop([full]).await;
 }

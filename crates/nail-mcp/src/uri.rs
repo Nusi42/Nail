@@ -48,7 +48,7 @@ pub const TEMPLATES: &[(&str, &str, &str)] = &[
     (
         "nail://messages/{message_id}/attachments/{index}",
         "attachment",
-        "Attachment bytes with their MIME type (needs the attachments grant).",
+        "Attachment bytes with their MIME type (needs the attachments grant). For an encrypted message the decrypted file (needs the encrypted grant too).",
     ),
     (
         "nail://threads/{thread_id}",

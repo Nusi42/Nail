@@ -3,8 +3,8 @@
 //! The core implements the small [`CoreAccess`] trait (its request handler,
 //! its store and blob store, its event bus) and wraps itself in
 //! [`CoreData`]; every read then goes through the same code paths the UI
-//! uses. Raw sources come from the blob store, attachments are cut out of
-//! the raw source with `nail-mime`.
+//! uses, attachments included (decrypted as the reader shows them). Raw
+//! sources come from the blob store as received.
 //!
 //! M4a (WP101): writes go through [`CoreAccess::handle_write`] (by default
 //! the core's request handler, so they run through its operation queue
@@ -15,8 +15,11 @@
 use std::future::Future;
 use std::sync::Arc;
 
+use base64::Engine as _;
 use nail_api::agents::ActionAttribution;
 use nail_api::compose::Draft;
+use nail_api::security::DecryptionState;
+use nail_api::sync::BodyState;
 use nail_api::{
     Account, AccountId, ApiError, DraftId, ErrorCode, Event, Folder, FolderId, Identity,
     MessageBody, MessageId, MessageSummary, Request, Response, SearchQuery, ThreadId, UiContext,
@@ -25,7 +28,9 @@ use nail_api::{
 use nail_store::{BlobStore, Store};
 
 use crate::broker::ConfirmationBroker;
-use crate::data::{AttachmentData, DataResult, McpData, MessagePage, SearchOutcome, ThreadData};
+use crate::data::{
+    AttachmentData, DataResult, McpData, MessagePage, SearchOutcome, ThreadData, attachment_info,
+};
 use crate::mail_steps::MailStep;
 
 /// What [`CoreData`] needs from the core.
@@ -166,7 +171,43 @@ fn unexpected(response: Response) -> ApiError {
     }
 }
 
+/// The start of an armored OpenPGP message.
+const PGP_MESSAGE: &[u8] = b"-----BEGIN PGP MESSAGE-----";
+
+/// Why the parts of an encrypted message cannot be served; `None` when it
+/// was decrypted.
+fn not_decrypted(id: &MessageId, state: DecryptionState) -> Option<ApiError> {
+    let (code, reason) = match state {
+        DecryptionState::Decrypted => return None,
+        DecryptionState::Locked => (
+            ErrorCode::Locked,
+            "its key is locked, the user has to unlock it in Nail first",
+        ),
+        DecryptionState::NoKey => (ErrorCode::NoKey, "the user has no key for it"),
+        DecryptionState::Failed => (ErrorCode::Crypto, "decryption failed"),
+        DecryptionState::Unsupported => (ErrorCode::Crypto, "its encryption is not supported"),
+    };
+    Some(ApiError::new(
+        code,
+        format!("message {id} is encrypted and cannot be read: {reason}"),
+    ))
+}
+
 impl<C: CoreAccess> CoreData<C> {
+    /// Whether the message's body is stored: a message synced headers-only
+    /// has just its header block in the blob store.
+    async fn has_body(&self, id: &MessageId) -> DataResult<bool> {
+        let id = id.clone();
+        Ok(self
+            .0
+            .store()
+            .call(move |s| {
+                Ok(s.get_message(&id)?.blob_hash.is_some()
+                    && s.body_state(&id)? != BodyState::HeadersOnly)
+            })
+            .await?)
+    }
+
     async fn stored_raw(&self, id: &MessageId) -> DataResult<Option<Vec<u8>>> {
         let id = id.clone();
         let stored = self.0.store().call(move |s| s.get_message(&id)).await?;
@@ -250,27 +291,76 @@ impl<C: CoreAccess> McpData for CoreData<C> {
     }
 
     async fn raw_message(&self, id: &MessageId) -> DataResult<Vec<u8>> {
-        if let Some(raw) = self.stored_raw(id).await? {
-            return Ok(raw);
-        }
-        // Only headers are known: reading the message fetches the body.
-        self.message_body(id).await?;
-        self.stored_raw(id).await?.ok_or_else(|| {
+        let unavailable = || {
             ApiError::new(
                 ErrorCode::Unavailable,
                 "the message source is not downloaded",
             )
-        })
+        };
+        if !self.has_body(id).await? {
+            // Only headers are known: reading the message fetches the body.
+            self.message_body(id).await?;
+            if !self.has_body(id).await? {
+                return Err(unavailable());
+            }
+        }
+        self.stored_raw(id).await?.ok_or_else(unavailable)
     }
 
+    /// The attachment as the reader lists and the core decodes it
+    /// (`GetMessage`, `GetMessageAttachment`): decrypted for encrypted mail.
+    /// The caller has checked [`McpData::is_encrypted`] before. That answer
+    /// says nothing about a body which was not downloaded then, so an
+    /// encrypted message whose body only this call fetches is refused.
     async fn attachment(&self, id: &MessageId, index: u32) -> DataResult<AttachmentData> {
-        let raw = self.raw_message(id).await?;
-        let content = nail_mime::attachment_content(&raw, index)
+        let had_body = self.has_body(id).await?;
+        let body = self.message_body(id).await?;
+        let encryption = body.security.as_ref().and_then(|s| s.encryption.as_ref());
+        if encryption.is_some() && !had_body {
+            return Err(ApiError::new(
+                ErrorCode::Forbidden,
+                format!(
+                    "message {id} turned out to be encrypted when it was downloaded; ask again"
+                ),
+            ));
+        }
+        let info = attachment_info(&body, index)
             .ok_or_else(|| ApiError::not_found(format!("attachment {index} of {id}")))?;
+        let unreadable = encryption.and_then(|e| not_decrypted(id, e.state));
+        let inline_pgp = body.security.as_ref().is_some_and(|s| s.inline_pgp);
+        // Next to an inline PGP text, attachments are not part of the
+        // encrypted text: only one that is itself PGP is refused (below).
+        if let Some(err) = unreadable.clone().filter(|_| !inline_pgp) {
+            return Err(err);
+        }
+        let request = Request::GetMessageAttachment {
+            message_id: id.clone(),
+            index,
+        };
+        let (mime, data) = match self.0.handle(request).await {
+            Response::AttachmentData { mime, data } => (mime, data),
+            other => return Err(unexpected(other)),
+        };
+        let data = base64::engine::general_purpose::STANDARD
+            .decode(data)
+            .map_err(|e| ApiError::internal(format!("attachment {index} of {id}: {e}")))?;
+        // A key that was locked between the two requests would turn the
+        // index into a part of the encrypted message.
+        if mime != info.mime || data.len() as u64 != info.size {
+            return Err(ApiError::new(
+                ErrorCode::Conflict,
+                format!("message {id} changed while attachment {index} was read; ask again"),
+            ));
+        }
+        if let Some(err) = unreadable
+            && nail_util::mime_text::find(&data, PGP_MESSAGE).is_some()
+        {
+            return Err(err);
+        }
         Ok(AttachmentData {
-            filename: content.info.filename,
-            mime: content.info.mime,
-            data: content.data,
+            filename: info.filename.clone(),
+            mime,
+            data,
         })
     }
 

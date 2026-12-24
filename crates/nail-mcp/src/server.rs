@@ -305,7 +305,10 @@ impl<D: McpData> Shared<D> {
     }
 
     /// A message's summary, if the grant allows reading it (and its content:
-    /// encrypted messages need `encrypted`).
+    /// encrypted messages need `encrypted`). Headers alone do not tell
+    /// whether a message is encrypted: without that scope, a body that was
+    /// synced headers-only is downloaded first, and a message whose body is
+    /// not available is refused.
     pub(crate) async fn readable_message(
         &self,
         access: &Access,
@@ -314,8 +317,11 @@ impl<D: McpData> Shared<D> {
         access.require(McpScope::Read)?;
         let summary = self.data.message_summary(id).await?;
         access.require_message(&summary)?;
-        if self.data.is_encrypted(id).await? {
-            access.require(McpScope::Encrypted)?;
+        if !access.has(McpScope::Encrypted) {
+            self.data.raw_message(id).await?;
+            if self.data.is_encrypted(id).await? {
+                access.require(McpScope::Encrypted)?;
+            }
         }
         Ok(summary)
     }
@@ -721,6 +727,9 @@ impl<D: McpData> Shared<D> {
             ResourceRef::Attachment(id, index) => {
                 self.readable_message(access, id).await?;
                 access.require(McpScope::Attachments)?;
+                // `McpData::attachment` decrypts only a message whose body
+                // was there when the grant was checked.
+                self.data.raw_message(id).await?;
                 let attachment = self.data.attachment(id, *index).await?;
                 untrusted_blob_resource(uri, &attachment.mime, &attachment.data)
             }
