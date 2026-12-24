@@ -26,7 +26,8 @@ const TESTS = [
     id: "cargo",
     title: "Rust unit and integration tests",
     command: "cargo",
-    args: ["test", "--workspace"],
+    // Every failure in one run, not only those of the first test binary.
+    args: ["test", "--workspace", "--no-fail-fast"],
   },
   // `npm run e2e` without its CLI build: the tests above built
   // target/debug/nail, which `cargo build -p nail-cli` would compile again
