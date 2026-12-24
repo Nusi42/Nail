@@ -36,6 +36,7 @@ use nail_store::{Arrival, BlobStore, RuleRunAction, RuleRunRecord, RuleState, St
 
 use crate::error::Result;
 use crate::service::Service;
+use crate::sieve::ServerRules;
 use nail_util::time::unix_now;
 
 /// Messages a dry run or a manual run over a folder looks at, newest first.
@@ -1049,17 +1050,11 @@ impl Service {
     /// Runs the arrival rules over the messages waiting in the rule inbox.
     /// Returns how many messages were processed.
     pub(crate) async fn process_rule_inbox(&self) -> Result<usize> {
-        let ids: Vec<MessageId> = self
-            .inner
-            .store
-            .call(|s| s.rule_inbox(INBOX_BATCH))
-            .await?
-            .into_iter()
-            .map(|a| a.message_id)
-            .collect();
-        if ids.is_empty() {
+        let arrivals = self.inner.store.call(|s| s.rule_inbox(INBOX_BATCH)).await?;
+        if arrivals.is_empty() {
             return Ok(0);
         }
+        let ids: Vec<MessageId> = arrivals.iter().map(|a| a.message_id.clone()).collect();
         // Autocrypt and decrypted indexing of new mail (M2a) come first.
         self.secure_arrivals(ids.clone()).await;
         // Junk (M2c): the server's flags and the classifier; mail filed as
@@ -1070,7 +1065,7 @@ impl Service {
         let set = self.inner.rules.set();
         let has_arrival = set.rules().iter().any(|r| r.runs_on(RuleRunCause::Arrival));
         let rule_notify = if has_arrival {
-            self.process_messages(&set, RuleRunCause::Arrival, ids.clone())
+            self.process_messages(&set, RuleRunCause::Arrival, arrivals)
                 .await
         } else {
             HashMap::new()
@@ -1122,15 +1117,22 @@ impl Service {
     }
 
     /// Every rule `cause` triggers, in order, on each message. On arrival
-    /// the rules an account's server runs (Sieve, M2c) are left out for
-    /// that account's mail. Returns the rules' `notify` choices.
+    /// the rules the account's server ran, or may have run, when it
+    /// delivered the message (Sieve, M2c; ADR 0285) are left out, whatever
+    /// their form is now. Returns the rules' `notify` choices.
     async fn process_messages(
         &self,
         set: &RuleSet,
         cause: RuleRunCause,
-        ids: Vec<MessageId>,
+        messages: Vec<Arrival>,
     ) -> HashMap<MessageId, bool> {
-        let loaded = self.load_views(ids).await;
+        let loaded = self
+            .load_views(messages.iter().map(|a| a.message_id.clone()).collect())
+            .await;
+        let delivered: HashMap<MessageId, Option<i64>> = messages
+            .into_iter()
+            .map(|a| (a.message_id, a.delivered_at))
+            .collect();
         let (views, mailbox) = match loaded {
             Ok(loaded) => loaded,
             Err(err) => {
@@ -1138,26 +1140,17 @@ impl Service {
                 return HashMap::new();
             }
         };
-        let mut per_account: HashMap<nail_api::AccountId, Option<RuleSet>> = HashMap::new();
+        let mut servers: HashMap<nail_api::AccountId, ServerRules> = HashMap::new();
         if cause == RuleRunCause::Arrival {
             for (_, summary) in &views {
-                if per_account.contains_key(&summary.account_id) {
-                    continue;
+                if !servers.contains_key(&summary.account_id) {
+                    let server = self.server_rules(&summary.account_id).await;
+                    servers.insert(summary.account_id.clone(), server);
                 }
-                let server = self.server_rules(&summary.account_id).await;
-                per_account.insert(
-                    summary.account_id.clone(),
-                    (!server.is_empty()).then(|| {
-                        RuleSet::new(
-                            set.rules()
-                                .iter()
-                                .map(|r| r.rule().clone())
-                                .filter(|r| !server.contains(&r.id)),
-                        )
-                    }),
-                );
             }
         }
+        // The rule sets without the rules left out, by those rules' ids.
+        let mut reduced: HashMap<Vec<RuleId>, RuleSet> = HashMap::new();
         let outcomes: Vec<MessageOutcome> = {
             let env = Env {
                 now: unix_now(),
@@ -1167,11 +1160,16 @@ impl Service {
             views
                 .iter()
                 .map(|(data, summary)| {
-                    let set = per_account
-                        .get(&summary.account_id)
-                        .and_then(Option::as_ref)
-                        .unwrap_or(set);
-                    set.process(cause, data, &env)
+                    let left_out = servers.get(&summary.account_id).map_or_else(Vec::new, |s| {
+                        ran_on_server(set, s, delivered.get(&summary.id).copied().flatten())
+                    });
+                    if left_out.is_empty() {
+                        return set.process(cause, data, &env);
+                    }
+                    reduced
+                        .entry(left_out)
+                        .or_insert_with_key(|out| without(set, out))
+                        .process(cause, data, &env)
                 })
                 .collect()
         };
@@ -1196,8 +1194,13 @@ impl Service {
     pub(crate) async fn run_on_send_rules(&self, sent_copy: &MessageId) {
         let set = self.inner.rules.set();
         if set.rules().iter().any(|r| r.runs_on(RuleRunCause::OnSend)) {
-            self.process_messages(&set, RuleRunCause::OnSend, vec![sent_copy.clone()])
-                .await;
+            // Boxed: part of the outbox's future.
+            Box::pin(self.process_messages(
+                &set,
+                RuleRunCause::OnSend,
+                vec![sent_copy.clone().into()],
+            ))
+            .await;
         }
     }
 
@@ -1276,10 +1279,35 @@ pub(crate) async fn run_rules(service: Service) {
 }
 
 /// Puts new messages into the rule inbox (called by the sync engines
-/// before they announce `NewMail`).
-pub(crate) fn queue_for_rules(store: &Store, ids: &[MessageId]) -> nail_store::Result<()> {
-    let arrivals: Vec<Arrival> = ids.iter().cloned().map(Arrival::from).collect();
+/// before they announce `NewMail`): their ids, or [`Arrival`]s with the
+/// server's delivery time where rules may run on the server.
+pub(crate) fn queue_for_rules(
+    store: &Store,
+    messages: &[impl Clone + Into<Arrival>],
+) -> nail_store::Result<()> {
+    let arrivals: Vec<Arrival> = messages.iter().cloned().map(Into::into).collect();
     store.queue_for_rules(&arrivals, unix_now())
+}
+
+/// The rules of `set` that `server` ran, or may have run, on a message it
+/// delivered at `delivered`.
+fn ran_on_server(set: &RuleSet, server: &ServerRules, delivered: Option<i64>) -> Vec<RuleId> {
+    set.rules()
+        .iter()
+        .map(|r| &r.rule().id)
+        .filter(|id| server.ran(id, delivered))
+        .cloned()
+        .collect()
+}
+
+/// `set` without the rules `left_out`.
+fn without(set: &RuleSet, left_out: &[RuleId]) -> RuleSet {
+    RuleSet::new(
+        set.rules()
+            .iter()
+            .map(|r| r.rule().clone())
+            .filter(|r| !left_out.contains(&r.id)),
+    )
 }
 
 /// A message's rule view as the trait object the rule engine takes.
@@ -1343,6 +1371,43 @@ mod tests {
     }
 
     const RULE: &str = "rule \"Lists\" {\n    when {\n        subject contains=\"news\"\n    }\n    then {\n        flag\n    }\n}\n";
+
+    /// ADR 0285: the script active when the server delivered a message
+    /// decides which rules are left out, not the newest one.
+    #[test]
+    fn rules_the_server_ran_at_delivery_are_left_out() {
+        let rule = |id: &str| Rule {
+            id: id.into(),
+            name: id.into(),
+            enabled: true,
+            triggers: vec![nail_api::rules::RuleTrigger::Arrival],
+            scope: Vec::new(),
+            conditions: nail_api::rules::Condition::always(),
+            actions: vec![nail_api::rules::RuleAction::Stop],
+            source: None,
+        };
+        let set = RuleSet::new(["a", "b", "c"].map(rule));
+        let server = ServerRules::Scripts(
+            serde_json::from_value(serde_json::json!([
+                { "from": 10_000, "confirmed": true, "rules": [{ "id": "a" }, { "id": "b" }] },
+                { "from": 20_000, "confirmed": true, "rules": [{ "id": "b" }, { "id": "c" }] },
+            ]))
+            .unwrap(),
+        );
+        let left_out = |at| -> Vec<String> {
+            ran_on_server(&set, &server, at)
+                .iter()
+                .map(ToString::to_string)
+                .collect()
+        };
+        assert_eq!(left_out(Some(5_000)), Vec::<String>::new());
+        assert_eq!(left_out(Some(15_000)), ["a", "b"]);
+        assert_eq!(left_out(Some(25_000)), ["b", "c"]);
+        assert_eq!(left_out(None), ["b", "c"]);
+        let reduced = without(&set, &["a".into(), "b".into()]);
+        assert_eq!(reduced.rules().len(), 1);
+        assert_eq!(reduced.rules()[0].rule().id.as_str(), "c");
+    }
 
     #[test]
     fn manager_edits_reloads_and_keeps_the_last_valid_rules() {

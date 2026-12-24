@@ -5,7 +5,7 @@
  * runtime are listed by `runtimeIds`.
  */
 import { VACATION_ISSUE_MESSAGE_IDS } from "../../api/generated";
-import { RULE_PLACEMENTS, SIEVE_STATES } from "./model";
+import { RULE_PLACEMENTS, SIEVE_STATES, STALE_RULE_CHANGES } from "./model";
 
 /** Prefixes of message ids written literally in this feature's sources. */
 export const prefixes: readonly string[] = ["sieve-", "vacation-"];
@@ -20,6 +20,8 @@ export function runtimeIds(): string[] {
   return [
     ...SIEVE_STATES.map((s) => `sieve-state-${s}`),
     ...RULE_PLACEMENTS.map((p) => `sieve-placement-${p}`),
+    ...STALE_RULE_CHANGES.map((c) => `sieve-stale-${c}`),
+    ...STALE_RULE_CHANGES.filter((c) => c !== "deleted").map((c) => `sieve-stale-reason-${c}`),
     ...Object.values(VACATION_ISSUE_MESSAGE_IDS),
     ...MANAGESIEVE_ISSUES.map((i) => `sieve-issue-${i}`),
   ];

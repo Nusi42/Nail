@@ -4,8 +4,9 @@
  * - `sieve-status`: per IMAP account, whether rules run on the server
  *   (ManageSieve on / off, host / port / script name), the script's state
  *   (uploaded, failed, extensions, other scripts left alone), "Upload now",
- *   "Show script", and where each rule runs (server / Nail / Nail only, with
- *   the reasons).
+ *   "Show script", the rules the server still runs in their old form while
+ *   an upload is due, and where each rule runs (server / Nail / Nail only,
+ *   with the reasons).
  * - `vacation-editor`: the out-of-office reply of an account, compiled
  *   into the same script by the core.
  */
@@ -32,7 +33,7 @@ import {
   PickerListField,
   identityAddresses,
 } from "../../widgets/pickers";
-import { manageSieveIssues, vacationIssues } from "./model";
+import { manageSieveIssues, placedRules, vacationIssues } from "./model";
 import { DATE_TIME, formatDateTime } from "../../i18n/format";
 import { PlacementTable } from "../rules/PlacementTable";
 
@@ -181,11 +182,30 @@ function ConnectionEditor({ account }: { account: AccountConfig }) {
   );
 }
 
+/** The rules the server still runs in their old form, and what that means (ADR 0285). */
+function StaleRules({ status }: { status: SieveAccountStatus }) {
+  const t = useT();
+  if (status.stale_rules.length === 0) return null;
+  return (
+    <div data-part="sieve-status.stale" role="status">
+      <p data-part="sieve-status.stale.title">{t("sieve-stale-title")}</p>
+      <ul data-part="sieve-status.stale.list">
+        {status.stale_rules.map((rule) => (
+          <li key={rule.rule_id} data-part="sieve-status.stale.item" data-change={rule.change}>
+            {t(`sieve-stale-${rule.change}`, { name: rule.name })}
+          </li>
+        ))}
+      </ul>
+      <p data-part="sieve-status.stale.hint">{t("sieve-stale-hint")}</p>
+    </div>
+  );
+}
+
 function RulePlacements({ status }: { status: SieveAccountStatus }) {
   const t = useT();
   return (
     <PlacementTable
-      rules={status.rules}
+      rules={placedRules(status)}
       parts={{
         table: "sieve-status.rules",
         caption: "sieve-status.rules.caption",
@@ -262,6 +282,7 @@ function AccountStatus({ status }: { status: SieveAccountStatus }) {
           {t(failure.id, failure.args)}
         </p>
       )}
+      <StaleRules status={status} />
       <dl data-part="sieve-status.details">
         <dt data-part="sieve-status.term">{t("sieve-script")}</dt>
         <dd data-part="sieve-status.value">{status.script_name}</dd>

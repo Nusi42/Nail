@@ -17,18 +17,19 @@ use nail_api::Folder;
 use std::time::Duration;
 
 use nail_api::rules::{Rule, RuleTrigger};
-use nail_api::sieve::{RulePlacement, SieveState, VacationSettings};
+use nail_api::sieve::{RulePlacement, SieveState, StaleRuleChange, VacationSettings};
 use nail_api::triage::{
     JUNK_RUN_NOT_READY, JunkSettings, JunkSource, NotificationKind, NotificationSettings,
     QuietHours,
 };
 use nail_api::{
     AccountId, ErrorCode, Event, FolderId, FolderRole, MessageId, MessageSummary, MessageTarget,
-    Request, Response, SearchQuery,
+    Request, Response, RuleId, SearchQuery,
 };
 use nail_core::Service;
 use nail_core::demo::{MULTI_HEADERS_ONLY_FOLDER, MULTI_WORK_ID, start_demo_multi};
 use nail_core::testing::error_of;
+use nail_store::SieveHistory;
 use serde_json::json;
 use tokio::sync::broadcast;
 
@@ -68,10 +69,13 @@ fn in_server_junk(f: &Fixture, subject: &str) -> bool {
         .any(|m| m["subject"] == subject)
 }
 
+/// Delivers a message now (the mock server takes its delivery time from the
+/// `Date` header).
 fn deliver(f: &Fixture, subject: &str, body: &str) {
     let raw = format!(
         "From: Someone <someone@example.net>\r\nTo: ada@work.example\r\nSubject: {subject}\r\n\
-         Date: Wed, 30 Sep 2026 09:00:00 +0000\r\nMessage-ID: <{}@example.net>\r\n\r\n{body}\r\n",
+         Date: {}\r\nMessage-ID: <{}@example.net>\r\n\r\n{body}\r\n",
+        chrono::Utc::now().to_rfc2822(),
         subject.replace(' ', "-")
     );
     f.demo
@@ -245,14 +249,15 @@ async fn rules_and_vacation_run_on_the_sieve_server() {
         f.demo.sieve.script("nail").is_none()
     })
     .await;
-    let status = sieve_status(&f.service).await;
-    assert_eq!(status.state, SieveState::Disabled);
-    assert!(
-        status
+    assert_eq!(sieve_status(&f.service).await.state, SieveState::Disabled);
+    eventually("the removal is recorded", || async {
+        sieve_status(&f.service)
+            .await
             .rules
             .iter()
             .all(|r| r.placement != RulePlacement::Server)
-    );
+    })
+    .await;
     f.service.shutdown().await;
 }
 
@@ -308,6 +313,226 @@ async fn set_vacation(service: &Service, body: Option<&str>) {
     ));
 }
 
+async fn in_state(service: &Service, state: SieveState) {
+    eventually(&format!("the script is {state:?}"), || async {
+        sieve_status(service).await.state == state
+    })
+    .await;
+}
+
+/// The mock server refuses every upload until the vacation reply set here
+/// is switched off (`set_vacation(…, None)`); its script stays active.
+async fn refuse_uploads(f: &Fixture) {
+    f.demo
+        .sieve
+        .reject_scripts_containing("Gone fishing", "vacation replies are disabled");
+    set_vacation(&f.service, Some("Gone fishing.")).await;
+    in_state(&f.service, SieveState::Failed).await;
+}
+
+/// The rules the status names as running in their old form.
+async fn stale_rules(service: &Service) -> Vec<(String, StaleRuleChange)> {
+    sieve_status(service)
+        .await
+        .stale_rules
+        .into_iter()
+        .map(|s| (s.name, s.change))
+        .collect()
+}
+
+/// Where the rule `id` runs by the status (`None`: not listed).
+async fn placement(service: &Service, id: &RuleId) -> Option<RulePlacement> {
+    let status = sieve_status(service).await;
+    status
+        .rules
+        .iter()
+        .find(|r| r.rule_id == *id)
+        .map(|r| r.placement)
+}
+
+/// Delivers a message per subject in `server` and then one that only the
+/// rule "Fresh" matches, which Nail runs: once that one is archived, the
+/// arrival rules are through with the others, and none acted on them.
+async fn only_fresh_acts(f: &Fixture, service: &Service, server: &[&str], fresh: &str) {
+    for subject in server {
+        deliver(f, subject, "Left to the server.");
+    }
+    deliver(f, fresh, "For Nail.");
+    eventually("Nail ran its own rule", || async {
+        in_folder(service, FolderRole::Archive, fresh)
+            .await
+            .is_some_and(|m| m.flags.flagged)
+    })
+    .await;
+    for subject in server {
+        let message = in_folder(service, FolderRole::Inbox, subject)
+            .await
+            .unwrap_or_else(|| panic!("{subject} is not in the Inbox: Nail acted on it too"));
+        assert!(!message.flags.flagged, "{subject}");
+    }
+}
+
+/// ADR 0285: while uploads fail the status names the rules the server still
+/// runs in their old form (not a new or moved one), also after a restart;
+/// Nail runs neither form of them, and a successful upload ends it.
+#[tokio::test]
+async fn changed_rules_are_named_and_left_to_the_server_until_an_upload_succeeds() {
+    let f = setup().await;
+    synced(&f).await;
+    set_sieve(&f.service, true).await;
+    let mut edited = invoices_on_the_server(&f).await;
+    let mut switched_off = save_rule(&f.service, subject_rule("Notices", "old notice")).await;
+    let deleted = save_rule(&f.service, subject_rule("Tickets", "old ticket")).await;
+    let kept = save_rule(&f.service, subject_rule("Letters", "old letter")).await;
+    eventually("all rules run on the server", || async {
+        f.demo
+            .sieve
+            .script("nail")
+            .is_some_and(|s| s.contains("old letter"))
+            && sieve_status(&f.service).await.state == SieveState::InSync
+    })
+    .await;
+    assert_eq!(stale_rules(&f.service).await, []);
+
+    // A failed upload alone makes no rule old: all still run there.
+    refuse_uploads(&f).await;
+    assert_eq!(stale_rules(&f.service).await, []);
+    for rule in [&edited, &switched_off, &deleted, &kept] {
+        assert_eq!(
+            placement(&f.service, &rule.id).await,
+            Some(RulePlacement::Server),
+            "{}",
+            rule.name
+        );
+    }
+
+    // Edit, switch off, delete, add and reorder.
+    edited.conditions = subject_rule("", "new invoice").conditions;
+    let edited = save_rule(&f.service, edited).await;
+    switched_off.enabled = false;
+    let switched_off = save_rule(&f.service, switched_off).await;
+    common::ok(
+        &f.service,
+        Request::DeleteRule {
+            rule_id: deleted.id.clone(),
+        },
+    )
+    .await;
+    let fresh = save_rule(&f.service, subject_rule("Fresh", "fresh")).await;
+    common::ok(
+        &f.service,
+        Request::ReorderRules {
+            rule_ids: [&fresh, &kept, &switched_off, &edited]
+                .map(|r| r.id.clone())
+                .to_vec(),
+        },
+    )
+    .await;
+    let old_forms = [
+        ("Invoices".to_owned(), StaleRuleChange::Edited),
+        ("Notices".to_owned(), StaleRuleChange::Disabled),
+        ("Tickets".to_owned(), StaleRuleChange::Deleted),
+    ];
+    assert_eq!(stale_rules(&f.service).await, old_forms);
+    in_state(&f.service, SieveState::Failed).await;
+    assert_eq!(stale_rules(&f.service).await, old_forms);
+    for (rule, expected) in [
+        (&edited, RulePlacement::Server),
+        (&kept, RulePlacement::Server),
+        (&fresh, RulePlacement::Client),
+    ] {
+        assert_eq!(
+            placement(&f.service, &rule.id).await,
+            Some(expected),
+            "{}",
+            rule.name
+        );
+    }
+    only_fresh_acts(
+        &f,
+        &f.service,
+        &["An old invoice", "A new invoice", "An old letter"],
+        "A fresh start",
+    )
+    .await;
+
+    // The same after a restart, while uploads go on failing.
+    f.service.shutdown().await;
+    let service = Service::open(f.options()).unwrap();
+    assert_eq!(stale_rules(&service).await, old_forms);
+    in_state(&service, SieveState::Failed).await;
+    assert_eq!(stale_rules(&service).await, old_forms);
+    only_fresh_acts(
+        &f,
+        &service,
+        &["Another new invoice", "One more old invoice"],
+        "Another fresh start",
+    )
+    .await;
+
+    // The next successful upload brings the new forms.
+    set_vacation(&service, None).await;
+    in_state(&service, SieveState::InSync).await;
+    assert_eq!(stale_rules(&service).await, []);
+    let script = f.demo.sieve.script("nail").unwrap();
+    for (text, there) in [
+        ("new invoice", true),
+        ("old letter", true),
+        ("fresh", true),
+        ("old invoice", false),
+        ("old notice", false),
+        ("old ticket", false),
+    ] {
+        assert_eq!(script.contains(text), there, "{text}: {script}");
+    }
+    assert_eq!(
+        placement(&service, &fresh.id).await,
+        Some(RulePlacement::Server)
+    );
+    service.shutdown().await;
+}
+
+/// Waits until an upload failed and `settled` holds for the recorded
+/// scripts, then until an upload succeeded.
+async fn failed_then_uploaded(f: &Fixture, settled: impl Fn(&SieveHistory) -> bool) {
+    let account = AccountId::new(MULTI_WORK_ID);
+    let history = || f.service.store().sieve_record(&account).unwrap().history;
+    eventually("the failed upload is recorded", || async {
+        sieve_status(&f.service).await.state == SieveState::Failed && settled(&history())
+    })
+    .await;
+    in_state(&f.service, SieveState::InSync).await;
+    assert_eq!(history().unconfirmed(), None, "settled by the upload");
+}
+
+/// ADR 0285: after an upload whose answer was lost its new rule may run on
+/// the server, so Nail does not run it; after a refused one Nail does. The
+/// rules of the script from before count in both cases.
+#[tokio::test]
+async fn a_lost_answer_keeps_the_upload_recorded_and_a_refusal_does_not() {
+    let f = setup().await;
+    synced(&f).await;
+    set_sieve(&f.service, true).await;
+    let invoices = invoices_on_the_server(&f).await;
+
+    for _ in 0..3 {
+        f.demo.sieve.disconnect_on("PUTSCRIPT");
+    }
+    let receipts = save_rule(&f.service, subject_rule("Receipts", "receipt")).await;
+    failed_then_uploaded(&f, |h| {
+        h.unconfirmed().is_some() && h.ran_at(&invoices.id, None) && h.ran_at(&receipts.id, None)
+    })
+    .await;
+
+    f.demo.sieve.fail("PUTSCRIPT", "try again later", 3);
+    let tickets = save_rule(&f.service, subject_rule("Tickets", "ticket")).await;
+    failed_then_uploaded(&f, |h| {
+        h.unconfirmed().is_none() && h.ran_at(&receipts.id, None) && !h.ran_at(&tickets.id, None)
+    })
+    .await;
+    f.service.shutdown().await;
+}
+
 /// Review fixes (ADR 0049): server rules stay skipped while an upload
 /// fails (the old script is still active), a renamed script leaves its
 /// old place, and switching off / deleting the account removes the script
@@ -320,14 +545,7 @@ async fn the_server_script_is_tracked_across_failures_renames_and_deletion() {
     invoices_on_the_server(&f).await;
 
     // Uploads fail from now on; the uploaded script stays active.
-    f.demo
-        .sieve
-        .reject_scripts_containing("Gone fishing", "vacation replies are disabled");
-    set_vacation(&f.service, Some("Gone fishing.")).await;
-    eventually("the upload failed", || async {
-        sieve_status(&f.service).await.state == SieveState::Failed
-    })
-    .await;
+    refuse_uploads(&f).await;
     deliver(&f, "Another old invoice", "Please pay.");
     eventually("the message arrived", || async {
         in_folder(&f.service, FolderRole::Inbox, "Another old invoice")

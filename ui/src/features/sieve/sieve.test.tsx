@@ -2,7 +2,7 @@ import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NodeView } from "../../layout/LayoutRenderer";
 import { createEnv, renderWithProviders, widget, type Env } from "../../test/harness";
-import { manageSieveIssues } from "./model";
+import { manageSieveIssues, placedRules } from "./model";
 import { requestsOf } from "../../test/env";
 import { chipsOf, pickOption } from "../../widgets/pickers/testing";
 import { renderSettings, saveBar, saveSettingsDone } from "../settings/testing";
@@ -34,6 +34,36 @@ describe("sieve model", () => {
       "script-name",
     ]);
     expect(manageSieveIssues({ host: "h", port: 1, script_name: "Nail rules" })).toEqual([]);
+  });
+});
+
+describe("placedRules", () => {
+  it("says which rules the server still runs in their old form", () => {
+    const pending = { id: "sieve-reason-pending" };
+    const kept = { rule_id: "kept", placement: "server" as const, reasons: [] };
+    const fresh = { rule_id: "fresh", placement: "client" as const, reasons: [pending] };
+    const edited = { rule_id: "edited", placement: "not-expressible" as const, reasons: [pending] };
+    expect(placedRules({ rules: [kept, edited, fresh], stale_rules: [] })).toEqual([
+      kept,
+      edited,
+      fresh,
+    ]);
+    const stale = (id: string, change: "edited" | "disabled" | "deleted") => ({
+      rule_id: id,
+      name: id,
+      change,
+    });
+    expect(
+      placedRules({
+        rules: [kept, edited, fresh],
+        stale_rules: [stale("edited", "edited"), stale("off", "disabled"), stale("no", "deleted")],
+      }),
+    ).toEqual([
+      kept,
+      { rule_id: "edited", placement: "server", reasons: [{ id: "sieve-stale-reason-edited" }] },
+      fresh,
+      { rule_id: "off", placement: "server", reasons: [{ id: "sieve-stale-reason-disabled" }] },
+    ]);
   });
 });
 
@@ -89,6 +119,54 @@ describe("sieve-status", () => {
     await pickOption(userEvent.setup(), section, "Account", /^Work/);
     expect(await within(section).findByText("Upload failed")).toBeVisible();
     expect(within(section).getAllByRole("alert").length).toBeGreaterThan(0);
+  });
+});
+
+describe("rules in their old form", () => {
+  it("names them while uploads fail and drops the notice after an upload", async () => {
+    const user = userEvent.setup();
+    const env = withSieve();
+    const { sieve, rules } = env.transport.data.features;
+    const [sample] = rules.rules;
+    if (!sample) throw new Error("the mock has no rule");
+    const rule = (id: string, name: string) => ({
+      ...sample,
+      id,
+      name,
+      enabled: true,
+      scope: [],
+      triggers: [{ type: "arrival" as const }],
+    });
+    rules.rules = [rule("lists", "Lists"), rule("ads", "Ads"), rule("bills", "Bills")];
+    await env.transport.send({ type: "SyncSieve", account_id: "acc-work" });
+    sieve.failWith = "network";
+    rules.rules = [
+      { ...rule("lists", "Lists"), actions: [] },
+      { ...rule("ads", "Ads"), enabled: false },
+    ];
+    renderWithProviders(<NodeView node={widget("sieve-status")} path="t" />, env);
+    const section = await screen.findByRole("region", { name: "Server-side rules" });
+    await pickOption(user, section, "Account", /^Work/);
+    const lists = await within(section).findByText(/“Lists”: you edited it/);
+    const notice = lists.closest<HTMLElement>('[role="status"]');
+    if (!notice) throw new Error("the notice is no live region");
+    expect(
+      within(notice)
+        .getAllByRole("listitem")
+        .map((i) => i.textContent),
+    ).toEqual([
+      "“Lists”: you edited it, but the server still runs the version from before.",
+      "“Ads”: you switched it off, but the server still runs it.",
+      "“Bills”: you deleted it, but the server still runs it.",
+    ]);
+    const row = within(section).getByRole("row", { name: /^Ads/ });
+    expect(row).toHaveTextContent("Server");
+    expect(row).toHaveTextContent("The rule is switched off, but the server still runs it.");
+
+    sieve.failWith = null;
+    await user.click(within(section).getByRole("button", { name: "Upload now" }));
+    expect(await within(section).findByText("Up to date on the server")).toBeVisible();
+    expect(within(section).queryByText(/the server still runs/)).toBeNull();
   });
 });
 

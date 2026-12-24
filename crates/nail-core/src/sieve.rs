@@ -13,12 +13,15 @@
 //!   rule / vacation change (local first); the upload replays it to the
 //!   server, retried after failures (`timing.reconnect_max`), visible as
 //!   [`SieveState`].
-//! * A rule placed `server` by the last successful upload is skipped by
-//!   the arrival rules for that account (manual runs still work), so a
-//!   rule never runs twice on a message. The store keeps that list
-//!   (`sieve_state.history`) until the script is removed: after a
-//!   restart and after failed uploads the old script is still active on
-//!   the server, so its rules stay skipped.
+//! * A rule that ran, or may have run, on the server for a message is left
+//!   out by the arrival rules, whatever its form on disk is now (manual
+//!   runs still work), so a rule never runs twice on a message. The store
+//!   keeps which scripts the server ran and when (`sieve_state.history`,
+//!   ADR 0285), across restarts and failed uploads. An upload is recorded
+//!   before the first command that may change the server's script, so a
+//!   lost answer or a crash leaves it known as unconfirmed.
+//! * While the server still holds an older script, the status names the
+//!   rules it runs in their old form (`stale_rules`).
 //! * The store also keeps where the script was uploaded (host, port, TLS,
 //!   script name). Switching ManageSieve off (or removing the node, or the
 //!   account) removes Nail's script from that place and re-activates the
@@ -33,14 +36,15 @@ use std::sync::Mutex;
 use nail_api::accounts::{AccountConfig, IncomingServer, ServerEndpoint};
 use nail_api::rules::Rule;
 use nail_api::sieve::{
-    ManageSieveConfig, RuleSieveStatus, SieveAccountStatus, SieveState, VacationSettings,
+    ManageSieveConfig, RulePlacement, RuleSieveStatus, SieveAccountStatus, SieveState,
+    VacationSettings,
 };
 use nail_api::{AccountId, ApiError, Event, FolderRole, Request, Response, RuleId};
 use nail_sieve::{
     CompileOptions, CompiledScript, FolderMap, FolderResolver, SieveAuth, SieveConfig, SieveError,
     SieveSession, reasons,
 };
-use nail_store::{SieveLocation, SieveRecord, SieveUpload, UploadedRule};
+use nail_store::{SieveHistory, SieveLocation, SieveRecord, SieveUpload, UploadedRule};
 use sha2::{Digest, Sha256};
 use tokio::sync::Notify;
 
@@ -340,6 +344,16 @@ impl Inputs {
         }
     }
 
+    /// The rules of `compiled` that run on the server, as uploaded.
+    fn uploaded_rules(&self, compiled: &CompiledScript) -> Vec<UploadedRule> {
+        let placed = compiled.server_rules();
+        self.rules
+            .iter()
+            .filter(|r| placed.contains(&r.id.as_str()))
+            .map(UploadedRule::from)
+            .collect()
+    }
+
     /// A digest of the inputs: an upload is due when it changes.
     fn digest(&self) -> String {
         let mut hash = Sha256::new();
@@ -371,6 +385,54 @@ fn sorted(roles: &HashMap<FolderRole, String>) -> Vec<(String, &String)> {
     out
 }
 
+/// The rules an account's server runs on arriving mail.
+pub(crate) enum ServerRules {
+    /// Exchange inbox rules placed now.
+    Placed(Vec<RuleId>),
+    /// The Sieve scripts of an IMAP account (none for other accounts).
+    Scripts(SieveHistory),
+    /// They cannot be read: any rule may have run.
+    Unknown,
+}
+
+impl ServerRules {
+    /// Whether `rule` ran, or may have run, on the server for a message
+    /// delivered at `delivered` (Unix seconds; `None` = not known).
+    pub(crate) fn ran(&self, rule: &RuleId, delivered: Option<i64>) -> bool {
+        match self {
+            Self::Placed(rules) => rules.contains(rule),
+            Self::Scripts(history) => history.ran_at(rule, delivered),
+            Self::Unknown => true,
+        }
+    }
+}
+
+/// Marks the rules the server runs by its last confirmed script, in
+/// whatever form, as placed there: an upload that is still due does not
+/// stop them, and Nail does not run them.
+fn keep_active_placements(rules: &mut [RuleSieveStatus], history: &SieveHistory) {
+    for rule in rules {
+        if history.active().iter().any(|r| r.id == rule.rule_id) {
+            rule.placement = RulePlacement::Server;
+            rule.reasons.clear();
+        }
+    }
+}
+
+/// Whether the server answered and refused: its active script is the one
+/// from before the command. After any other error (connection lost,
+/// timeout) that is not known.
+fn refused(err: &SieveError) -> bool {
+    matches!(
+        err,
+        SieveError::ScriptRejected(_)
+            | SieveError::Quota(_)
+            | SieveError::TryLater(_)
+            | SieveError::Refused { .. }
+            | SieveError::NotManaged(_)
+    )
+}
+
 impl Service {
     /// Marks accounts for the upload task (`None`: every account).
     pub(crate) fn queue_sieve(&self, account: Option<&AccountId>) {
@@ -392,27 +454,21 @@ impl Service {
         }
     }
 
-    /// Rules of an account that its server runs (the arrival rules skip
-    /// them): those of the script known to be active there, as recorded
-    /// by the last successful upload. Survives restarts and failed
-    /// uploads, which leave that script active; empty once it is removed.
-    pub(crate) async fn server_rules(&self, account: &AccountId) -> Vec<RuleId> {
+    /// What an account's server does with arriving mail by itself (the
+    /// arrival rules leave that out).
+    pub(crate) async fn server_rules(&self, account: &AccountId) -> ServerRules {
         // M3c: rules placed as Exchange inbox rules.
         if crate::exchange::exchange_account(self, account).is_ok() {
-            return crate::exchange::settings::placed_rules(self, account).await;
+            return ServerRules::Placed(
+                crate::exchange::settings::placed_rules(self, account).await,
+            );
         }
         let id = account.clone();
         match self.store().call(move |s| s.sieve_record(&id)).await {
-            Ok(record) if record.script_hash.is_some() => record
-                .history
-                .active()
-                .iter()
-                .map(|r| r.id.clone())
-                .collect(),
-            Ok(_) => Vec::new(),
+            Ok(record) => ServerRules::Scripts(record.history),
             Err(err) => {
-                tracing::warn!(%account, %err, "cannot read the Sieve state");
-                Vec::new()
+                tracing::warn!(%account, %err, "cannot read the Sieve state; no arrival rule runs");
+                ServerRules::Unknown
             }
         }
     }
@@ -507,6 +563,7 @@ impl Service {
         };
         let id = account.id.clone();
         let record = self.store().call(move |s| s.sieve_record(&id)).await?;
+        let history = record.history.clone();
         let mut status = account_status(account, record);
         let uploaded = self.last_sieve_upload(&account.id).await;
         let current = match (&inputs, &uploaded) {
@@ -534,9 +591,15 @@ impl Service {
                     _ => reasons::PENDING,
                 };
                 nail_sieve::demote_server_rules(&mut rules, reason);
+                keep_active_placements(&mut rules, &history);
                 rules
             }
         };
+        if status.state != SieveState::InSync
+            && let Some(inputs) = &inputs
+        {
+            status.stale_rules = history.stale(&inputs.rules);
+        }
         Ok(status)
     }
 
@@ -593,6 +656,9 @@ impl Service {
         self.broadcast(Event::SieveStatusChanged {
             account_id: id.clone(),
         });
+        // A place that holds Nail's script has the service, also while it
+        // refuses connections.
+        let holds_script = record.script_hash.is_some() && record.location.as_ref() == Some(&here);
         // The host, port or script name changed since the last upload:
         // Nail's script leaves the old place first (best effort; an old
         // server that is gone for good must not block the new one).
@@ -619,13 +685,7 @@ impl Service {
                     report.extensions.clone(),
                     report.other_scripts.clone(),
                 );
-                let placed = report.compiled.server_rules();
-                let server_rules: Vec<UploadedRule> = inputs
-                    .rules
-                    .iter()
-                    .filter(|r| placed.contains(&r.id.as_str()))
-                    .map(UploadedRule::from)
-                    .collect();
+                let server_rules = inputs.uploaded_rules(&report.compiled);
                 let account_id = id.clone();
                 if let Err(err) = self
                     .store()
@@ -659,7 +719,7 @@ impl Service {
             }
             Err(err) => {
                 tracing::warn!(account = %id, %err, "Sieve upload failed");
-                let unavailable = err.is_unavailable();
+                let unavailable = err.is_unavailable() && !holds_script;
                 if unavailable {
                     lock(&self.inner.sieve.unavailable).insert(id.clone());
                 } else {
@@ -729,18 +789,95 @@ impl Service {
         inputs: &Inputs,
     ) -> std::result::Result<nail_sieve::UploadReport, SieveError> {
         let mut session = self.sieve_login(account, &inputs.endpoint).await?;
-        let report = nail_sieve::upload(
-            &mut session,
-            &inputs.script_name,
-            &inputs.rules,
-            &inputs.vacation,
-            inputs.options(&account.id, Vec::new()),
-        )
-        .await;
+        let report = self
+            .upload_in_session(&mut session, &account.id, inputs)
+            .await;
         if let Err(err) = session.logout().await {
             tracing::debug!(%err, "ManageSieve logout failed");
         }
         report
+    }
+
+    /// The upload of a logged-in session, recorded as unconfirmed before
+    /// it starts (the caller confirms it) and forgotten when the server is
+    /// known to still run the script from before.
+    async fn upload_in_session(
+        &self,
+        session: &mut SieveSession,
+        account: &AccountId,
+        inputs: &Inputs,
+    ) -> std::result::Result<nail_sieve::UploadReport, SieveError> {
+        let earlier = self.settle_unconfirmed(session, account, inputs).await?;
+        // What the server's own extensions let it run (as `upload` compiles).
+        let mut options = inputs.options(account, session.capabilities().extensions.clone());
+        options.max_redirects = session.capabilities().max_redirects;
+        let compiled = nail_sieve::compile(&inputs.rules, &inputs.vacation, &options);
+        // A script the server refuses is never recorded as possibly active:
+        // the rules new in it go on running in Nail during every retry.
+        session.check_script(&compiled.script).await?;
+        let (id, rules, now) = (
+            account.clone(),
+            inputs.uploaded_rules(&compiled),
+            self.triage_now(),
+        );
+        // Not recorded, not sent: a lost answer would go unnoticed.
+        self.store()
+            .call(move |s| s.start_sieve_upload(&id, &rules, now))
+            .await
+            .map_err(|err| SieveError::Io(err.to_string()))?;
+        let report = nail_sieve::upload(
+            session,
+            &inputs.script_name,
+            &inputs.rules,
+            &inputs.vacation,
+            inputs.options(account, Vec::new()),
+        )
+        .await;
+        // An earlier upload that may be active stays recorded.
+        if !earlier && report.as_ref().is_err_and(refused) {
+            self.drop_unconfirmed(account).await?;
+        }
+        report
+    }
+
+    /// Looks up whether an earlier upload without an answer took effect.
+    /// Returns whether it still may have.
+    async fn settle_unconfirmed(
+        &self,
+        session: &mut SieveSession,
+        account: &AccountId,
+        inputs: &Inputs,
+    ) -> std::result::Result<bool, SieveError> {
+        let id = account.clone();
+        let record = self
+            .store()
+            .call(move |s| s.sieve_record(&id))
+            .await
+            .map_err(|err| SieveError::Io(err.to_string()))?;
+        if record.history.unconfirmed().is_none() {
+            return Ok(false);
+        }
+        let active = session.list_scripts().await?.into_iter().find(|s| s.active);
+        let before = match active {
+            Some(script) if script.name == inputs.script_name => {
+                let content = session.get_script(&script.name).await?;
+                record.script_hash == Some(nail_sieve::script_hash(&content))
+            }
+            _ => true,
+        };
+        if before {
+            self.drop_unconfirmed(account).await?;
+        }
+        Ok(!before)
+    }
+
+    /// Forgets an upload that did not change the server's script.
+    async fn drop_unconfirmed(&self, account: &AccountId) -> std::result::Result<(), SieveError> {
+        let id = account.clone();
+        self.store()
+            .call(move |s| s.drop_sieve_upload(&id))
+            .await
+            .map_err(|err| SieveError::Io(err.to_string()))
     }
 
     /// Removes Nail's script from where it was uploaded (`location`, as
@@ -1030,6 +1167,58 @@ mod tests {
         let status = account_status(&disabled, SieveRecord::default());
         assert_eq!(status.state, SieveState::Disabled);
         assert_eq!(status.script_name, "mine");
+    }
+
+    /// The history of an account whose server confirmed a script with
+    /// `confirmed` at 1,000 and then got one with `open`, without an answer,
+    /// at 2,000.
+    fn history(confirmed: &[&str], open: &[&str]) -> SieveHistory {
+        let rules = |ids: &[&str]| -> Vec<serde_json::Value> {
+            ids.iter()
+                .map(|id| serde_json::json!({ "id": id }))
+                .collect()
+        };
+        serde_json::from_value(serde_json::json!([
+            { "from": 1_000, "confirmed": true, "rules": rules(confirmed) },
+            { "from": 2_000, "confirmed": false, "rules": rules(open) },
+        ]))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_rule_that_may_have_run_on_the_server_counts_as_run() {
+        let ran = |server: &ServerRules, rule: &str, at| server.ran(&rule.into(), at);
+        let scripts = ServerRules::Scripts(history(&["a"], &["b"]));
+        assert!(ran(&scripts, "a", None) && ran(&scripts, "b", None));
+        assert!(!ran(&scripts, "c", None));
+        assert!(!ran(&scripts, "b", Some(1_500)), "delivered before it");
+        let placed = ServerRules::Placed(vec!["a".into()]);
+        assert!(ran(&placed, "a", Some(0)) && !ran(&placed, "b", None));
+        assert!(ran(&ServerRules::Unknown, "a", None));
+    }
+
+    #[test]
+    fn rules_of_the_active_script_stay_placed_on_the_server() {
+        let status = |id: &str| RuleSieveStatus {
+            rule_id: id.into(),
+            placement: RulePlacement::Client,
+            reasons: vec![nail_api::LocalizedMessage::new(reasons::PENDING)],
+        };
+        let mut rules = vec![status("a"), status("b")];
+        keep_active_placements(&mut rules, &history(&["a"], &["b"]));
+        assert_eq!(rules[0].placement, RulePlacement::Server);
+        assert_eq!(rules[0].reasons, []);
+        assert_eq!(rules[1], status("b"), "not known to run there");
+    }
+
+    #[test]
+    fn only_an_answer_says_that_the_script_did_not_change() {
+        assert!(refused(&SieveError::ScriptRejected("line 1".into())));
+        assert!(refused(&SieveError::Quota("full".into())));
+        assert!(!refused(&SieveError::ConnectionLost(String::new())));
+        assert!(!refused(&SieveError::Timeout(
+            std::time::Duration::from_secs(1)
+        )));
     }
 
     #[test]

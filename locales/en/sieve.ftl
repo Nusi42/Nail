@@ -20,6 +20,17 @@ sieve-state-uploading = Uploading…
 sieve-state-in-sync = Up to date on the server
 sieve-state-failed = Upload failed
 
+## Rules the server still runs in their old form (nail_api::sieve::StaleRuleChange)
+## $name = the rule's name
+
+sieve-stale-title = The server does not have your latest changes yet. It still runs these rules the old way:
+sieve-stale-edited = “{ $name }”: you edited it, but the server still runs the version from before.
+sieve-stale-disabled = “{ $name }”: you switched it off, but the server still runs it.
+sieve-stale-deleted = “{ $name }”: you deleted it, but the server still runs it.
+sieve-stale-hint = Your changes take effect once Nail has uploaded the new script. Until then Nail does not run these rules on new mail itself, so no message is handled twice.
+sieve-stale-reason-edited = The server still runs the version from before your last change.
+sieve-stale-reason-disabled = The rule is switched off, but the server still runs it.
+
 ## ManageSieve settings (nail_api::sieve::ManageSieveIssue)
 
 sieve-issue-host = Enter a host name or IP address without spaces.

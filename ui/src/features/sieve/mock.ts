@@ -9,15 +9,18 @@
  * `in-sync`, the usual extensions), `PreviewSieveScript` returns a small
  * stand-in script. Placements are simplified: arrival rules run on the
  * server, the others in Nail (the real compiler is `nail-sieve`, WP51).
- * `data.features.sieve.failWith` makes uploads fail.
+ * `data.features.sieve.failWith` makes uploads fail; meanwhile the rules
+ * changed since the last upload are reported as `stale_rules` (ADR 0285).
  */
 import {
   VACATION_ISSUE_MESSAGE_IDS,
   type AccountConfig,
   type Request,
   type Response,
+  type Rule,
   type RuleSieveStatus,
   type SieveAccountStatus,
+  type StaleServerRule,
   type VacationSettings,
 } from "../../api/generated";
 import { errorResponse, type MockCore } from "../../api/mockMail";
@@ -44,12 +47,14 @@ export interface SieveMockState {
   vacation: Record<string, VacationSettings>;
   /** Last upload per account (RFC 3339). */
   uploaded: Record<string, string>;
+  /** The rules that ran on the server with that upload, per account. */
+  uploadedRules: Record<string, Rule[]>;
   /** Makes the next uploads fail with this error code. */
   failWith: "network" | "rejected" | null;
 }
 
 export function createSieveMockState(): SieveMockState {
-  return { vacation: {}, uploaded: {}, failWith: null };
+  return { vacation: {}, uploaded: {}, uploadedRules: {}, failWith: null };
 }
 
 /** Extensions the mock server announces. */
@@ -93,6 +98,21 @@ function placements(core: MockCore, account: AccountConfig): RuleSieveStatus[] {
     }));
 }
 
+/** What a rule does (`nail_store::rule_digest`). */
+function form(rule: Rule): string {
+  return JSON.stringify([rule.triggers, rule.scope, rule.conditions, rule.actions]);
+}
+
+/** `SieveHistory::stale`: the uploaded rules that differ from the current ones. */
+function staleRules(core: MockCore, account: AccountConfig): StaleServerRule[] {
+  return (state(core).uploadedRules[account.id] ?? []).flatMap((old): StaleServerRule[] => {
+    const now = core.data.features.rules.rules.find((r) => r.id === old.id);
+    if (!now) return [{ rule_id: old.id, name: old.name, change: "deleted" }];
+    if (now.enabled && form(now) === form(old)) return [];
+    return [{ rule_id: now.id, name: now.name, change: now.enabled ? "edited" : "disabled" }];
+  });
+}
+
 function status(core: MockCore, account: AccountConfig): SieveAccountStatus {
   const s = state(core);
   const sieve = account.sieve;
@@ -107,7 +127,7 @@ function status(core: MockCore, account: AccountConfig): SieveAccountStatus {
     extensions: uploaded ? [...MOCK_EXTENSIONS] : [],
     other_scripts: uploaded ? ["roundcube"] : [],
     rules: enabled ? placements(core, account) : [],
-    stale_rules: [],
+    stale_rules: failed ? staleRules(core, account) : [],
     vacation_active: uploaded !== null && (s.vacation[account.id]?.enabled ?? false),
     error: failed ? s.failWith : null,
     message: failed ? "upload failed" : null,
@@ -140,6 +160,10 @@ export function answerSieve(core: MockCore, request: SieveRequest): Response {
       if ("type" in account) return account;
       if (account.sieve?.enabled !== false && s.failWith === null) {
         s.uploaded[account.id] = new Date().toISOString();
+        const placed = placements(core, account).filter((p) => p.placement === "server");
+        s.uploadedRules[account.id] = structuredClone(
+          core.data.features.rules.rules.filter((r) => placed.some((p) => p.rule_id === r.id)),
+        );
       }
       core.emit({ type: "SieveStatusChanged", account_id: account.id });
       return { type: "SieveStatus", accounts: [status(core, account)] };
