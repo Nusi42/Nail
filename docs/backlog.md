@@ -48,7 +48,7 @@ The Google test account and the Outlook.com account in "Real-account and real-se
 | Other headers as rule values | `MessageFacts` offers no values of other headers. | plan.md R2 deferrals (ADR 0225) | M |
 | Sieve upload in two steps | `nail_sieve::upload` split into prepare (list, get, compile, CHECKSCRIPT) and commit (PUTSCRIPT, SETACTIVE): the core compiles and checks the script a second time before it records the upload. | V1 (ADR 0285) | S |
 | Old rules after a lost upload answer | After an upload whose answer was lost, `SieveHistory::stale` compares only with the last confirmed script; when the server took the new one, the notice is wrong until the next login. | V1 (ADR 0285) | S |
-| Rules renamed by hand without an id | A rule renamed in `rules.kdl` without an `id` counts as deleted plus new while uploads fail, so Nail may run it beside the server's old form; `ran_at` could also compare the digest. | V1 (ADR 0285) | S |
+| Rules renamed and edited by hand without an id | A rule renamed in `rules.kdl` without an `id` and edited in the same step while uploads fail counts as deleted plus new, so Nail may run it beside the server's old form. | V1 (ADR 0285) | S |
 
 ## Calendar, contacts and tasks
 
@@ -87,7 +87,6 @@ The Google test account and the Outlook.com account in "Real-account and real-se
 | --- | --- | --- | --- |
 | Inbox before the first full pass | An IMAP account shows online before its first full sync pass ends, and new inbox mail waits for the whole pass (about 12 s under load). Sync the inbox first, or show a syncing state. | plan.md R15 follow-ups (ADR 0283) | S |
 | Replay and sync loop | Replay and sync stay sequenced in one loop (the replay connection only keeps the main connection's mailbox). | plan.md M2c follow-ups (ADR 0048) | M |
-| Source left after a dismissed deletion | When the copy of a move out of a Gmail or Exchange account is filed, the deletion at the source fails and is dismissed, the source's message stays on its server but shows only after the next full listing (IMAP sources are fetched again). The same holds for a dismissed permanent delete on an API account. | V1 (ADR 0286) | S |
 | Late or rewritten copies of a move | A server that carries out an `APPEND` only after the client gave up and searched, or that rewrites mail without a Message-ID while filing it, can still end with two copies. | V1 (ADR 0286) | M |
 | Later writes of a message moved between API accounts | Operations queued on a message while it moves between Gmail and Exchange accounts still name its old remote id. | V1 (ADR 0286) | S |
 | Flags of a recognised Exchange copy | An upload that was stored although setting its flags failed is recognised as the copy, without its flags. | V1 (ADR 0286) | S |
@@ -205,8 +204,9 @@ The Google test account and the Outlook.com account in "Real-account and real-se
 | Flaky: lost start-up asset | Under full parallel e2e load a start-up module request of `nail serve` (`assets/app-*.js`) failed once with status -1, so the app never started and `openMail` timed out (`m5c`, `m5b`, `r7-p3-views` once each; they pass alone). Not reproduced in R11 (three full suites beside 8 and 16 busy cores). Sockets in TIME_WAIT stayed below 1 200 (no port exhaustion); a likely link is the OS running out of socket buffers (`ERR_NO_BUFFER_SPACE` / `WSAENOBUFS`, seen once in R11 in a Rust test under extreme load). The same symptom once in the R11 integration's full e2e run without extra load: `p1-windows` "scheduling" found no message rows after 30 s in `openMail`; it passed 5 of 5 alone (its trace was overwritten by the reruns). | plan.md R8 follow-ups, ADR 0271 | S |
 | Flaky: failed-operations count | e2e `r4-status-failures` (line 86): the operations item stayed at 1 for 30 s once in a full run. Not reproduced in R11: 20 of 20 runs beside 8 and 20 busy cores, and three full suites. | plan.md R8 follow-ups, ADR 0271 | S |
 | Flaky: quoted replies test | `nail-core` `tests/m1b.rs` `replies_and_forwards_are_quoted_in_every_mode` hung once without CPU use for over 15 minutes. Not reproduced in 25 runs alone and 6 runs of the binary. If it hangs again, take a stack dump before ending the process. | V1 | S |
+| Flaky: slow server starts in e2e | Once in a full Playwright run beside other builds, `nail serve` took longer than 30 s to start for 13 neighbouring scenarios (`r6-wd1-mail-dialogs`, `r6-wd2-dialogs`), and three more timed out (`a11y-windows` dark, `m5b`, `r6-dialog-pattern`). All passed twice in a row and in the next full run. | V1 | S |
 | Flaky: unverified settings test | e2e `accounts.spec.ts` "settings that could not be verified come with a warning": the page took longer than 5 s to load once in a full run; passed alone. | V1 | S |
-| Failing label and Exchange writes in e2e | The demo server has no control that makes the next Gmail label or Exchange write fail, so Playwright covers only failed folder changes; a failed move that "cannot tell" (`move-copy-unclear`) has no scenario either. | V1 (ADRs 0286, 0287) | S |
+| Failing label and Exchange writes in e2e | The demo server has no control that makes the next Gmail label or Exchange write fail, so Playwright covers only failed folder changes; a failed move that "cannot tell" (`move-copy-unclear`, `upload-copy-unclear`) has no scenario either. | V1 (ADRs 0286, 0287) | S |
 | Core tests of further write targets | A failed Exchange rule write is covered by store tests only; moves between accounts are not tested against an EWS target. | V1 (ADRs 0286, 0287) | S |
 
 ## Performance

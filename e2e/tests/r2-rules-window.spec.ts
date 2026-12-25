@@ -4,6 +4,7 @@ import {
   FLAG_RELEASES,
   RELEASE,
   WELCOME,
+  deleteRule,
   flaggedOnServer,
   newRuleFromText,
   openRulesWindow,
@@ -144,11 +145,7 @@ for (const size of SIZES) {
 
     // Back again, the rule is as saved; Delete… then deletes it.
     const reopened = await openRulesWindow(page);
-    await ruleInList(reopened, "Flag releases").click();
-    const again = reopened.getByRole("form", { name: "Rule" });
-    await rulesFooter(again).getByRole("button", { name: "Delete rule…" }).click();
-    await windowById(page, "rule-delete").getByRole("button", { name: "Delete rule" }).click();
-    await expect(ruleInList(reopened, "Flag releases")).toHaveCount(0);
+    await deleteRule(reopened, "Flag releases");
   });
 }
 

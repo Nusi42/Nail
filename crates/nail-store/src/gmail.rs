@@ -21,7 +21,9 @@ use nail_api::gmail::{
     GmailCategory, GmailLabel, GmailLabelColor, GmailLabelKind, GmailLabelListVisibility,
     GmailLabelSettings, GmailLabelSync, GmailMessageInfo, GmailMessageListVisibility,
 };
-use nail_api::{AccountId, FolderId, GmailLabelId, MessageId, OpId, ThreadId, WriteQueue};
+use nail_api::{
+    AccountId, FolderId, FolderRole, GmailLabelId, MessageId, OpId, ThreadId, WriteQueue,
+};
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 
 use crate::error::{Error, Result};
@@ -461,6 +463,69 @@ impl Store {
     /// Sets (or clears) a message's id on its API server.
     pub fn set_message_remote_id(&self, id: &MessageId, remote_id: Option<&str>) -> Result<()> {
         self.with_conn(|conn| set_message_remote_id_in(conn, id, remote_id))
+    }
+
+    /// Records that `id` is the server's message `remote_id` (the filed copy
+    /// of a moved or uploaded message). A sync may have stored that message
+    /// as a second row before: the ids are unique per account, so in one
+    /// transaction the second row gives up its id and what the server told
+    /// about it. Answers the second row, which has to be removed, and its
+    /// folder.
+    ///
+    /// `id` also takes the second row's folder (the server found the message
+    /// there, e.g. an older copy with the same Message-ID on Gmail), unless
+    /// that is Trash or Junk, which a filed copy never stays in, or the user
+    /// moved `id` on. A second
+    /// row the user changed meanwhile is left alone: its waiting writes name
+    /// it, and `id` stays without a remote id.
+    pub fn claim_remote_id(
+        &self,
+        id: &MessageId,
+        remote_id: &str,
+    ) -> Result<Option<(FolderId, MessageId)>> {
+        self.with_tx(|tx| {
+            let twin: Option<(MessageId, FolderId, Option<String>)> = tx
+                .prepare_cached(
+                    "SELECT t.id, t.folder_id, f.role
+                     FROM messages m
+                     JOIN messages t ON t.account_id = m.account_id AND t.id <> m.id
+                     JOIN folders f ON f.id = t.folder_id
+                     WHERE m.id = ?1 AND t.remote_id = ?2",
+                )?
+                .query_row(params![id.as_str(), remote_id], |r| {
+                    Ok((MessageId(r.get(0)?), FolderId(r.get(1)?), r.get(2)?))
+                })
+                .optional()?;
+            let Some((twin, folder, role)) = twin else {
+                set_message_remote_id_in(tx, id, Some(remote_id))?;
+                return Ok(None);
+            };
+            if !crate::queue::pending_ops_for_message_in_tx(tx, &twin)?.is_empty() {
+                return Ok(None);
+            }
+            set_message_remote_id_in(tx, &twin, None)?;
+            set_message_remote_id_in(tx, id, Some(remote_id))?;
+            for table in ["gmail_messages", "exchange_items"] {
+                tx.execute(
+                    &format!("DELETE FROM {table} WHERE message_id = ?1"),
+                    [id.as_str()],
+                )?;
+                tx.execute(
+                    &format!("UPDATE {table} SET message_id = ?1 WHERE message_id = ?2"),
+                    params![id.as_str(), twin.as_str()],
+                )?;
+            }
+            let role: Option<FolderRole> = role.as_deref().map(enum_parse).transpose()?;
+            // More than the write that filed the copy: the user moved it on.
+            let moved_on = crate::queue::pending_ops_for_message_in_tx(tx, id)?.len() > 1;
+            if !moved_on && !matches!(role, Some(FolderRole::Trash | FolderRole::Junk)) {
+                tx.execute(
+                    "UPDATE messages SET folder_id = ?2 WHERE id = ?1",
+                    params![id.as_str(), folder.as_str()],
+                )?;
+            }
+            Ok(Some((folder, twin)))
+        })
     }
 
     /// Sets (or clears) a message's server thread id — Gmail `threadId`,

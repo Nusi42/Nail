@@ -15,12 +15,14 @@
 use nail_api::engine::EngineError;
 use nail_api::{ErrorCode, LocalizedMessage};
 use nail_proto_imap::{BodyFetch, FolderStatus, ImapClient, ImapError, SearchKey};
-use nail_store::{CopyAttempt, QueuedOp};
+use nail_store::{CopyAttempt, Operation, QueuedOp};
 
 use crate::service::Service;
 
-/// The text of an operation that cannot tell whether its copy was filed.
-const UNCLEAR_TEXT: &str = "move-copy-unclear";
+/// The text of a move that cannot tell whether its copy was filed.
+const UNCLEAR_MOVE: &str = "move-copy-unclear";
+/// The same of an upload of a message that is only on this computer.
+const UNCLEAR_UPLOAD: &str = "upload-copy-unclear";
 
 /// How much a server may add to a message while filing it (header fields
 /// such as `Received` or `Message-ID`), in bytes.
@@ -54,8 +56,31 @@ impl<T> Earlier<T> {
 }
 
 /// The permanent failure of an operation that cannot tell whether its copy
-/// was filed.
-pub(crate) fn unclear(op: &QueuedOp) -> EngineError {
+/// was filed; its text names the message and the target folder.
+pub(crate) async fn unclear(service: &Service, op: &QueuedOp) -> EngineError {
+    let id = op.operation.message_id().clone();
+    let (text, folder) = match &op.operation {
+        Operation::MoveMessage {
+            target_folder_id, ..
+        } => (UNCLEAR_MOVE, Some(target_folder_id.clone())),
+        Operation::AppendMessage { folder_id, .. } => (UNCLEAR_UPLOAD, Some(folder_id.clone())),
+        _ => (UNCLEAR_MOVE, None),
+    };
+    let names = service
+        .store()
+        .call(move |s| {
+            let folder = folder.map(|f| s.get_folder(&f)).transpose()?;
+            Ok((s.get_message(&id)?.summary.subject, folder))
+        })
+        .await;
+    let (subject, folder) = names.unwrap_or_else(|err| {
+        tracing::warn!(op = %op.id, %err, "cannot name the message of a failed write");
+        (String::new(), None)
+    });
+    let account = folder.as_ref().and_then(|f| {
+        let config = service.inner.accounts.config();
+        config.account(&f.account_id).map(|a| a.name.clone())
+    });
     EngineError::permanent(
         ErrorCode::Conflict,
         format!(
@@ -63,7 +88,21 @@ pub(crate) fn unclear(op: &QueuedOp) -> EngineError {
             op.operation.message_id()
         ),
     )
-    .with_localized(LocalizedMessage::new(UNCLEAR_TEXT))
+    .with_localized(unclear_text(
+        text,
+        &subject,
+        &folder.map(|f| f.name).unwrap_or_default(),
+        &account.unwrap_or_default(),
+    ))
+}
+
+/// The text `id` ([`UNCLEAR_MOVE`], [`UNCLEAR_UPLOAD`]) with its arguments.
+fn unclear_text(id: &str, subject: &str, folder: &str, account: &str) -> LocalizedMessage {
+    LocalizedMessage::new(id)
+        .arg("named", if subject.is_empty() { "no" } else { "yes" })
+        .arg("subject", subject)
+        .arg("folder", folder)
+        .arg("account", account)
 }
 
 /// Records the target's state with `op`. The copy may only be sent after
@@ -316,9 +355,22 @@ mod tests {
     }
 
     #[test]
-    fn the_failure_has_a_text() {
-        let text = crate::strings::render(None, &LocalizedMessage::new(UNCLEAR_TEXT));
-        assert!(text.contains("the original was kept"), "{text}");
+    fn the_failure_names_the_message_and_the_folder() {
+        let render =
+            |id, subject| crate::strings::render(None, &unclear_text(id, subject, "Inbox", "Work"));
+        let moved = render(UNCLEAR_MOVE, "Lunch?");
+        assert!(moved.contains("“Lunch?”"), "{moved}");
+        assert!(moved.contains("Inbox (Work)"), "{moved}");
+        assert!(moved.contains("Choose Dismiss"), "{moved}");
+        let uploaded = render(UNCLEAR_UPLOAD, "Lunch?");
+        assert!(uploaded.contains("“Lunch?”"), "{uploaded}");
+        assert!(uploaded.contains("Inbox (Work)"), "{uploaded}");
+        assert!(!uploaded.contains("original"), "{uploaded}");
+        for id in [UNCLEAR_MOVE, UNCLEAR_UPLOAD] {
+            let unnamed = render(id, "");
+            assert!(unnamed.contains("message without a subject"), "{unnamed}");
+            assert!(!unnamed.contains('“'), "{unnamed}");
+        }
     }
 
     /// Only new, identical messages that are not about to be deleted count,

@@ -17,6 +17,7 @@ rule_id: RuleId,
 placement: RulePlacement, 
 /**
  * Why it is `client` or `not-expressible` (e.g. `sieve-reason-query`
- * with the condition's position); empty for `server`.
+ * with the condition's position); for `server` the way the form it runs
+ * differs from the user's rule (`sieve-reason-stale-edited`), else empty.
  */
 reasons: Array<LocalizedMessage>, };

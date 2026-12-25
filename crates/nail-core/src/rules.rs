@@ -32,8 +32,11 @@ use nail_rules::{
     AccountInfo, Attachment, CompiledRule, Effect, Env, FolderInfo, MessageData, MessageOutcome,
     PlannedAction, RuleSet, StaticMailbox,
 };
-use nail_store::{Arrival, BlobStore, RuleRunAction, RuleRunRecord, RuleState, Store};
+use nail_store::{
+    Arrival, BlobStore, RuleRunAction, RuleRunRecord, RuleState, Store, UploadedRule,
+};
 
+use crate::dates::unix_of;
 use crate::error::Result;
 use crate::service::Service;
 use crate::sieve::ServerRules;
@@ -340,7 +343,7 @@ pub(crate) fn message_view(
         .as_ref()
         .and_then(|x| x.inference)
         .map(|i| i.as_str().to_owned());
-    data.date = chrono::DateTime::parse_from_rfc3339(&summary.date).map_or(0, |d| d.timestamp());
+    data.date = unix_of(&summary.date).unwrap_or(0);
     if let Some(raw) = stored.blob_hash.as_ref().and_then(|h| blobs.get(h).ok()) {
         let parsed = nail_mime::parse_message(&raw);
         data.headers = nail_mime::header_fields(&raw);
@@ -1149,6 +1152,11 @@ impl Service {
                 }
             }
         }
+        let forms: Vec<UploadedRule> = if servers.is_empty() {
+            Vec::new()
+        } else {
+            set.rules().iter().map(|r| r.rule().into()).collect()
+        };
         // The rule sets without the rules left out, by those rules' ids.
         let mut reduced: HashMap<Vec<RuleId>, RuleSet> = HashMap::new();
         let outcomes: Vec<MessageOutcome> = {
@@ -1161,7 +1169,7 @@ impl Service {
                 .iter()
                 .map(|(data, summary)| {
                     let left_out = servers.get(&summary.account_id).map_or_else(Vec::new, |s| {
-                        ran_on_server(set, s, delivered.get(&summary.id).copied().flatten())
+                        ran_on_server(&forms, s, delivered.get(&summary.id).copied().flatten())
                     });
                     if left_out.is_empty() {
                         return set.process(cause, data, &env);
@@ -1289,14 +1297,17 @@ pub(crate) fn queue_for_rules(
     store.queue_for_rules(&arrivals, unix_now())
 }
 
-/// The rules of `set` that `server` ran, or may have run, on a message it
-/// delivered at `delivered`.
-fn ran_on_server(set: &RuleSet, server: &ServerRules, delivered: Option<i64>) -> Vec<RuleId> {
-    set.rules()
+/// The rules among `forms` (the forms on disk) that `server` ran, or may
+/// have run, on a message it delivered at `delivered`.
+fn ran_on_server(
+    forms: &[UploadedRule],
+    server: &ServerRules,
+    delivered: Option<i64>,
+) -> Vec<RuleId> {
+    forms
         .iter()
-        .map(|r| &r.rule().id)
-        .filter(|id| server.ran(id, delivered))
-        .cloned()
+        .filter(|rule| server.ran(rule, delivered))
+        .map(|rule| rule.id.clone())
         .collect()
 }
 
@@ -1376,17 +1387,9 @@ mod tests {
     /// decides which rules are left out, not the newest one.
     #[test]
     fn rules_the_server_ran_at_delivery_are_left_out() {
-        let rule = |id: &str| Rule {
-            id: id.into(),
-            name: id.into(),
-            enabled: true,
-            triggers: vec![nail_api::rules::RuleTrigger::Arrival],
-            scope: Vec::new(),
-            conditions: nail_api::rules::Condition::always(),
-            actions: vec![nail_api::rules::RuleAction::Stop],
-            source: None,
-        };
-        let set = RuleSet::new(["a", "b", "c"].map(rule));
+        let rules = ["a", "b", "c"].map(|id| nail_api::testing::tag_rule(id, id));
+        let forms = rules.each_ref().map(UploadedRule::from);
+        let set = RuleSet::new(rules);
         let server = ServerRules::Scripts(
             serde_json::from_value(serde_json::json!([
                 { "from": 10_000, "confirmed": true, "rules": [{ "id": "a" }, { "id": "b" }] },
@@ -1395,7 +1398,7 @@ mod tests {
             .unwrap(),
         );
         let left_out = |at| -> Vec<String> {
-            ran_on_server(&set, &server, at)
+            ran_on_server(&forms, &server, at)
                 .iter()
                 .map(ToString::to_string)
                 .collect()

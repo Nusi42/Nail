@@ -440,6 +440,9 @@ pub(crate) const MIGRATIONS: &[Migration] = &[
     // recorded before it filed a copy, and the error class of failed folder,
     // label and Exchange writes.
     Migration::sql(include_str!("migrations/v36.sql")),
+    // Schema v37 (ADR 0286): which messages to fetch again belong to a
+    // dismissed write, also on API accounts.
+    Migration::sql(include_str!("migrations/v37.sql")),
 ];
 
 /// The schema version this build creates and understands.
@@ -590,7 +593,7 @@ mod tests {
             assert!(outbox.iter().any(|c| c == column), "{column}");
         }
         assert!(columns("folders").iter().any(|c| c == "keeps_keywords"));
-        assert_eq!(SCHEMA_VERSION, 36);
+        assert_eq!(SCHEMA_VERSION, 37);
     }
 
     /// ADR 0285: the rules recorded as running on the Sieve server stay
@@ -625,7 +628,7 @@ mod tests {
             .map(|r| r.id.to_string())
             .collect();
         assert_eq!(ids, ["lists", "boss"]);
-        assert!(history("a").ran_at(&"boss".into(), Some(5_000)));
+        assert!(history("a").ran_at(&history("a").active()[1], Some(5_000)));
         assert_eq!(history("b"), crate::SieveHistory::default());
         let failed: (String, Option<String>) = conn
             .query_row("SELECT last_error, error_code FROM folder_ops", [], |r| {
@@ -726,6 +729,7 @@ mod tests {
                 "remote_devices",
                 "remote_pairing_codes",
                 "remote_passkeys",
+                "remote_refetch",
                 "remote_sessions",
                 "remote_throttle",
                 "remote_users",

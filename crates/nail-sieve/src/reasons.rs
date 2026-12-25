@@ -1,7 +1,7 @@
 //! Fluent ids of the texts this crate builds (`locales/*/core-sieve.ftl`):
 //! why a rule runs on the client ([`RulePlacement::Client`]) or cannot run
-//! on the server at all ([`RulePlacement::NotExpressible`]), and ManageSieve
-//! errors ([`crate::SieveError::localized`]).
+//! on the server at all ([`RulePlacement::NotExpressible`]), which old form
+//! the server still runs, and ManageSieve errors ([`crate::SieveError::localized`]).
 //!
 //! Arguments: `position` is a condition's place in the rule's `when` tree
 //! (1-based child indexes joined with `.`, `"1"` = the root), `action` the
@@ -71,6 +71,13 @@ pub const UNAVAILABLE: &str = "sieve-reason-unavailable";
 /// The script with this rule is not uploaded yet (set by the core).
 pub const PENDING: &str = "sieve-reason-pending";
 
+// --- Run by the server in its old form (set by the core, ADR 0285) -------------
+
+/// The rule was edited; the server still runs the version from before.
+pub const STALE_EDITED: &str = "sieve-reason-stale-edited";
+/// The rule is switched off, but the server still runs it.
+pub const STALE_DISABLED: &str = "sieve-reason-stale-disabled";
+
 // --- ManageSieve errors ---------------------------------------------------------
 
 /// Connecting failed (`host`, `port`).
@@ -131,6 +138,8 @@ pub const ALL: &[&str] = &[
     SIEVE_OFF,
     UNAVAILABLE,
     PENDING,
+    STALE_EDITED,
+    STALE_DISABLED,
     ERROR_CONNECT,
     ERROR_TLS,
     ERROR_STARTTLS,

@@ -9,8 +9,9 @@
  * `in-sync`, the usual extensions), `PreviewSieveScript` returns a small
  * stand-in script. Placements are simplified: arrival rules run on the
  * server, the others in Nail (the real compiler is `nail-sieve`, WP51).
- * `data.features.sieve.failWith` makes uploads fail; meanwhile the rules
- * changed since the last upload are reported as `stale_rules` (ADR 0285).
+ * `data.features.sieve.failWith` makes uploads fail. Until the next upload
+ * the rules changed since the last one are reported as `stale_rules` and
+ * placed as the server runs them (ADR 0285).
  */
 import {
   VACATION_ISSUE_MESSAGE_IDS,
@@ -20,6 +21,7 @@ import {
   type Rule,
   type RuleSieveStatus,
   type SieveAccountStatus,
+  type StaleRuleChange,
   type StaleServerRule,
   type VacationSettings,
 } from "../../api/generated";
@@ -103,13 +105,48 @@ function form(rule: Rule): string {
   return JSON.stringify([rule.triggers, rule.scope, rule.conditions, rule.actions]);
 }
 
+/** A rule the server runs and the rule on disk it is now (`nail_store::ActiveRule`). */
+interface ActiveRule {
+  uploaded: Rule;
+  now: Rule | null;
+  change: StaleRuleChange | null;
+}
+
+/** `SieveHistory::active_now`: a rule keeps its id, or is a renamed one that does the same. */
+function activeNow(uploaded: readonly Rule[], rules: readonly Rule[]): ActiveRule[] {
+  const unknown = rules.filter((r) => !uploaded.some((u) => u.id === r.id));
+  return uploaded.map((old): ActiveRule => {
+    let now = rules.find((r) => r.id === old.id) ?? null;
+    if (now === null) {
+      const renamed = unknown.findIndex((r) => form(r) === form(old));
+      if (renamed >= 0) now = unknown.splice(renamed, 1)[0] ?? null;
+    }
+    if (now === null) return { uploaded: old, now, change: "deleted" };
+    if (!now.enabled) return { uploaded: old, now, change: "disabled" };
+    return { uploaded: old, now, change: form(now) === form(old) ? null : "edited" };
+  });
+}
+
 /** `SieveHistory::stale`: the uploaded rules that differ from the current ones. */
-function staleRules(core: MockCore, account: AccountConfig): StaleServerRule[] {
-  return (state(core).uploadedRules[account.id] ?? []).flatMap((old): StaleServerRule[] => {
-    const now = core.data.features.rules.rules.find((r) => r.id === old.id);
-    if (!now) return [{ rule_id: old.id, name: old.name, change: "deleted" }];
-    if (now.enabled && form(now) === form(old)) return [];
-    return [{ rule_id: now.id, name: now.name, change: now.enabled ? "edited" : "disabled" }];
+export function staleRules(uploaded: readonly Rule[], rules: readonly Rule[]): StaleServerRule[] {
+  return activeNow(uploaded, rules).flatMap(({ uploaded: old, now, change }) => {
+    const rule = now ?? old;
+    return change === null ? [] : [{ rule_id: rule.id, name: rule.name, change }];
+  });
+}
+
+/** `active_placements` of the core: the next placements with the rules the server runs now. */
+export function activePlacements(
+  next: readonly RuleSieveStatus[],
+  uploaded: readonly Rule[],
+  rules: readonly Rule[],
+): RuleSieveStatus[] {
+  const active = activeNow(uploaded, rules);
+  return rules.flatMap((rule): RuleSieveStatus[] => {
+    const running = active.find((a) => a.now?.id === rule.id);
+    if (!running) return next.filter((r) => r.rule_id === rule.id);
+    const reasons = running.change === null ? [] : [{ id: `sieve-reason-stale-${running.change}` }];
+    return [{ rule_id: rule.id, placement: "server", reasons }];
   });
 }
 
@@ -119,15 +156,19 @@ function status(core: MockCore, account: AccountConfig): SieveAccountStatus {
   const enabled = sieve !== undefined && sieve.enabled !== false;
   const uploaded = s.uploaded[account.id] ?? null;
   const failed = enabled && s.failWith !== null;
+  const active = s.uploadedRules[account.id] ?? [];
+  const { rules } = core.data.features.rules;
+  const stale = enabled ? staleRules(active, rules) : [];
+  const inSync = uploaded !== null && !failed && stale.length === 0;
   return {
     account_id: account.id,
-    state: !enabled ? "disabled" : failed ? "failed" : uploaded ? "in-sync" : "pending",
+    state: !enabled ? "disabled" : failed ? "failed" : inSync ? "in-sync" : "pending",
     script_name: sieve?.script_name ?? "nail",
     uploaded_at: uploaded,
     extensions: uploaded ? [...MOCK_EXTENSIONS] : [],
     other_scripts: uploaded ? ["roundcube"] : [],
-    rules: enabled ? placements(core, account) : [],
-    stale_rules: failed ? staleRules(core, account) : [],
+    rules: enabled ? activePlacements(placements(core, account), active, rules) : [],
+    stale_rules: stale,
     vacation_active: uploaded !== null && (s.vacation[account.id]?.enabled ?? false),
     error: failed ? s.failWith : null,
     message: failed ? "upload failed" : null,

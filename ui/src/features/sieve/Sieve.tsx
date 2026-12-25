@@ -33,7 +33,7 @@ import {
   PickerListField,
   identityAddresses,
 } from "../../widgets/pickers";
-import { manageSieveIssues, placedRules, vacationIssues } from "./model";
+import { manageSieveIssues, vacationIssues } from "./model";
 import { DATE_TIME, formatDateTime } from "../../i18n/format";
 import { PlacementTable } from "../rules/PlacementTable";
 
@@ -205,7 +205,7 @@ function RulePlacements({ status }: { status: SieveAccountStatus }) {
   const t = useT();
   return (
     <PlacementTable
-      rules={placedRules(status)}
+      rules={status.rules}
       parts={{
         table: "sieve-status.rules",
         caption: "sieve-status.rules.caption",

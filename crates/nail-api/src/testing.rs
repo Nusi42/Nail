@@ -13,6 +13,7 @@ use crate::agents::{
 use crate::domain::{Account, AccountKind, Flags, Folder, FolderRole, MessageSummary};
 use crate::pim::calendar::{EventStatus, Transparency};
 use crate::pim::{EventInstance, PimTime, Reminder, ReminderState, ReminderTarget};
+use crate::rules::{Condition, Rule, RuleAction, RuleTrigger};
 
 /// A fixed instant tests start their clocks at (2026-09-21 14:13:20 UTC).
 pub const T0: i64 = 1_790_000_000;
@@ -30,6 +31,21 @@ pub fn account(id: &str, kind: AccountKind) -> Account {
         name: format!("Account {id}"),
         email: format!("{id}@example.org"),
         kind,
+    }
+}
+
+/// The enabled arrival rule `id` ("Rule <id>"), which adds `tag` to every
+/// message.
+pub fn tag_rule(id: &str, tag: &str) -> Rule {
+    Rule {
+        id: id.into(),
+        name: format!("Rule {id}"),
+        enabled: true,
+        triggers: vec![RuleTrigger::Arrival],
+        scope: Vec::new(),
+        conditions: Condition::always(),
+        actions: vec![RuleAction::Tag { tag: tag.into() }],
+        source: None,
     }
 }
 

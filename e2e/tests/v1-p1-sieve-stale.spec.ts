@@ -4,6 +4,7 @@ import path from "node:path";
 import { expect, test } from "@playwright/test";
 import { control, nailPerTest } from "../support/nail";
 import {
+  deleteRule,
   newRuleFromText,
   openRulesWindow,
   openWorkInbox,
@@ -96,6 +97,7 @@ test("rules the server still runs in their old form are named until the upload s
     for (const [name, subject] of [
       ["Receipts", "receipt"],
       ["Tickets", "ticket"],
+      ["Parcels", "parcel"],
     ] as const) {
       const editor = await newRuleFromText(rules, rule(name, subject));
       await editor.getByRole("radio", { name: "Editor" }).click();
@@ -103,7 +105,7 @@ test("rules the server still runs in their old form are named until the upload s
     }
     await closeWindow(rules);
 
-    // Both rules run on the server.
+    // The rules run on the server.
     const settings = await openSettingsTab(page, "Server rules");
     const section = settings.locator('[data-part="sieve-status"]');
     await section.getByRole("checkbox", { name: "Run rules on the server when possible" }).check();
@@ -113,7 +115,7 @@ test("rules the server still runs in their old form are named until the upload s
     const notice = section.locator('[data-part="sieve-status.stale"]');
     await expect(notice).toHaveCount(0);
 
-    // The server cannot be reached: one rule is edited, one switched off.
+    // The server cannot be reached: one rule is edited, one switched off, one deleted.
     await relay.down();
     rules = await openRulesWindow(page);
     const editor = rules.getByRole("form", { name: "Rule" });
@@ -127,6 +129,7 @@ test("rules the server still runs in their old form are named until the upload s
     await ruleInList(rules, "Tickets").click();
     await editor.getByRole("switch", { name: "On" }).click();
     await saveRule(editor);
+    await deleteRule(rules, "Parcels");
     await closeWindow(rules);
 
     await openSettingsTab(page, "Server rules");
@@ -134,10 +137,13 @@ test("rules the server still runs in their old form are named until the upload s
     await expect(notice.getByRole("listitem")).toHaveText([
       "“Receipts”: you edited it, but the server still runs the version from before.",
       "“Tickets”: you switched it off, but the server still runs it.",
+      "“Parcels”: you deleted it, but the server still runs it.",
     ]);
     const row = section.getByRole("row", { name: /^Receipts/ });
     await expect(row.getByRole("cell").first()).toHaveText("Server");
     await expect(row).toContainText("The server still runs the version from before");
+    await expect(section.getByRole("row", { name: /^Tickets/ })).toContainText("switched off");
+    await expect(section.getByRole("row", { name: /^Parcels/ })).toHaveCount(0);
     expect(await nailScript()).toContain(subjectTest("receipt"));
 
     // Back again: the next upload ends it.
@@ -149,6 +155,7 @@ test("rules the server still runs in their old form are named until the upload s
     expect(script).toContain(subjectTest("invoice"));
     expect(script).not.toContain(subjectTest("receipt"));
     expect(script).not.toContain(subjectTest("ticket"));
+    expect(script).not.toContain(subjectTest("parcel"));
   } finally {
     await relay.down();
   }

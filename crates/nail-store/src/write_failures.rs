@@ -321,10 +321,10 @@ impl Store {
     /// in every queue: the user dismissed them. Their local side is undone
     /// or left to the next sync, so that it ends equal to the server's:
     ///
-    /// * a move or delete of a message is undone (see
-    ///   [`Store::record_refetch`] for a message that is gone). A move into
-    ///   another account whose copy is filed keeps it, and the message left
-    ///   at the source is fetched again,
+    /// * a move or delete of a message is undone; when its row is gone or
+    ///   stands for a copy that was filed, the row stays as it is and the
+    ///   message left at the source is fetched again
+    ///   ([`Store::refetch_uids`], [`Store::remote_refetches`]),
     /// * a folder change made none,
     /// * a label created only here goes with its tag; a changed or deleted
     ///   one comes back with the next label list,

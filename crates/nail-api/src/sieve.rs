@@ -191,7 +191,8 @@ pub struct RuleSieveStatus {
     /// Where it runs.
     pub placement: RulePlacement,
     /// Why it is `client` or `not-expressible` (e.g. `sieve-reason-query`
-    /// with the condition's position); empty for `server`.
+    /// with the condition's position); for `server` the way the form it runs
+    /// differs from the user's rule (`sieve-reason-stale-edited`), else empty.
     #[serde(default)]
     pub reasons: Vec<LocalizedMessage>,
 }
@@ -260,7 +261,8 @@ pub struct SieveAccountStatus {
     #[serde(default)]
     pub other_scripts: Vec<String>,
     /// Where each rule that applies to the account runs, in `rules.kdl`
-    /// order.
+    /// order; also a rule that is switched off or no longer applies as long
+    /// as the server still runs it (a deleted one is only in `stale_rules`).
     #[serde(default)]
     pub rules: Vec<RuleSieveStatus>,
     /// The rules the server still runs in their old form, in the order of

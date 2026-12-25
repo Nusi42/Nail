@@ -1,0 +1,2159 @@
+{
+  "cases": [
+    {
+      "args": [
+        [
+          {
+            "actions": [
+              {
+                "tag": "a",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "a",
+            "name": "Rule a",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          },
+          {
+            "actions": [
+              {
+                "tag": "b",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "b",
+            "name": "Rule b",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          },
+          {
+            "actions": [
+              {
+                "tag": "c",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "c",
+            "name": "Rule c",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          },
+          {
+            "actions": [
+              {
+                "tag": "d",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "d",
+            "name": "Rule d",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          }
+        ],
+        [
+          {
+            "actions": [
+              {
+                "tag": "a",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "a",
+            "name": "Rule a",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          },
+          {
+            "actions": [
+              {
+                "tag": "b",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "b",
+            "name": "Rule b",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          },
+          {
+            "actions": [
+              {
+                "tag": "c",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "c",
+            "name": "Rule c",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          },
+          {
+            "actions": [
+              {
+                "tag": "d",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "d",
+            "name": "Rule d",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          }
+        ]
+      ],
+      "fn": "staleRules",
+      "out": []
+    },
+    {
+      "args": [
+        [
+          {
+            "placement": "client",
+            "reasons": [
+              {
+                "id": "sieve-reason-pending"
+              }
+            ],
+            "rule_id": "a"
+          },
+          {
+            "placement": "client",
+            "reasons": [
+              {
+                "id": "sieve-reason-pending"
+              }
+            ],
+            "rule_id": "b"
+          },
+          {
+            "placement": "client",
+            "reasons": [
+              {
+                "id": "sieve-reason-pending"
+              }
+            ],
+            "rule_id": "c"
+          },
+          {
+            "placement": "client",
+            "reasons": [
+              {
+                "id": "sieve-reason-pending"
+              }
+            ],
+            "rule_id": "d"
+          }
+        ],
+        [
+          {
+            "actions": [
+              {
+                "tag": "a",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "a",
+            "name": "Rule a",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          },
+          {
+            "actions": [
+              {
+                "tag": "b",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "b",
+            "name": "Rule b",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          },
+          {
+            "actions": [
+              {
+                "tag": "c",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "c",
+            "name": "Rule c",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          },
+          {
+            "actions": [
+              {
+                "tag": "d",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "d",
+            "name": "Rule d",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          }
+        ],
+        [
+          {
+            "actions": [
+              {
+                "tag": "a",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "a",
+            "name": "Rule a",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          },
+          {
+            "actions": [
+              {
+                "tag": "b",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "b",
+            "name": "Rule b",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          },
+          {
+            "actions": [
+              {
+                "tag": "c",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "c",
+            "name": "Rule c",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          },
+          {
+            "actions": [
+              {
+                "tag": "d",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "d",
+            "name": "Rule d",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          }
+        ]
+      ],
+      "fn": "activePlacements",
+      "out": [
+        {
+          "placement": "server",
+          "reasons": [],
+          "rule_id": "a"
+        },
+        {
+          "placement": "server",
+          "reasons": [],
+          "rule_id": "b"
+        },
+        {
+          "placement": "server",
+          "reasons": [],
+          "rule_id": "c"
+        },
+        {
+          "placement": "server",
+          "reasons": [],
+          "rule_id": "d"
+        }
+      ]
+    },
+    {
+      "args": [
+        [
+          {
+            "actions": [
+              {
+                "tag": "a",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "a",
+            "name": "Rule a",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          },
+          {
+            "actions": [
+              {
+                "tag": "b",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "b",
+            "name": "Rule b",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          },
+          {
+            "actions": [
+              {
+                "tag": "c",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "c",
+            "name": "Rule c",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          },
+          {
+            "actions": [
+              {
+                "tag": "d",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "d",
+            "name": "Rule d",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          }
+        ],
+        [
+          {
+            "actions": [
+              {
+                "tag": "c",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": false,
+            "id": "c",
+            "name": "Rule c",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          },
+          {
+            "actions": [
+              {
+                "tag": "other",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "b",
+            "name": "Rule b",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          },
+          {
+            "actions": [
+              {
+                "tag": "a",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "a",
+            "name": "New name",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          },
+          {
+            "actions": [
+              {
+                "tag": "e",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "e",
+            "name": "Rule e",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          }
+        ]
+      ],
+      "fn": "staleRules",
+      "out": [
+        {
+          "change": "edited",
+          "name": "Rule b",
+          "rule_id": "b"
+        },
+        {
+          "change": "disabled",
+          "name": "Rule c",
+          "rule_id": "c"
+        },
+        {
+          "change": "deleted",
+          "name": "Rule d",
+          "rule_id": "d"
+        }
+      ]
+    },
+    {
+      "args": [
+        [
+          {
+            "placement": "client",
+            "reasons": [
+              {
+                "id": "sieve-reason-pending"
+              }
+            ],
+            "rule_id": "b"
+          },
+          {
+            "placement": "client",
+            "reasons": [
+              {
+                "id": "sieve-reason-pending"
+              }
+            ],
+            "rule_id": "a"
+          },
+          {
+            "placement": "client",
+            "reasons": [
+              {
+                "id": "sieve-reason-pending"
+              }
+            ],
+            "rule_id": "e"
+          }
+        ],
+        [
+          {
+            "actions": [
+              {
+                "tag": "a",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "a",
+            "name": "Rule a",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          },
+          {
+            "actions": [
+              {
+                "tag": "b",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "b",
+            "name": "Rule b",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          },
+          {
+            "actions": [
+              {
+                "tag": "c",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "c",
+            "name": "Rule c",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          },
+          {
+            "actions": [
+              {
+                "tag": "d",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "d",
+            "name": "Rule d",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          }
+        ],
+        [
+          {
+            "actions": [
+              {
+                "tag": "c",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": false,
+            "id": "c",
+            "name": "Rule c",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          },
+          {
+            "actions": [
+              {
+                "tag": "other",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "b",
+            "name": "Rule b",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          },
+          {
+            "actions": [
+              {
+                "tag": "a",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "a",
+            "name": "New name",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          },
+          {
+            "actions": [
+              {
+                "tag": "e",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "e",
+            "name": "Rule e",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          }
+        ]
+      ],
+      "fn": "activePlacements",
+      "out": [
+        {
+          "placement": "server",
+          "reasons": [
+            {
+              "id": "sieve-reason-stale-disabled"
+            }
+          ],
+          "rule_id": "c"
+        },
+        {
+          "placement": "server",
+          "reasons": [
+            {
+              "id": "sieve-reason-stale-edited"
+            }
+          ],
+          "rule_id": "b"
+        },
+        {
+          "placement": "server",
+          "reasons": [],
+          "rule_id": "a"
+        },
+        {
+          "placement": "client",
+          "reasons": [
+            {
+              "id": "sieve-reason-pending"
+            }
+          ],
+          "rule_id": "e"
+        }
+      ]
+    },
+    {
+      "args": [
+        [
+          {
+            "actions": [
+              {
+                "tag": "a",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "a",
+            "name": "Rule a",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          },
+          {
+            "actions": [
+              {
+                "tag": "b",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "b",
+            "name": "Rule b",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          },
+          {
+            "actions": [
+              {
+                "tag": "c",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "c",
+            "name": "Rule c",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          },
+          {
+            "actions": [
+              {
+                "tag": "d",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "d",
+            "name": "Rule d",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          }
+        ],
+        [
+          {
+            "actions": [
+              {
+                "tag": "a",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "a-new",
+            "name": "New name",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          },
+          {
+            "actions": [
+              {
+                "tag": "b",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "b",
+            "name": "Rule b",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          }
+        ]
+      ],
+      "fn": "staleRules",
+      "out": [
+        {
+          "change": "deleted",
+          "name": "Rule c",
+          "rule_id": "c"
+        },
+        {
+          "change": "deleted",
+          "name": "Rule d",
+          "rule_id": "d"
+        }
+      ]
+    },
+    {
+      "args": [
+        [
+          {
+            "placement": "client",
+            "reasons": [
+              {
+                "id": "sieve-reason-pending"
+              }
+            ],
+            "rule_id": "a-new"
+          },
+          {
+            "placement": "client",
+            "reasons": [
+              {
+                "id": "sieve-reason-pending"
+              }
+            ],
+            "rule_id": "b"
+          }
+        ],
+        [
+          {
+            "actions": [
+              {
+                "tag": "a",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "a",
+            "name": "Rule a",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          },
+          {
+            "actions": [
+              {
+                "tag": "b",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "b",
+            "name": "Rule b",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          },
+          {
+            "actions": [
+              {
+                "tag": "c",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "c",
+            "name": "Rule c",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          },
+          {
+            "actions": [
+              {
+                "tag": "d",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "d",
+            "name": "Rule d",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          }
+        ],
+        [
+          {
+            "actions": [
+              {
+                "tag": "a",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "a-new",
+            "name": "New name",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          },
+          {
+            "actions": [
+              {
+                "tag": "b",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "b",
+            "name": "Rule b",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          }
+        ]
+      ],
+      "fn": "activePlacements",
+      "out": [
+        {
+          "placement": "server",
+          "reasons": [],
+          "rule_id": "a-new"
+        },
+        {
+          "placement": "server",
+          "reasons": [],
+          "rule_id": "b"
+        }
+      ]
+    },
+    {
+      "args": [
+        [
+          {
+            "actions": [
+              {
+                "tag": "a",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "a",
+            "name": "Rule a",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          },
+          {
+            "actions": [
+              {
+                "tag": "b",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "b",
+            "name": "Rule b",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          },
+          {
+            "actions": [
+              {
+                "tag": "c",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "c",
+            "name": "Rule c",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          },
+          {
+            "actions": [
+              {
+                "tag": "d",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "d",
+            "name": "Rule d",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          }
+        ],
+        [
+          {
+            "actions": [
+              {
+                "tag": "e",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "a",
+            "name": "Rule a",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          },
+          {
+            "actions": [
+              {
+                "tag": "a",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "a-new",
+            "name": "New name",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          },
+          {
+            "actions": [
+              {
+                "tag": "d",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": false,
+            "id": "d-new",
+            "name": "Rule d-new",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          }
+        ]
+      ],
+      "fn": "staleRules",
+      "out": [
+        {
+          "change": "edited",
+          "name": "Rule a",
+          "rule_id": "a"
+        },
+        {
+          "change": "deleted",
+          "name": "Rule b",
+          "rule_id": "b"
+        },
+        {
+          "change": "deleted",
+          "name": "Rule c",
+          "rule_id": "c"
+        },
+        {
+          "change": "disabled",
+          "name": "Rule d-new",
+          "rule_id": "d-new"
+        }
+      ]
+    },
+    {
+      "args": [
+        [
+          {
+            "placement": "client",
+            "reasons": [
+              {
+                "id": "sieve-reason-pending"
+              }
+            ],
+            "rule_id": "a"
+          },
+          {
+            "placement": "client",
+            "reasons": [
+              {
+                "id": "sieve-reason-pending"
+              }
+            ],
+            "rule_id": "a-new"
+          }
+        ],
+        [
+          {
+            "actions": [
+              {
+                "tag": "a",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "a",
+            "name": "Rule a",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          },
+          {
+            "actions": [
+              {
+                "tag": "b",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "b",
+            "name": "Rule b",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          },
+          {
+            "actions": [
+              {
+                "tag": "c",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "c",
+            "name": "Rule c",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          },
+          {
+            "actions": [
+              {
+                "tag": "d",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "d",
+            "name": "Rule d",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          }
+        ],
+        [
+          {
+            "actions": [
+              {
+                "tag": "e",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "a",
+            "name": "Rule a",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          },
+          {
+            "actions": [
+              {
+                "tag": "a",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "a-new",
+            "name": "New name",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          },
+          {
+            "actions": [
+              {
+                "tag": "d",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": false,
+            "id": "d-new",
+            "name": "Rule d-new",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          }
+        ]
+      ],
+      "fn": "activePlacements",
+      "out": [
+        {
+          "placement": "server",
+          "reasons": [
+            {
+              "id": "sieve-reason-stale-edited"
+            }
+          ],
+          "rule_id": "a"
+        },
+        {
+          "placement": "client",
+          "reasons": [
+            {
+              "id": "sieve-reason-pending"
+            }
+          ],
+          "rule_id": "a-new"
+        },
+        {
+          "placement": "server",
+          "reasons": [
+            {
+              "id": "sieve-reason-stale-disabled"
+            }
+          ],
+          "rule_id": "d-new"
+        }
+      ]
+    },
+    {
+      "args": [
+        [
+          {
+            "actions": [
+              {
+                "tag": "a",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "a",
+            "name": "Rule a",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          },
+          {
+            "actions": [
+              {
+                "tag": "b",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "b",
+            "name": "Rule b",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          },
+          {
+            "actions": [
+              {
+                "tag": "c",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "c",
+            "name": "Rule c",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          },
+          {
+            "actions": [
+              {
+                "tag": "d",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "d",
+            "name": "Rule d",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          }
+        ],
+        [
+          {
+            "actions": [
+              {
+                "tag": "a",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "twin",
+            "name": "Rule twin",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          },
+          {
+            "actions": [
+              {
+                "tag": "a",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "a-new",
+            "name": "New name",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          }
+        ]
+      ],
+      "fn": "staleRules",
+      "out": [
+        {
+          "change": "deleted",
+          "name": "Rule b",
+          "rule_id": "b"
+        },
+        {
+          "change": "deleted",
+          "name": "Rule c",
+          "rule_id": "c"
+        },
+        {
+          "change": "deleted",
+          "name": "Rule d",
+          "rule_id": "d"
+        }
+      ]
+    },
+    {
+      "args": [
+        [
+          {
+            "placement": "client",
+            "reasons": [
+              {
+                "id": "sieve-reason-pending"
+              }
+            ],
+            "rule_id": "twin"
+          },
+          {
+            "placement": "client",
+            "reasons": [
+              {
+                "id": "sieve-reason-pending"
+              }
+            ],
+            "rule_id": "a-new"
+          }
+        ],
+        [
+          {
+            "actions": [
+              {
+                "tag": "a",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "a",
+            "name": "Rule a",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          },
+          {
+            "actions": [
+              {
+                "tag": "b",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "b",
+            "name": "Rule b",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          },
+          {
+            "actions": [
+              {
+                "tag": "c",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "c",
+            "name": "Rule c",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          },
+          {
+            "actions": [
+              {
+                "tag": "d",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "d",
+            "name": "Rule d",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          }
+        ],
+        [
+          {
+            "actions": [
+              {
+                "tag": "a",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "twin",
+            "name": "Rule twin",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          },
+          {
+            "actions": [
+              {
+                "tag": "a",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "a-new",
+            "name": "New name",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          }
+        ]
+      ],
+      "fn": "activePlacements",
+      "out": [
+        {
+          "placement": "server",
+          "reasons": [],
+          "rule_id": "twin"
+        },
+        {
+          "placement": "client",
+          "reasons": [
+            {
+              "id": "sieve-reason-pending"
+            }
+          ],
+          "rule_id": "a-new"
+        }
+      ]
+    },
+    {
+      "args": [
+        [
+          {
+            "actions": [
+              {
+                "tag": "a",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "a",
+            "name": "Rule a",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          },
+          {
+            "actions": [
+              {
+                "tag": "b",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "b",
+            "name": "Rule b",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          },
+          {
+            "actions": [
+              {
+                "tag": "c",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "c",
+            "name": "Rule c",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          },
+          {
+            "actions": [
+              {
+                "tag": "d",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "d",
+            "name": "Rule d",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          }
+        ],
+        []
+      ],
+      "fn": "staleRules",
+      "out": [
+        {
+          "change": "deleted",
+          "name": "Rule a",
+          "rule_id": "a"
+        },
+        {
+          "change": "deleted",
+          "name": "Rule b",
+          "rule_id": "b"
+        },
+        {
+          "change": "deleted",
+          "name": "Rule c",
+          "rule_id": "c"
+        },
+        {
+          "change": "deleted",
+          "name": "Rule d",
+          "rule_id": "d"
+        }
+      ]
+    },
+    {
+      "args": [
+        [],
+        [
+          {
+            "actions": [
+              {
+                "tag": "a",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "a",
+            "name": "Rule a",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          },
+          {
+            "actions": [
+              {
+                "tag": "b",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "b",
+            "name": "Rule b",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          },
+          {
+            "actions": [
+              {
+                "tag": "c",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "c",
+            "name": "Rule c",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          },
+          {
+            "actions": [
+              {
+                "tag": "d",
+                "type": "tag"
+              }
+            ],
+            "conditions": {
+              "conditions": [],
+              "type": "all"
+            },
+            "enabled": true,
+            "id": "d",
+            "name": "Rule d",
+            "scope": [],
+            "source": null,
+            "triggers": [
+              {
+                "type": "arrival"
+              }
+            ]
+          }
+        ],
+        []
+      ],
+      "fn": "activePlacements",
+      "out": []
+    }
+  ]
+}

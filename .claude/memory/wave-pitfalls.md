@@ -77,6 +77,12 @@ never merge them by hand):
 - Anything optional sent with an upload (keywords on APPEND, labels, categories) needs a retry without it.
 - A sync that removes unlisted rows must spare rows a waiting or failed move put there (`has_held_op`, `is_moved_in`):
   they carry no id of that server yet.
+- Remote ids are unique per account: a sync may have stored a filed copy as a second row, so record the id with
+  `Store::claim_remote_id`, never `set_message_remote_id` alone.
+- A row moved into another account keeps the id derived at its source: a message stored again there needs a free id
+  (`api_message_id`), or it overwrites the moved row.
+- `sync_refetch` lists messages for two reasons: a dismissed write (known mail) or held back behind one (new mail).
+- Rules in tests that share conditions and actions have the same digest: the Sieve history takes them for one rule.
 - The Graph client repeats a refused request for about 8 s: a test looks for the operation in `pending` and `in_flight`.
 - Headers do not tell whether mail is encrypted or has files: a grant check downloads the body of headers-only mail first.
 - TLS tests connect to `127.0.0.1`, not `localhost` (Windows tries `::1` for about 2 s first).

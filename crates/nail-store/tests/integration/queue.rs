@@ -744,6 +744,13 @@ async fn dismissing_a_failed_move_puts_the_row_back() {
     assert_eq!(store.list_ops(None).unwrap().len(), 0);
 }
 
+/// The Inbox's UIDs to fetch again now, each with whether a dismissed write
+/// left it there.
+fn refetched(store: &Store, limit: usize) -> Vec<(u32, bool)> {
+    let listed = store.refetch_uids(&"inbox".into(), limit).unwrap();
+    listed.into_iter().map(|r| (r.uid, r.dismissed)).collect()
+}
+
 /// Review of ADR 0230: dismissing a failed permanent delete (the row is
 /// gone) lists the source UID to fetch again; a held-back UID waits.
 #[tokio::test]
@@ -764,18 +771,18 @@ async fn dismissing_a_failed_delete_lists_the_message_to_fetch_again() {
     store
         .record_refetch(&inbox, 9, Some("<m1@example.org>"))
         .unwrap();
-    assert_eq!(store.refetch_uids(&inbox, 10).unwrap(), Vec::<u32>::new());
+    assert_eq!(refetched(&store, 10), []);
     fail_waiting(&store).await;
-    assert_eq!(store.refetch_uids(&inbox, 10).unwrap(), Vec::<u32>::new());
+    assert_eq!(refetched(&store, 10), []);
     let dismissed = store.dismiss_failed_ops(Some(&"a1".into())).unwrap();
     assert_eq!(dismissed.count, 1);
     assert_eq!(dismissed.folders, Vec::<FolderId>::new());
-    assert_eq!(store.refetch_uids(&inbox, 10).unwrap(), [7, 9]);
-    assert_eq!(store.refetch_uids(&inbox, 1).unwrap(), [7]);
+    assert_eq!(refetched(&store, 10), [(7, true), (9, false)]);
+    assert_eq!(refetched(&store, 1), [(7, true)]);
     assert_eq!(store.remove_refetch(&inbox, &[7]).unwrap(), 1);
     // A UIDVALIDITY reset forgets them.
     store.clear_skipped(&inbox).unwrap();
-    assert_eq!(store.refetch_uids(&inbox, 10).unwrap(), Vec::<u32>::new());
+    assert_eq!(refetched(&store, 10), []);
 }
 
 /// Lets every waiting operation fail for good.
@@ -867,7 +874,6 @@ async fn dismissing_a_failed_move_out_of_a_renumbered_folder_leaves_one_row() {
 #[tokio::test]
 async fn dismissing_the_failed_rest_of_a_move_keeps_the_filed_copy() {
     let store = seeded_store();
-    let inbox = FolderId::from("inbox");
     synced_in_inbox(&store, "m1");
     let queued = store.enqueue(&move_to_archive("m1")).unwrap();
     let rest = Operation::DeleteMessage {
@@ -881,7 +887,102 @@ async fn dismissing_the_failed_rest_of_a_move_keeps_the_filed_copy() {
     let dismissed = store.dismiss_failed_ops(None).unwrap();
     assert_eq!(dismissed.count, 1);
     assert_eq!(placed(&store, "m1").0, "archive");
-    assert_eq!(store.refetch_uids(&inbox, 10).unwrap(), [7]);
+    assert_eq!(refetched(&store, 10), [(7, true)]);
+}
+
+/// The target's sync matched the moved row with a message there (it has a
+/// UID again): the row stays for that one, and the source's is fetched
+/// again.
+#[tokio::test]
+async fn dismissing_a_move_whose_row_got_another_uid_fetches_the_source_again() {
+    let store = seeded_store();
+    let id = MessageId::from("m1");
+    synced_in_inbox(&store, "m1");
+    failed(&store, &move_to_archive("m1")).await;
+    store.set_message_uid(&id, Some(3)).unwrap();
+    store.dismiss_failed_ops(None).unwrap();
+    assert_eq!(placed(&store, "m1"), ("archive".into(), Some(3), None));
+    assert_eq!(refetched(&store, 10), [(7, true)]);
+}
+
+/// The same for a message of an API account: a refused permanent delete,
+/// and the rest of a move whose copy is filed under another id.
+#[tokio::test]
+async fn dismissing_a_failed_delete_of_an_api_message_lists_its_remote_id() {
+    let store = seeded_store();
+    let (account, inbox) = (nail_api::AccountId::from("a1"), FolderId::from("inbox"));
+    let remote = |id: &str, remote_id| {
+        store
+            .upsert_message(&message(id, "a1", "inbox", "2026-01-01T00:00:00Z"))
+            .unwrap();
+        store
+            .set_message_remote_id(&id.into(), Some(remote_id))
+            .unwrap();
+    };
+    let delete = |id: &str, source| Operation::DeleteMessage {
+        message_id: id.into(),
+        permanent: true,
+        source,
+        trash_folder_id: None,
+    };
+    remote("m1", "r1");
+    store.enqueue(&delete("m1", None)).unwrap();
+    remote("m2", "r2");
+    let moved = store.enqueue(&move_to_archive("m2")).unwrap();
+    store
+        .set_message_remote_id(&"m2".into(), Some("filed"))
+        .unwrap();
+    let rest = delete("m2", moved.op.operation.source().cloned());
+    assert!(store.update_op(moved.op.id, &rest).unwrap());
+    let held = store.held_remote_ids(&account).unwrap();
+    assert_eq!(held, ["r1".to_owned(), "r2".to_owned()].into());
+    fail_waiting(&store).await;
+    assert_eq!(store.held_remote_ids(&account).unwrap(), held);
+    assert_eq!(store.remote_refetches(&account).unwrap(), []);
+    store.dismiss_failed_ops(None).unwrap();
+    assert_eq!(store.held_remote_ids(&account).unwrap().len(), 0);
+    let listed = |id: &str| (inbox.clone(), id.to_owned());
+    assert_eq!(
+        store.remote_refetches(&account).unwrap(),
+        [listed("r1"), listed("r2")]
+    );
+    assert_eq!(placed(&store, "m2").0, "archive");
+    store.remove_remote_refetch(&inbox, "r1").unwrap();
+    assert_eq!(store.remote_refetches(&account).unwrap(), [listed("r2")]);
+}
+
+/// A sync stored the filed copy as a second row before the move could
+/// record its id: the moved row takes the id over, whatever Message-ID the
+/// mail has; a second row with waiting writes keeps it.
+#[tokio::test]
+async fn a_moved_row_takes_the_id_of_its_synced_copy() {
+    let store = seeded_store();
+    for id in ["m1", "twin"] {
+        store
+            .upsert_message(&message(id, "a1", "archive", "2026-01-01T00:00:00Z"))
+            .unwrap();
+    }
+    let (moved, twin) = (MessageId::from("m1"), MessageId::from("twin"));
+    store.set_message_remote_id(&twin, Some("r1")).unwrap();
+    assert_eq!(
+        store.claim_remote_id(&moved, "r1").unwrap(),
+        Some((FolderId::from("archive"), twin.clone()))
+    );
+    assert_eq!(placed(&store, "m1").2.as_deref(), Some("r1"));
+    assert_eq!(placed(&store, "twin").2, None);
+    // Again: nothing to take.
+    assert_eq!(store.claim_remote_id(&moved, "r1").unwrap(), None);
+    // The user moves the second row.
+    store.set_message_remote_id(&twin, Some("r2")).unwrap();
+    store
+        .enqueue(&Operation::MoveMessage {
+            message_id: twin,
+            target_folder_id: "inbox".into(),
+            source: None,
+        })
+        .unwrap();
+    assert_eq!(store.claim_remote_id(&moved, "r2").unwrap(), None);
+    assert_eq!(placed(&store, "twin").2.as_deref(), Some("r2"));
 }
 
 /// A folder's reset keeps what a failed move put into it, so Retry and

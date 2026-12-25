@@ -2,7 +2,7 @@ import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NodeView } from "../../layout/LayoutRenderer";
 import { createEnv, renderWithProviders, widget, type Env } from "../../test/harness";
-import { manageSieveIssues, placedRules } from "./model";
+import { manageSieveIssues } from "./model";
 import { requestsOf } from "../../test/env";
 import { chipsOf, pickOption } from "../../widgets/pickers/testing";
 import { renderSettings, saveBar, saveSettingsDone } from "../settings/testing";
@@ -34,36 +34,6 @@ describe("sieve model", () => {
       "script-name",
     ]);
     expect(manageSieveIssues({ host: "h", port: 1, script_name: "Nail rules" })).toEqual([]);
-  });
-});
-
-describe("placedRules", () => {
-  it("says which rules the server still runs in their old form", () => {
-    const pending = { id: "sieve-reason-pending" };
-    const kept = { rule_id: "kept", placement: "server" as const, reasons: [] };
-    const fresh = { rule_id: "fresh", placement: "client" as const, reasons: [pending] };
-    const edited = { rule_id: "edited", placement: "not-expressible" as const, reasons: [pending] };
-    expect(placedRules({ rules: [kept, edited, fresh], stale_rules: [] })).toEqual([
-      kept,
-      edited,
-      fresh,
-    ]);
-    const stale = (id: string, change: "edited" | "disabled" | "deleted") => ({
-      rule_id: id,
-      name: id,
-      change,
-    });
-    expect(
-      placedRules({
-        rules: [kept, edited, fresh],
-        stale_rules: [stale("edited", "edited"), stale("off", "disabled"), stale("no", "deleted")],
-      }),
-    ).toEqual([
-      kept,
-      { rule_id: "edited", placement: "server", reasons: [{ id: "sieve-stale-reason-edited" }] },
-      fresh,
-      { rule_id: "off", placement: "server", reasons: [{ id: "sieve-stale-reason-disabled" }] },
-    ]);
   });
 });
 

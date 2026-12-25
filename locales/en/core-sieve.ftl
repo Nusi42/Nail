@@ -37,6 +37,11 @@ sieve-reason-sieve-off = Server-side rules are switched off for this account.
 sieve-reason-unavailable = The server has no ManageSieve service.
 sieve-reason-pending = The rule moves to the server once the new script is uploaded.
 
+## Still run by the server the old way: the new script is not uploaded yet
+
+sieve-reason-stale-edited = The server still runs the version from before your last change.
+sieve-reason-stale-disabled = The rule is switched off, but the server still runs it.
+
 ## ManageSieve errors
 
 sieve-error-connect = Could not connect to { $host } (port { $port }).

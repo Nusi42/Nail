@@ -37,9 +37,11 @@ use nail_api::accounts::{AccountConfig, IncomingServer, ServerEndpoint};
 use nail_api::rules::Rule;
 use nail_api::sieve::{
     ManageSieveConfig, RulePlacement, RuleSieveStatus, SieveAccountStatus, SieveState,
-    VacationSettings,
+    StaleRuleChange, VacationSettings,
 };
-use nail_api::{AccountId, ApiError, Event, FolderRole, Request, Response, RuleId};
+use nail_api::{
+    AccountId, ApiError, Event, FolderRole, LocalizedMessage, Request, Response, RuleId,
+};
 use nail_sieve::{
     CompileOptions, CompiledScript, FolderMap, FolderResolver, SieveAuth, SieveConfig, SieveError,
     SieveSession, reasons,
@@ -344,6 +346,16 @@ impl Inputs {
         }
     }
 
+    /// Where the script goes.
+    fn place(&self) -> SieveLocation {
+        SieveLocation {
+            host: self.endpoint.host.clone(),
+            port: self.endpoint.port,
+            tls: self.endpoint.tls,
+            script_name: self.script_name.clone(),
+        }
+    }
+
     /// The rules of `compiled` that run on the server, as uploaded.
     fn uploaded_rules(&self, compiled: &CompiledScript) -> Vec<UploadedRule> {
         let placed = compiled.server_rules();
@@ -396,27 +408,49 @@ pub(crate) enum ServerRules {
 }
 
 impl ServerRules {
-    /// Whether `rule` ran, or may have run, on the server for a message
-    /// delivered at `delivered` (Unix seconds; `None` = not known).
-    pub(crate) fn ran(&self, rule: &RuleId, delivered: Option<i64>) -> bool {
+    /// Whether `rule` (its form on disk) ran, or may have run, on the
+    /// server for a message delivered at `delivered` (Unix seconds; `None` =
+    /// not known).
+    pub(crate) fn ran(&self, rule: &UploadedRule, delivered: Option<i64>) -> bool {
         match self {
-            Self::Placed(rules) => rules.contains(rule),
+            Self::Placed(rules) => rules.contains(&rule.id),
             Self::Scripts(history) => history.ran_at(rule, delivered),
             Self::Unknown => true,
         }
     }
 }
 
-/// Marks the rules the server runs by its last confirmed script, in
-/// whatever form, as placed there: an upload that is still due does not
-/// stop them, and Nail does not run them.
-fn keep_active_placements(rules: &mut [RuleSieveStatus], history: &SieveHistory) {
-    for rule in rules {
-        if history.active().iter().any(|r| r.id == rule.rule_id) {
-            rule.placement = RulePlacement::Server;
-            rule.reasons.clear();
-        }
-    }
+/// Where every rule runs while the server's last confirmed script is an
+/// older one: `compiled` (what the next upload would place) with the rules
+/// the server runs, in whatever form, placed there. An upload that is still
+/// due does not stop them, and Nail does not run them. The rows are in the
+/// order of `rules` (the rules on disk); a deleted rule has none.
+fn active_placements(
+    mut compiled: Vec<RuleSieveStatus>,
+    history: &SieveHistory,
+    rules: &[Rule],
+) -> Vec<RuleSieveStatus> {
+    let active = history.active_now(rules);
+    rules
+        .iter()
+        .filter_map(|rule| {
+            let next = compiled.iter().position(|r| r.rule_id == rule.id);
+            let next = next.map(|at| compiled.remove(at));
+            let Some(running) = active.iter().find(|a| a.now == Some(rule)) else {
+                return next;
+            };
+            let reason = match running.change {
+                Some(StaleRuleChange::Edited) => Some(reasons::STALE_EDITED),
+                Some(StaleRuleChange::Disabled) => Some(reasons::STALE_DISABLED),
+                Some(StaleRuleChange::Deleted) | None => None,
+            };
+            Some(RuleSieveStatus {
+                rule_id: rule.id.clone(),
+                placement: RulePlacement::Server,
+                reasons: reason.map(LocalizedMessage::new).into_iter().collect(),
+            })
+        })
+        .collect()
 }
 
 /// Whether the server answered and refused: its active script is the one
@@ -591,8 +625,10 @@ impl Service {
                     _ => reasons::PENDING,
                 };
                 nail_sieve::demote_server_rules(&mut rules, reason);
-                keep_active_placements(&mut rules, &history);
-                rules
+                match &inputs {
+                    Some(inputs) => active_placements(rules, &history, &inputs.rules),
+                    None => rules,
+                }
             }
         };
         if status.state != SieveState::InSync
@@ -617,11 +653,9 @@ impl Service {
                     .ok()
             };
             self.forget_sieve_upload(&id).await;
-            if let Some(record) = recorded
-                && record.script_hash.is_some()
-                && account.enabled
-            {
-                if !self.remove_sieve_script(account, record.location).await {
+            let places = recorded.map(|r| r.places()).unwrap_or_default();
+            if !places.is_empty() && account.enabled {
+                if !self.remove_sieve_scripts(account, places).await {
                     let retry = self.triage_now()
                         + i64::try_from(self.inner.timing.reconnect_max.as_secs()).unwrap_or(300);
                     lock(&self.inner.sieve.retry_at).insert(id, retry);
@@ -638,7 +672,7 @@ impl Service {
                 return false;
             }
         };
-        let here = location(&inputs.endpoint, &inputs.script_name);
+        let here = inputs.place();
         let digest = inputs.digest();
         let forced = self.inner.sieve.take_forced(&id);
         let unchanged = lock(&self.inner.sieve.uploaded)
@@ -658,15 +692,19 @@ impl Service {
         });
         // A place that holds Nail's script has the service, also while it
         // refuses connections.
-        let holds_script = record.script_hash.is_some() && record.location.as_ref() == Some(&here);
+        let (holding, old): (Vec<_>, Vec<_>) = record
+            .places()
+            .into_iter()
+            .flatten()
+            .partition(|place| *place == here);
+        let holds_script = !holding.is_empty();
         // The host, port or script name changed since the last upload:
         // Nail's script leaves the old place first (best effort; an old
         // server that is gone for good must not block the new one).
-        if let Some(old) = record.location.filter(|old| *old != here)
-            && record.script_hash.is_some()
-        {
-            tracing::info!(account = %id, old = ?old, new = ?here, "the Sieve script moves");
-            self.remove_sieve_script(account, Some(old)).await;
+        if !old.is_empty() {
+            tracing::info!(account = %id, ?old, new = ?here, "the Sieve script moves");
+            let old = old.into_iter().map(Some).collect();
+            self.remove_sieve_scripts(account, old).await;
         }
         let outcome = self.upload_sieve(account, &inputs).await;
         let now = self.triage_now();
@@ -815,14 +853,15 @@ impl Service {
         // A script the server refuses is never recorded as possibly active:
         // the rules new in it go on running in Nail during every retry.
         session.check_script(&compiled.script).await?;
-        let (id, rules, now) = (
+        let (id, rules, place, now) = (
             account.clone(),
             inputs.uploaded_rules(&compiled),
+            inputs.place(),
             self.triage_now(),
         );
         // Not recorded, not sent: a lost answer would go unnoticed.
         self.store()
-            .call(move |s| s.start_sieve_upload(&id, &rules, now))
+            .call(move |s| s.start_sieve_upload(&id, &rules, &place, now))
             .await
             .map_err(|err| SieveError::Io(err.to_string()))?;
         let report = nail_sieve::upload(
@@ -854,8 +893,12 @@ impl Service {
             .call(move |s| s.sieve_record(&id))
             .await
             .map_err(|err| SieveError::Io(err.to_string()))?;
-        if record.history.unconfirmed().is_none() {
+        let Some(open) = record.history.unconfirmed() else {
             return Ok(false);
+        };
+        // It may also be on a server that cannot be asked here.
+        if open.places != [inputs.place()] {
+            return Ok(true);
         }
         let active = session.list_scripts().await?.into_iter().find(|s| s.active);
         let before = match active {
@@ -880,6 +923,20 @@ impl Service {
             .map_err(|err| SieveError::Io(err.to_string()))
     }
 
+    /// Removes Nail's script from every one of `places`
+    /// ([`SieveRecord::places`]). Returns whether it is gone from all.
+    async fn remove_sieve_scripts(
+        &self,
+        account: &AccountConfig,
+        places: Vec<Option<SieveLocation>>,
+    ) -> bool {
+        let mut gone = true;
+        for place in places {
+            gone &= self.remove_sieve_script(account, place).await;
+        }
+        gone
+    }
+
     /// Removes Nail's script from where it was uploaded (`location`, as
     /// recorded; the current settings for uploads recorded before schema
     /// v8). Returns whether it is gone.
@@ -891,7 +948,7 @@ impl Service {
         let Some(server) = imap_server(account) else {
             return false;
         };
-        let (endpoint, script_name) = if let Some(at) = location {
+        let (endpoint, script_name) = if let Some(at) = location.clone() {
             (
                 ServerEndpoint {
                     host: at.host,
@@ -912,7 +969,11 @@ impl Service {
             let mut session = self.sieve_login(account, &endpoint).await?;
             let restored = nail_sieve::remove(&mut session, &script_name).await;
             drop(session.logout().await);
-            restored
+            match restored {
+                // The script of that name is the user's: Nail's is not there.
+                Err(SieveError::NotManaged(_)) => Ok(None),
+                other => other,
+            }
         }
         .await;
         let removed = match result {
@@ -921,7 +982,7 @@ impl Service {
                 let (id, now) = (account.id.clone(), self.triage_now());
                 if let Err(err) = self
                     .store()
-                    .call(move |s| s.clear_sieve_upload(&id, now))
+                    .call(move |s| s.clear_sieve_upload(&id, location.as_ref(), now))
                     .await
                 {
                     tracing::warn!(%err, "cannot record the removed Sieve script");
@@ -949,11 +1010,12 @@ impl Service {
         let Ok(record) = self.store().call(move |s| s.sieve_record(&id)).await else {
             return;
         };
-        if record.script_hash.is_none() {
+        let places = record.places();
+        if places.is_empty() {
             return;
         }
         let limit = std::time::Duration::from_secs(20);
-        if tokio::time::timeout(limit, self.remove_sieve_script(account, record.location))
+        if tokio::time::timeout(limit, self.remove_sieve_scripts(account, places))
             .await
             .is_err()
         {
@@ -1047,16 +1109,6 @@ pub(crate) async fn run_sieve(service: Service) {
     }
 }
 
-/// Where an upload goes: the endpoint and the script name.
-fn location(endpoint: &ServerEndpoint, script_name: &str) -> SieveLocation {
-    SieveLocation {
-        host: endpoint.host.clone(),
-        port: endpoint.port,
-        tls: endpoint.tls,
-        script_name: script_name.to_owned(),
-    }
-}
-
 /// Pure part of the status: the state from the settings and the store.
 pub(crate) fn account_status(account: &AccountConfig, record: SieveRecord) -> SieveAccountStatus {
     let config = account.sieve.clone().unwrap_or_default();
@@ -1095,6 +1147,7 @@ pub(crate) fn account_status(account: &AccountConfig, record: SieveRecord) -> Si
 mod tests {
     use super::*;
     use nail_api::ErrorCode;
+    use nail_api::testing::tag_rule as rule;
 
     /// Regression (R8, ADR 0213's race): a forced upload asked for while
     /// an earlier upload runs survives that upload's end, shows as
@@ -1147,7 +1200,7 @@ mod tests {
         let failed = SieveRecord {
             last_error: Some(
                 ApiError::new(ErrorCode::Network, "refused")
-                    .with_localized(nail_api::LocalizedMessage::new("sieve-error-connect")),
+                    .with_localized(LocalizedMessage::new("sieve-error-connect")),
             ),
             ..uploaded
         };
@@ -1187,7 +1240,14 @@ mod tests {
 
     #[test]
     fn a_rule_that_may_have_run_on_the_server_counts_as_run() {
-        let ran = |server: &ServerRules, rule: &str, at| server.ran(&rule.into(), at);
+        let ran = |server: &ServerRules, id: &str, at| {
+            let rule = UploadedRule {
+                id: id.into(),
+                name: None,
+                digest: None,
+            };
+            server.ran(&rule, at)
+        };
         let scripts = ServerRules::Scripts(history(&["a"], &["b"]));
         assert!(ran(&scripts, "a", None) && ran(&scripts, "b", None));
         assert!(!ran(&scripts, "c", None));
@@ -1197,18 +1257,104 @@ mod tests {
         assert!(ran(&ServerRules::Unknown, "a", None));
     }
 
-    #[test]
-    fn rules_of_the_active_script_stay_placed_on_the_server() {
-        let status = |id: &str| RuleSieveStatus {
+    /// The history of an account whose server runs a script with `uploaded`.
+    fn runs(uploaded: &[Rule]) -> SieveHistory {
+        let rules: Vec<UploadedRule> = uploaded.iter().map(Into::into).collect();
+        serde_json::from_value(serde_json::json!([
+            { "from": 1_000, "confirmed": true, "rules": rules },
+        ]))
+        .unwrap()
+    }
+
+    fn next_placement(id: &str) -> RuleSieveStatus {
+        RuleSieveStatus {
             rule_id: id.into(),
             placement: RulePlacement::Client,
-            reasons: vec![nail_api::LocalizedMessage::new(reasons::PENDING)],
+            reasons: vec![LocalizedMessage::new(reasons::PENDING)],
+        }
+    }
+
+    #[test]
+    fn rules_of_the_active_script_stay_placed_on_the_server() {
+        let off = Rule {
+            enabled: false,
+            ..rule("off", "off")
         };
-        let mut rules = vec![status("a"), status("b")];
-        keep_active_placements(&mut rules, &history(&["a"], &["b"]));
-        assert_eq!(rules[0].placement, RulePlacement::Server);
-        assert_eq!(rules[0].reasons, []);
-        assert_eq!(rules[1], status("b"), "not known to run there");
+        let uploaded = ["kept", "edited", "off", "gone"].map(|id| rule(id, id));
+        let now = [
+            rule("new", "new"),
+            off,
+            rule("edited", "other"),
+            rule("kept", "kept"),
+        ];
+        let rows = active_placements(
+            ["new", "edited", "kept"].map(next_placement).into(),
+            &runs(&uploaded),
+            &now,
+        );
+        let server = |id: &str, reason: Option<&str>| RuleSieveStatus {
+            rule_id: id.into(),
+            placement: RulePlacement::Server,
+            reasons: reason.map(LocalizedMessage::new).into_iter().collect(),
+        };
+        assert_eq!(
+            rows,
+            [
+                next_placement("new"),
+                server("off", Some(reasons::STALE_DISABLED)),
+                server("edited", Some(reasons::STALE_EDITED)),
+                server("kept", None),
+            ],
+            "in the order on disk, without the deleted rule"
+        );
+    }
+
+    /// The answers the mock core's port must give
+    /// (`ui/src/features/sieve/mock.ts`; `NAIL_UPDATE_SNAPSHOTS=1`
+    /// regenerates them).
+    #[test]
+    fn ts_vectors() {
+        use serde_json::json;
+        let renamed = Rule {
+            name: "New name".into(),
+            ..rule("a-new", "a")
+        };
+        let off = |rule: Rule| Rule {
+            enabled: false,
+            ..rule
+        };
+        let uploaded = ["a", "b", "c", "d"].map(|id| rule(id, id));
+        let mut v = nail_api::ts_vectors::Vectors::default();
+        for now in [
+            uploaded.to_vec(),
+            vec![
+                off(rule("c", "c")),
+                rule("b", "other"),
+                Rule {
+                    name: "New name".into(),
+                    ..rule("a", "a")
+                },
+                rule("e", "e"),
+            ],
+            vec![renamed.clone(), rule("b", "b")],
+            vec![rule("a", "e"), renamed.clone(), off(rule("d-new", "d"))],
+            vec![rule("twin", "a"), renamed],
+            Vec::new(),
+        ] {
+            let history = runs(&uploaded);
+            let next: Vec<RuleSieveStatus> = now
+                .iter()
+                .filter(|r| r.enabled)
+                .map(|r| next_placement(r.id.as_str()))
+                .collect();
+            v.case("staleRules", json!([uploaded, now]), history.stale(&now));
+            v.case(
+                "activePlacements",
+                json!([next, uploaded, now]),
+                active_placements(next.clone(), &history, &now),
+            );
+        }
+        v.check("sieve-active");
     }
 
     #[test]

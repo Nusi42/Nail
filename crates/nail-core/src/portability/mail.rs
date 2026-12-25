@@ -23,6 +23,7 @@ use nail_portability::sink::{
 };
 use nail_store::{Enqueued, Operation};
 
+use crate::dates::unix_of;
 use crate::error::Result;
 use crate::ingest::{IncomingMessage, ingest};
 use crate::service::Service;
@@ -388,13 +389,6 @@ fn join(prefix: &str, path: &str) -> String {
     } else {
         format!("{prefix}/{path}")
     }
-}
-
-/// Unix seconds of an RFC 3339 date.
-fn unix_of(date: &str) -> Option<i64> {
-    chrono::DateTime::parse_from_rfc3339(date)
-        .ok()
-        .map(|d| d.timestamp())
 }
 
 impl MailImportSink for ImportTarget {

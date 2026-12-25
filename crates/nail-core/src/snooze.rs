@@ -112,9 +112,8 @@ fn new_snooze(entry: &SnoozeEntry) -> NewSnooze {
 /// A snooze's wake time from the API (RFC 3339) as Unix seconds; refuses
 /// an empty request.
 pub(crate) fn snooze_time(until: &str, ids: &[MessageId]) -> Result<i64> {
-    let until = chrono::DateTime::parse_from_rfc3339(until)
-        .map_err(|_| ApiError::invalid_request(format!("invalid time {until:?}")))?
-        .timestamp();
+    let until = crate::dates::unix_of(until)
+        .ok_or_else(|| ApiError::invalid_request(format!("invalid time {until:?}")))?;
     if ids.is_empty() {
         return Err(ApiError::invalid_request("no messages to snooze").into());
     }

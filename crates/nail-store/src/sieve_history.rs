@@ -6,12 +6,18 @@
 //! rules leave out a rule that may have run on the server for the message at
 //! hand ([`SieveHistory::ran_at`]). An upload whose answer never came is kept
 //! as unconfirmed: its script may be active or not.
+//!
+//! A rule is known by its id, and by what it does ([`rule_digest`]): a rule
+//! renamed by hand in `rules.kdl` without an `id` gets a new id with its new
+//! name, but the server still runs it.
 
 use nail_api::RuleId;
 use nail_api::rules::Rule;
 use nail_api::sieve::{StaleRuleChange, StaleServerRule};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+
+use crate::triage::SieveLocation;
 
 /// How far the clocks of the mail server and of this computer may differ
 /// (seconds): a message delivered this close to a change of scripts counts
@@ -55,30 +61,36 @@ impl From<&Rule> for UploadedRule {
 }
 
 impl UploadedRule {
-    /// How the rule on disk differs from this uploaded form; `None` when it
-    /// does the same (a new name or place is no difference).
-    fn stale(&self, rules: &[Rule]) -> Option<StaleServerRule> {
-        let now = rules.iter().find(|r| r.id == self.id);
-        let change = match now {
-            None => StaleRuleChange::Deleted,
-            Some(rule) if !rule.enabled => StaleRuleChange::Disabled,
-            Some(rule)
-                if self
-                    .digest
-                    .as_ref()
-                    .is_some_and(|d| *d != rule_digest(rule)) =>
-            {
-                StaleRuleChange::Edited
-            }
-            Some(_) => return None,
-        };
+    /// Whether both forms do the same (unknown for a form without digest).
+    fn same_form(&self, other: &Self) -> bool {
+        self.digest.is_some() && self.digest == other.digest
+    }
+}
+
+/// A rule of the active script and what became of it on disk.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ActiveRule<'a> {
+    /// The form the server runs.
+    pub uploaded: &'a UploadedRule,
+    /// The rule on disk: the one with its id, else a renamed one that does
+    /// the same; `None` = deleted.
+    pub now: Option<&'a Rule>,
+    /// How the rule on disk differs; `None` when it does the same (a new
+    /// name or place is no difference).
+    pub change: Option<StaleRuleChange>,
+}
+
+impl ActiveRule<'_> {
+    fn stale(&self) -> Option<StaleServerRule> {
+        let id = self.now.map_or(&self.uploaded.id, |r| &r.id);
         Some(StaleServerRule {
-            rule_id: self.id.clone(),
-            name: now
+            rule_id: id.clone(),
+            name: self
+                .now
                 .map(|r| r.name.clone())
-                .or_else(|| self.name.clone())
-                .unwrap_or_else(|| self.id.to_string()),
-            change,
+                .or_else(|| self.uploaded.name.clone())
+                .unwrap_or_else(|| id.to_string()),
+            change: self.change?,
         })
     }
 }
@@ -93,6 +105,11 @@ pub struct SieveScript {
     pub confirmed: bool,
     /// The rules the server runs with it (none: Nail's script was removed).
     pub rules: Vec<UploadedRule>,
+    /// Where an unconfirmed upload went (more than one place when the
+    /// settings changed between the attempts): the script has to be removed
+    /// there like a confirmed one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub places: Vec<SieveLocation>,
 }
 
 /// The scripts of one account, oldest first. At most the last one is
@@ -116,20 +133,56 @@ impl SieveHistory {
         self.0.last().filter(|s| !s.confirmed)
     }
 
-    /// The rules of [`Self::active`] that the server runs in another form
-    /// than `rules` (the rules on disk) say.
-    pub fn stale(&self, rules: &[Rule]) -> Vec<StaleServerRule> {
-        self.active()
+    /// The rules of [`Self::active`] with the rules on disk (`rules`) they
+    /// are now.
+    pub fn active_now<'a>(&'a self, rules: &'a [Rule]) -> Vec<ActiveRule<'a>> {
+        let active = self.active();
+        // The rules on disk whose id the script does not know.
+        let mut unknown: Vec<(&Rule, UploadedRule)> = rules
             .iter()
-            .filter_map(|r| r.stale(rules))
+            .filter(|r| !active.iter().any(|a| a.id == r.id))
+            .map(|r| (r, r.into()))
+            .collect();
+        active
+            .iter()
+            .map(|uploaded| {
+                let now = rules.iter().find(|r| r.id == uploaded.id).or_else(|| {
+                    let renamed = unknown.iter().position(|(_, f)| f.same_form(uploaded))?;
+                    Some(unknown.remove(renamed).0)
+                });
+                let change = match now {
+                    None => Some(StaleRuleChange::Deleted),
+                    Some(rule) if !rule.enabled => Some(StaleRuleChange::Disabled),
+                    Some(rule) => uploaded
+                        .digest
+                        .as_ref()
+                        .is_some_and(|d| *d != rule_digest(rule))
+                        .then_some(StaleRuleChange::Edited),
+                };
+                ActiveRule {
+                    uploaded,
+                    now,
+                    change,
+                }
+            })
             .collect()
     }
 
-    /// Whether `rule` ran, or may have run, on the server for a message it
-    /// delivered at `delivered` (Unix seconds; `None` = not known, taken as
-    /// just now). The arrival rules leave such a rule out, whatever its form
-    /// on disk is now.
-    pub fn ran_at(&self, rule: &RuleId, delivered: Option<i64>) -> bool {
+    /// The rules of [`Self::active`] that the server runs in another form
+    /// than `rules` (the rules on disk) say.
+    pub fn stale(&self, rules: &[Rule]) -> Vec<StaleServerRule> {
+        self.active_now(rules)
+            .iter()
+            .filter_map(ActiveRule::stale)
+            .collect()
+    }
+
+    /// Whether `rule` (its form on disk) ran, or may have run, on the server
+    /// for a message it delivered at `delivered` (Unix seconds; `None` = not
+    /// known, taken as just now). The arrival rules leave such a rule out,
+    /// whatever its form is now; a rule under another id counts when it does
+    /// the same.
+    pub fn ran_at(&self, rule: &UploadedRule, delivered: Option<i64>) -> bool {
         let (first, last) = delivered.map_or((i64::MAX, i64::MAX), |at| {
             (
                 at.saturating_sub(SIEVE_CLOCK_SLACK_SECS),
@@ -143,19 +196,27 @@ impl SieveHistory {
                 .iter()
                 .find(|s| s.confirmed)
                 .map_or(i64::MAX, |s| s.from);
-            script.from <= last && until >= first && script.rules.iter().any(|r| r.id == *rule)
+            script.from <= last
+                && until >= first
+                && script
+                    .rules
+                    .iter()
+                    .any(|r| r.id == rule.id || r.same_form(rule))
         })
     }
 
-    /// An upload of a script with `rules` starts at `now`: until its answer
-    /// is known the script may be active. A further attempt joins an
-    /// unconfirmed one.
-    pub(crate) fn start(&mut self, rules: Vec<UploadedRule>, now: i64) {
+    /// An upload of a script with `rules` to `place` starts at `now`: until
+    /// its answer is known the script may be active. A further attempt joins
+    /// an unconfirmed one.
+    pub(crate) fn start(&mut self, rules: Vec<UploadedRule>, place: &SieveLocation, now: i64) {
         if let Some(open) = self.0.last_mut().filter(|s| !s.confirmed) {
             for rule in rules {
-                if !open.rules.iter().any(|r| r.id == rule.id) {
+                if !open.rules.contains(&rule) {
                     open.rules.push(rule);
                 }
+            }
+            if !open.places.contains(place) {
+                open.places.push(place.clone());
             }
             return;
         }
@@ -163,6 +224,7 @@ impl SieveHistory {
             from: now,
             confirmed: false,
             rules,
+            places: vec![place.clone()],
         });
     }
 
@@ -175,13 +237,28 @@ impl SieveHistory {
         }
     }
 
+    /// Nail's script was removed from `place` (`None`: not one an upload
+    /// recorded). Returns whether an unconfirmed upload may still have put it
+    /// in another place.
+    pub(crate) fn leave(&mut self, place: Option<&SieveLocation>) -> bool {
+        self.0
+            .last_mut()
+            .filter(|s| !s.confirmed)
+            .is_some_and(|open| {
+                open.places.retain(|p| Some(p) != place);
+                !open.places.is_empty()
+            })
+    }
+
     /// The server confirmed a script with `rules` at `now`.
     pub(crate) fn confirm(&mut self, rules: Vec<UploadedRule>, now: i64) {
-        // An attempt that just started is this one.
-        if self
-            .unconfirmed()
-            .is_some_and(|s| now.saturating_sub(s.from) <= SIEVE_CLOCK_SLACK_SECS)
-        {
+        // An attempt that just started is this one, unless it joined an
+        // earlier one with rules this script does not have: those may have
+        // handled mail meanwhile.
+        if self.unconfirmed().is_some_and(|s| {
+            now.saturating_sub(s.from) <= SIEVE_CLOCK_SLACK_SECS
+                && s.rules.iter().all(|r| rules.contains(r))
+        }) {
             self.0.pop();
         }
         if self
@@ -195,6 +272,7 @@ impl SieveHistory {
             from: now,
             confirmed: true,
             rules,
+            places: Vec::new(),
         });
     }
 
@@ -212,25 +290,37 @@ impl SieveHistory {
 
 #[cfg(test)]
 mod tests {
-    use nail_api::rules::{Condition, RuleAction, RuleTrigger};
+    use nail_api::testing::tag_rule;
 
     use super::*;
 
     fn rule(id: &str) -> Rule {
-        Rule {
-            id: id.into(),
-            name: format!("Rule {id}"),
-            enabled: true,
-            triggers: vec![RuleTrigger::Arrival],
-            scope: Vec::new(),
-            conditions: Condition::always(),
-            actions: vec![RuleAction::Stop],
-            source: None,
-        }
+        tag_rule(id, id)
+    }
+
+    /// The ids and names of the stale rules, with what changed.
+    fn stale(history: &SieveHistory, rules: &[Rule]) -> Vec<(String, String, StaleRuleChange)> {
+        let stale = history.stale(rules).into_iter();
+        stale
+            .map(|s| (s.rule_id.to_string(), s.name, s.change))
+            .collect()
     }
 
     fn uploaded(ids: &[&str]) -> Vec<UploadedRule> {
-        ids.iter().map(|id| (&rule(id)).into()).collect()
+        ids.iter().map(|id| form(id)).collect()
+    }
+
+    fn form(id: &str) -> UploadedRule {
+        (&rule(id)).into()
+    }
+
+    fn place(script_name: &str) -> SieveLocation {
+        SieveLocation {
+            host: "sieve.example.org".into(),
+            port: 4190,
+            tls: nail_api::accounts::TlsMode::Starttls,
+            script_name: script_name.into(),
+        }
     }
 
     #[test]
@@ -252,17 +342,13 @@ mod tests {
             enabled: false,
             ..rule("c")
         };
-        let stale = history.stale(&[off, edited, renamed]);
-        let named: Vec<(&str, &str, StaleRuleChange)> = stale
-            .iter()
-            .map(|s| (s.rule_id.as_str(), s.name.as_str(), s.change))
-            .collect();
+        let named = stale(&history, &[off, edited, renamed]);
         assert_eq!(
             named,
             [
-                ("b", "Rule b", StaleRuleChange::Edited),
-                ("c", "Rule c", StaleRuleChange::Disabled),
-                ("d", "Rule d", StaleRuleChange::Deleted),
+                ("b".into(), "Rule b".into(), StaleRuleChange::Edited),
+                ("c".into(), "Rule c".into(), StaleRuleChange::Disabled),
+                ("d".into(), "Rule d".into(), StaleRuleChange::Deleted),
             ]
         );
     }
@@ -274,8 +360,10 @@ mod tests {
             name: None,
             digest: None,
         };
-        assert_eq!(old.stale(&[rule("a")]), None);
-        let gone = old.stale(&[]).unwrap();
+        let mut history = SieveHistory::default();
+        history.confirm(vec![old], 1_000);
+        assert_eq!(history.stale(&[rule("a")]), []);
+        let gone = history.stale(&[]).remove(0);
         assert_eq!(
             (gone.name.as_str(), gone.change),
             ("a", StaleRuleChange::Deleted)
@@ -287,7 +375,7 @@ mod tests {
         let mut history = SieveHistory::default();
         history.confirm(uploaded(&["a", "b"]), 10_000);
         history.confirm(uploaded(&["b", "c"]), 20_000);
-        let ran = |rule: &str, at| history.ran_at(&rule.into(), at);
+        let ran = |rule: &str, at| history.ran_at(&form(rule), at);
         // Before the first script Nail ran every rule itself.
         assert!(!ran("a", Some(5_000)));
         // Delivered under the first script, fetched after the second upload:
@@ -303,7 +391,7 @@ mod tests {
         assert!(ran("c", None));
         // Script removed: Nail runs everything again.
         history.confirm(Vec::new(), 30_000);
-        assert!(!history.ran_at(&"c".into(), Some(35_000)));
+        assert!(!history.ran_at(&form("c"), Some(35_000)));
         assert_eq!(history.active(), []);
     }
 
@@ -311,31 +399,88 @@ mod tests {
     fn an_unconfirmed_upload_counts_beside_the_old_script() {
         let mut history = SieveHistory::default();
         history.confirm(uploaded(&["a"]), 10_000);
-        history.start(uploaded(&["b"]), 20_000);
-        history.start(uploaded(&["b", "c"]), 21_000);
+        history.start(uploaded(&["b"]), &place("a"), 20_000);
+        history.start(uploaded(&["b", "c"]), &place("a"), 21_000);
         assert_eq!(history.active(), uploaded(&["a"]));
         assert_eq!(history.unconfirmed().unwrap().from, 20_000);
         for rule in ["a", "b", "c"] {
-            assert!(history.ran_at(&rule.into(), Some(25_000)), "{rule}");
+            assert!(history.ran_at(&form(rule), Some(25_000)), "{rule}");
         }
         let mut refused = history.clone();
         refused.drop_unconfirmed();
-        assert!(!refused.ran_at(&"b".into(), Some(25_000)));
+        assert!(!refused.ran_at(&form("b"), Some(25_000)));
         // Confirmed much later: mail delivered in between stays uncertain.
         history.confirm(uploaded(&["c"]), 30_000);
-        assert!(history.ran_at(&"b".into(), Some(25_000)));
-        assert!(!history.ran_at(&"b".into(), Some(35_000)));
+        assert!(history.ran_at(&form("b"), Some(25_000)));
+        assert!(!history.ran_at(&form("b"), Some(35_000)));
         assert_eq!(history.unconfirmed(), None);
         // Also after a later upload was refused.
-        history.start(uploaded(&["d"]), 35_500);
+        history.start(uploaded(&["d"]), &place("a"), 35_500);
         history.drop_unconfirmed();
         history.drop_unconfirmed();
-        assert!(!history.ran_at(&"d".into(), Some(36_000)));
-        assert!(history.ran_at(&"b".into(), Some(25_000)));
+        assert!(!history.ran_at(&form("d"), Some(36_000)));
+        assert!(history.ran_at(&form("b"), Some(25_000)));
         // Confirmed at once: the attempt is the script.
-        history.start(uploaded(&["d"]), 40_000);
+        history.start(uploaded(&["d"]), &place("a"), 40_000);
         history.confirm(uploaded(&["d"]), 40_001);
         assert_eq!(history.0.len(), 4);
+    }
+
+    /// A rule renamed by hand without an `id` has a new id, and the server
+    /// still runs it: it acts once, and is no deleted rule.
+    #[test]
+    fn a_renamed_rule_with_a_new_id_is_the_same_rule() {
+        let renamed = |by: &str, enabled| Rule {
+            id: format!("{by}-new").into(),
+            name: format!("New {by}"),
+            enabled,
+            ..rule(by)
+        };
+        let mut history = SieveHistory::default();
+        history.confirm(uploaded(&["a", "b"]), 1_000);
+        assert_eq!(history.stale(&[renamed("a", true), rule("b")]), []);
+        assert!(history.ran_at(&(&renamed("a", true)).into(), None));
+        // Its old name in use again for something else: that one was edited.
+        let reused = Rule {
+            id: "a".into(),
+            ..rule("c")
+        };
+        let named = stale(&history, &[renamed("a", true), reused, renamed("b", false)]);
+        assert_eq!(
+            named,
+            [
+                ("a".into(), "Rule c".into(), StaleRuleChange::Edited),
+                ("b-new".into(), "New b".into(), StaleRuleChange::Disabled),
+            ]
+        );
+    }
+
+    /// An attempt that joined an earlier lost one and is confirmed at once
+    /// does not forget the earlier one's rules.
+    #[test]
+    fn a_confirmed_attempt_keeps_what_an_earlier_lost_one_ran() {
+        let mut history = SieveHistory::default();
+        history.confirm(uploaded(&["a"]), 0);
+        history.start(uploaded(&["a", "b"]), &place("a"), 10_000);
+        history.start(uploaded(&["a"]), &place("a"), 10_060);
+        history.confirm(uploaded(&["a"]), 10_061);
+        assert!(history.ran_at(&form("b"), Some(10_030)));
+        assert!(!history.ran_at(&form("b"), Some(20_000)));
+        assert_eq!(history.active(), uploaded(&["a"]));
+    }
+
+    #[test]
+    fn a_lost_upload_knows_every_place_it_went_to() {
+        let mut history = SieveHistory::default();
+        history.start(uploaded(&["a"]), &place("a"), 1_000);
+        history.start(uploaded(&["a"]), &place("b"), 2_000);
+        history.start(uploaded(&["a"]), &place("b"), 3_000);
+        assert_eq!(
+            history.unconfirmed().unwrap().places,
+            [place("a"), place("b")]
+        );
+        assert!(history.leave(Some(&place("a"))));
+        assert!(!history.leave(Some(&place("b"))));
     }
 
     #[test]

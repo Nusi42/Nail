@@ -6,7 +6,9 @@
 #[doc(hidden)]
 pub mod __reexport {
     pub use nail_api::domain::Flags;
-    pub use nail_api::engine::{BoxFuture, DeltaOutcome, EngineError, RemoteWrite, WriteOutcome};
+    pub use nail_api::engine::{
+        BoxFuture, DeltaOutcome, EngineError, RemoteMessage, RemoteWrite, WriteOutcome,
+    };
     pub use nail_api::exchange::InferenceClassification;
     pub use nail_api::exchange::engine::{
         ExchangeMailEngine, ExchangePimEngine, ExchangePimWrite, ExchangePimWriteOutcome,
@@ -43,6 +45,7 @@ macro_rules! exchange_mail_engine {
         $ty:ty {
             folder_hierarchy: $hierarchy:ident,
             folder_items: $items:ident,
+            fetch_item: $item:ident,
             fetch_mime: $mime:ident,
             write: $write:ident,
             classify: $classify:ident,
@@ -62,6 +65,10 @@ macro_rules! exchange_mail_engine {
                 cursor: Option<&'a str>,
                 since: Option<i64>
             ) -> $crate::engine_glue::__reexport::DeltaOutcome);
+            $crate::__engine_call!(fetch_item => $item(
+                mailbox: Option<&'a str>,
+                remote_id: &'a str
+            ) -> $crate::engine_glue::__reexport::RemoteMessage);
             $crate::__engine_call!(fetch_mime => $mime(
                 mailbox: Option<&'a str>,
                 remote_id: &'a str

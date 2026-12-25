@@ -401,6 +401,23 @@ async fn mime_and_attachments() {
     assert_eq!(err.code, ErrorCode::NotFound);
 }
 
+/// One message by its id has what the folder's listing says about it.
+#[tokio::test]
+async fn one_message_reads_like_the_listing() {
+    let (server, engine) = demo().await;
+    let inbox = server.folder_id(None, "inbox");
+    let DeltaOutcome::Delta(listed) = engine.folder_items(None, &inbox, None, None).await.unwrap()
+    else {
+        panic!("no listing");
+    };
+    for message in &listed.added {
+        let read = engine.fetch_item(None, &message.remote_id).await.unwrap();
+        assert_eq!(&read, message);
+    }
+    let err = engine.fetch_item(None, "AAMk-gone=").await.unwrap_err();
+    assert_eq!(err.code, ErrorCode::NotFound);
+}
+
 #[tokio::test]
 async fn replayed_writes() {
     let (server, engine) = demo().await;

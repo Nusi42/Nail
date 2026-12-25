@@ -26,7 +26,8 @@ What the code did before:
 
 **What is kept of an upload.** Not the script and not the rules' text: `sieve_state.history` (JSON,
 `nail_store::SieveHistory`) replaces `server_rules`. It lists the last 32 scripts, oldest first, each with the time it
-became active, whether the server confirmed it, and its rules as `UploadedRule { id, name, digest }`. The digest
+became active, whether the server confirmed it, its rules as `UploadedRule { id, name, digest }` and, for an
+unconfirmed one, the places (host, port, script name) it was sent to. The digest
 (`rule_digest`) covers triggers, scope, conditions and actions; not the name, the switch or the line in `rules.kdl`.
 Uploads recorded before schema v36 have ids only; the core uploads such a script once more, so that
 later edits can be told (V1-1).
@@ -36,15 +37,19 @@ later edits can be told (V1-1).
 
 | Change | When |
 | --- | --- |
-| `deleted` | the id is not in `rules.kdl` any more |
+| `deleted` | neither the id nor a rule under a new id with the same digest is in `rules.kdl` |
 | `disabled` | the rule is switched off |
 | `edited` | the digest differs (never claimed for an upload without digest) |
 
 A new name or a new order is not a change. A folder or alias that a rule refers to, the vacation answer and Exchange
-inbox rules are out of scope. The status fills the field in every state but `in-sync`, as long as the server still
+inbox rules are out of scope. The core also fills `SieveAccountStatus.rules` with these rules as the server runs
+them (placement `server`, the reason names an edit or a rule that is switched off); the UI only renders both lists.
+The status fills the field in every state but `in-sync`, as long as the server still
 holds a script, so it does not flicker during retries; after a successful upload the list is empty by itself.
 
-**How arrival rules treat them.** Rule identity is the id: a rule that ran, or may have run, on the server for a
+**How arrival rules treat them.** Rule identity is the id, or the same digest: a rule renamed by hand without an `id`
+gets a new id from its new name, but does what the server still runs. (Renamed and edited at once, it counts as a
+new rule.) A rule that ran, or may have run, on the server for a
 message is left out for that message, **whatever its form on disk is now**. `SieveHistory::ran_at(rule, delivered)`
 answers it:
 
@@ -61,8 +66,11 @@ edited one keeps its old effect until the upload succeeds, and the status says s
 
 **Uploads with a lost answer.** `Store::start_sieve_upload` records the script as unconfirmed before the first
 command that may change the active script; `record_sieve_upload` confirms it; `drop_sieve_upload` forgets it when the
-server is seen to still hold the earlier script (or refused the new one); `clear_sieve_upload(account, now)` records
-"no script" and keeps the history for mail delivered before. A crash leaves the unconfirmed entry, so everything is
+server is seen to still hold the earlier script (or refused the new one). An attempt that joins an earlier lost one
+does not forget the rules only that one had. Every place an unconfirmed upload went to counts as holding the script
+(`SieveRecord::places`): switching ManageSieve off, moving the script and deleting the account remove it there too.
+`clear_sieve_upload(account, place, now)` records that it left a place, and "no script" once it left every one; it
+keeps the history for mail delivered before. A crash leaves the unconfirmed entry, so everything is
 known after a restart.
 
 ### 2. What a move records before it files a copy (V1-2)

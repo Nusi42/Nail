@@ -48,7 +48,10 @@ use super::{MAX_PAGES, RunningEngine, changed, exchange_parts};
 use crate::engine::{Signals, stopped};
 use crate::error::{CoreError, Result};
 use crate::ids;
-use crate::ingest::{API_INGEST_CHUNK, IncomingMessage, ingest_api_messages};
+use crate::ingest::{
+    API_INGEST_CHUNK, IncomingMessage, api_message_id, ingest_api_messages, known_remotes,
+    refetch_done, refetched, remote_refetches,
+};
 use crate::replay::{
     Grouped, OpExecutor, group_results, group_slots, recorded_or, replay_account, sort_group,
 };
@@ -446,6 +449,7 @@ async fn pass(
     }
     let replayed = replay(service, &account.id, running).await;
     state.settings_due |= replayed;
+    refetch(service, account, engine.as_ref()).await?;
     // Mail: the own mailbox, then the shown other mailboxes.
     sync_mailbox(service, account, engine, None, state).await?;
     let id = account.id.clone();
@@ -1308,6 +1312,39 @@ async fn flush_removed(
     Ok(())
 }
 
+/// Stores the messages again that dismissed writes left on the server; they
+/// are no new mail.
+async fn refetch(
+    service: &Service,
+    account: &AccountConfig,
+    engine: &dyn ExchangeEngine,
+) -> Result<()> {
+    for (listed, remote_id) in remote_refetches(service, &account.id).await? {
+        let id = listed.clone();
+        let record = service
+            .store()
+            .call(move |s| s.exchange_folder(&id))
+            .await?;
+        let mailbox = record.and_then(|f| f.mailbox);
+        let fetched = engine.fetch_item(mailbox.as_deref(), &remote_id).await;
+        let Some(message) = refetched(service, &listed, &remote_id, fetched).await? else {
+            continue;
+        };
+        let (id, remote_folder) = (account.id.clone(), message.folder.clone());
+        let folder = service
+            .store()
+            .call(move |s| s.exchange_folder_by_remote(&id, mailbox.as_deref(), &remote_folder))
+            .await?;
+        // Moved into a folder not known yet: its first listing brings it.
+        if let Some(folder) = &folder {
+            let master = master(service, &account.id).await?;
+            store_messages(service, account, engine, folder, &[message], &master, false).await?;
+        }
+        refetch_done(service, &listed, &remote_id, folder.map(|f| f.folder_id)).await?;
+    }
+    Ok(())
+}
+
 /// The master category list as the mapping wants it.
 async fn master(service: &Service, account: &AccountId) -> Result<Vec<ExchangeCategorySettings>> {
     let id = account.clone();
@@ -1580,6 +1617,8 @@ async fn store_messages(
         nail_exchange::policy::effective(&account.sync, &local_folder.path, local_folder.role);
     let now = unix_now();
     let mut new_ids: Vec<MessageId> = Vec::new();
+    let known = known_remotes(service, &account.id).await?;
+    let mut dismissed: HashSet<MessageId> = HashSet::new();
     // Only mail arriving in the own mailbox's inbox or a user folder counts.
     let counts_as_new =
         folder.mailbox.is_none() && crate::sync::runs_arrival_rules(local_folder.role);
@@ -1595,7 +1634,9 @@ async fn store_messages(
                 change_key: m.change_key.clone(),
                 exchange: m.exchange.clone(),
             };
-            if apply_change(service, &account.id, folder, &change, master).await? {
+            if apply_change(service, &account.id, folder, &change, master).await?
+                || known.held.contains(&m.remote_id)
+            {
                 continue;
             }
             let headers_only = m.raw.is_none()
@@ -1637,7 +1678,11 @@ async fn store_messages(
                     .await?;
                 continue;
             }
-            let id = exchange_message_id(&account.id, &m.remote_id);
+            let id =
+                api_message_id(service, &account.id, &m.remote_id, exchange_message_id).await?;
+            if known.dismissed.contains(&m.remote_id) {
+                dismissed.insert(id.clone());
+            }
             let tags = nail_exchange::mapping::categories::tags_for_categories(&m.tags, master);
             let incoming = IncomingMessage {
                 uid: None,
@@ -1664,7 +1709,7 @@ async fn store_messages(
         if !fresh.is_empty() {
             let report = ingest_api_messages(service, local_folder.clone(), fresh).await?;
             if counts_as_new {
-                new_ids.extend(report.new);
+                new_ids.extend(report.new.into_iter().filter(|id| !dismissed.contains(id)));
             }
         }
     }
@@ -2273,15 +2318,12 @@ impl ExchangeExecutor<'_> {
                 if let Some(remote) =
                     crate::api_moves::file_stored(self.service, op, message_id, &target).await?
                 {
-                    let (id, f) = (message_id.clone(), folder.clone());
-                    let record = item_record(&f, None, None);
+                    crate::api_moves::record_remote(self.service, message_id, Some(remote)).await;
+                    let (id, record) = (message_id.clone(), item_record(&folder, None, None));
                     drop(
                         self.service
                             .store()
-                            .call(move |s| {
-                                s.set_message_remote_id(&id, Some(&remote))?;
-                                s.set_exchange_item(&id, &record)
-                            })
+                            .call(move |s| s.set_exchange_item(&id, &record))
                             .await,
                     );
                 }

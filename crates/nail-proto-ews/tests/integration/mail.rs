@@ -353,6 +353,25 @@ async fn folder_items_full_and_incremental() {
     assert_eq!(err.code, ErrorCode::NotFound);
 }
 
+/// One message by its id has what the folder's listing says about it.
+#[tokio::test]
+async fn one_message_reads_like_the_listing() {
+    let server = MockEwsServer::start().await.unwrap();
+    let engine = engine(&server);
+    let inbox = server.folder_id(None, "inbox").unwrap();
+    let DeltaOutcome::Delta(listed) = engine.folder_items(None, &inbox, None, None).await.unwrap()
+    else {
+        panic!("no listing");
+    };
+    assert_ne!(listed.added.len(), 0);
+    for message in &listed.added {
+        let read = engine.fetch_item(None, &message.remote_id).await.unwrap();
+        assert_eq!(&read, message);
+    }
+    let err = engine.fetch_item(None, "AAMkMissing").await.unwrap_err();
+    assert_eq!(err.code, ErrorCode::NotFound);
+}
+
 #[tokio::test]
 async fn mime_and_replayed_writes() {
     let server = MockEwsServer::start().await.unwrap();

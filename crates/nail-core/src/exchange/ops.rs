@@ -12,7 +12,7 @@ use nail_store::exchange::{ExchangeOp, ExchangeOpOutcome};
 
 use super::changed;
 use crate::error::{CoreError, Result};
-use crate::replay::op_error;
+use crate::replay::AfterFailure;
 use crate::service::Service;
 
 /// Replays the Exchange operation queue, one at a time (a create's id
@@ -99,13 +99,13 @@ pub(super) async fn replay_exchange_ops(
         };
         let (outcome, stop) = match result {
             Ok(server_id) => (ExchangeOpOutcome::Done { server_id }, false),
-            Err(err) if err.retryable && op.attempts < 5 => {
-                (ExchangeOpOutcome::Retry(op_error(err)), true)
-            }
-            Err(err) => {
-                tracing::warn!(%account, error = %err, "an Exchange operation failed");
-                (ExchangeOpOutcome::Failed(op_error(err)), false)
-            }
+            Err(err) => match AfterFailure::of(err, op.attempts) {
+                AfterFailure::Retry(error) => (ExchangeOpOutcome::Retry(error), true),
+                AfterFailure::GiveUp(error) => {
+                    tracing::warn!(%account, %error, "an Exchange operation failed");
+                    (ExchangeOpOutcome::Failed(error), false)
+                }
+            },
         };
         let row = op.id;
         service

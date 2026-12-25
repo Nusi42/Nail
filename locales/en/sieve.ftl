@@ -28,8 +28,6 @@ sieve-stale-edited = “{ $name }”: you edited it, but the server still runs t
 sieve-stale-disabled = “{ $name }”: you switched it off, but the server still runs it.
 sieve-stale-deleted = “{ $name }”: you deleted it, but the server still runs it.
 sieve-stale-hint = Your changes take effect once Nail has uploaded the new script. Until then Nail does not run these rules on new mail itself, so no message is handled twice.
-sieve-stale-reason-edited = The server still runs the version from before your last change.
-sieve-stale-reason-disabled = The rule is switched off, but the server still runs it.
 
 ## ManageSieve settings (nail_api::sieve::ManageSieveIssue)
 

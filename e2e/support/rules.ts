@@ -6,6 +6,7 @@ import {
   messageRows,
   runFromPalette,
   sectionInbox,
+  windowById,
 } from "./views";
 
 /** Subjects of two `demo-multi` Work Inbox messages the rules scenarios act on. */
@@ -91,6 +92,17 @@ export async function saveRule(editor: Locator): Promise<void> {
   const footer = rulesFooter(editor);
   await footer.getByRole("button", { name: "Save rule" }).click();
   await expect(footer.getByText("Saved")).toBeVisible();
+}
+
+/** Selects the rule `name` in the rules window and deletes it. */
+export async function deleteRule(window: Locator, name: string): Promise<void> {
+  await ruleInList(window, name).click();
+  const editor = window.getByRole("form", { name: "Rule" });
+  await rulesFooter(editor).getByRole("button", { name: "Delete rule…" }).click();
+  await windowById(window.page(), "rule-delete")
+    .getByRole("button", { name: "Delete rule" })
+    .click();
+  await expect(ruleInList(window, name)).toHaveCount(0);
 }
 
 /** Picks `item` in the menu of the first "+ Add …" button named `button` (conditions, actions). */

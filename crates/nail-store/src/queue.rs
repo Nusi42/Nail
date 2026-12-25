@@ -360,8 +360,11 @@ impl Undone {
 
 /// Undoes the local side of a dismissed move or delete (see
 /// [`Store::dismiss_failed_ops`]): the row goes back to its source. A row
-/// that has moved on (another write waits for it, or it has a UID again)
-/// is left alone; so is one of which nothing tells where the server has it.
+/// that stands for another server message by now (it has a UID again or
+/// another remote id: the copy was filed, or a sync matched one) stays, and
+/// the source's message is listed to fetch again. A row another write waits
+/// for is left alone; so is one of which nothing tells where the server has
+/// it.
 fn revert_move_out(tx: &Transaction<'_>, operation: &Operation, undone: &mut Undone) -> Result<()> {
     let Some(source) = operation.source() else {
         return Ok(());
@@ -418,24 +421,32 @@ fn revert_move_out(tx: &Transaction<'_>, operation: &Operation, undone: &mut Und
             ..
         }
     );
-    let Some((folder, row_uid, remote_id)) = row.filter(|_| !only_deletes) else {
-        if let Some(uid) = uid
-            && !stored_again
-        {
-            crate::sync_errors::record_refetch_in(
-                tx,
-                &source.folder_id,
-                uid,
-                source.header_message_id.as_deref(),
-            )?;
-        }
-        return Ok(());
-    };
-    if folder == source.folder_id.as_str()
-        || row_uid.is_some()
-        || (source.uid.is_none() && remote_id != source.remote_id)
-        || !pending_ops_for_message_in_tx(tx, id)?.is_empty()
+    let header = source.header_message_id.as_deref();
+    if source.uid.is_some()
+        && uid.is_none()
+        && let Some(header) = header
     {
+        crate::sync_errors::mark_refetch_dismissed_in(tx, &source.folder_id, header)?;
+    }
+    let Some((folder, ..)) = row.filter(|(folder, row_uid, remote_id)| {
+        !only_deletes
+            && (folder == source.folder_id.as_str()
+                || (row_uid.is_none() && *remote_id == source.remote_id))
+    }) else {
+        if stored_again {
+            return Ok(());
+        }
+        return match (uid, &source.remote_id) {
+            (Some(uid), _) => {
+                crate::sync_errors::record_refetch_in(tx, &source.folder_id, uid, header, true)
+            }
+            (None, Some(remote)) => {
+                crate::sync_errors::record_remote_refetch_in(tx, &source.folder_id, remote)
+            }
+            (None, None) => Ok(()),
+        };
+    };
+    if folder == source.folder_id.as_str() || !pending_ops_for_message_in_tx(tx, id)?.is_empty() {
         return Ok(());
     }
     undone.changed(FolderId(folder));
@@ -461,7 +472,8 @@ fn revert_move_out(tx: &Transaction<'_>, operation: &Operation, undone: &mut Und
 /// failed operations of `account` and undoes their moves and deletes
 /// locally, since the server never saw them. The row goes back to its source
 /// folder with its UID, or, when the row is gone (a permanent delete), the
-/// source UID is listed to fetch again ([`Store::record_refetch`]).
+/// source's message is listed to fetch again ([`Store::refetch_uids`],
+/// [`Store::remote_refetches`]).
 /// Returns the accounts of the operations (one entry each) and what changed.
 pub(crate) fn dismiss_failed_messages_in(
     tx: &Transaction<'_>,
@@ -1177,6 +1189,22 @@ impl Store {
                    AND json_extract(payload, '$.source.header_message_id') IS NOT NULL"
             ))?;
             let rows = stmt.query_map([folder.as_str()], |r| r.get::<_, String>(0))?;
+            Ok(rows.collect::<rusqlite::Result<_>>()?)
+        })
+    }
+
+    /// The remote ids of the account's messages whose move or delete out of
+    /// their folder waits for replay or failed: like
+    /// [`Store::held_move_outs`], for API accounts.
+    pub fn held_remote_ids(&self, account: &AccountId) -> Result<HashSet<String>> {
+        self.with_conn(|conn| {
+            let mut stmt = conn.prepare_cached(&format!(
+                "SELECT json_extract(payload, '$.source.remote_id') FROM op_queue
+                 WHERE state IN {HELD_STATES}
+                   AND json_extract(payload, '$.source.account_id') = ?1
+                   AND json_extract(payload, '$.source.remote_id') IS NOT NULL"
+            ))?;
+            let rows = stmt.query_map([account.as_str()], |r| r.get::<_, String>(0))?;
             Ok(rows.collect::<rusqlite::Result<_>>()?)
         })
     }

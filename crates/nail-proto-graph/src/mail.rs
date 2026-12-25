@@ -67,6 +67,55 @@ fn link_cursor(engine: &GraphEngine, cursor: &str) -> bool {
     url::Url::parse(cursor).is_ok_and(|u| engine.client.same_origin(&u))
 }
 
+/// Whether `folder` (an id or a well-known name) is the mailbox's Inbox.
+fn is_inbox(known: &WellKnown, folder: &str) -> bool {
+    folder.eq_ignore_ascii_case("inbox")
+        || known.by_id.get(folder) == Some(&ExchangeWellKnownFolder::Inbox)
+}
+
+/// The Exchange data of a message (Focused / Other only in the Inbox).
+fn message_info(mailbox: Option<&str>, inbox: bool, message: &Message) -> ExchangeMessageInfo {
+    ExchangeMessageInfo {
+        item_id: message.id.clone(),
+        conversation_id: message.conversation_id.clone(),
+        inference: message
+            .inference_classification
+            .as_deref()
+            .filter(|_| inbox)
+            .and_then(InferenceClassification::parse),
+        mailbox: lower(mailbox),
+    }
+}
+
+/// A message with its full metadata, read from `folder`.
+fn remote_message(
+    mailbox: Option<&str>,
+    folder: &str,
+    inbox: bool,
+    message: &Message,
+) -> RemoteMessage {
+    RemoteMessage {
+        remote_id: message.id.clone(),
+        thread_id: message.conversation_id.clone(),
+        folder: message
+            .parent_folder_id
+            .clone()
+            .filter(|f| !f.is_empty())
+            .unwrap_or_else(|| folder.to_owned()),
+        flags: flags_of(message),
+        tags: message.categories.clone().unwrap_or_default(),
+        internal_date: message
+            .received_date_time
+            .as_deref()
+            .and_then(text::to_unix),
+        size: None,
+        raw: None,
+        gmail: None,
+        change_key: message.change_key.clone(),
+        exchange: Some(message_info(mailbox, inbox, message)),
+    }
+}
+
 /// The flags of a message.
 pub fn flags_of(message: &Message) -> Flags {
     Flags {
@@ -248,8 +297,7 @@ impl GraphEngine {
             return Ok(DeltaOutcome::CursorExpired);
         }
         let known = self.well_known(mailbox).await?;
-        let inbox = folder.eq_ignore_ascii_case("inbox")
-            || known.by_id.get(folder) == Some(&ExchangeWellKnownFolder::Inbox);
+        let inbox = is_inbox(&known, folder);
         let mut delta = SyncDelta::default();
         let mut link = cursor.map(str::to_owned);
         let headers = [self.page_header()];
@@ -315,38 +363,10 @@ impl GraphEngine {
             delta.removed.push(message.id);
             return;
         }
-        let info = ExchangeMessageInfo {
-            item_id: message.id.clone(),
-            conversation_id: message.conversation_id.clone(),
-            inference: if inbox {
-                message
-                    .inference_classification
-                    .as_deref()
-                    .and_then(InferenceClassification::parse)
-            } else {
-                None
-            },
-            mailbox: lower(mailbox),
-        };
-        let folder_id = message
-            .parent_folder_id
-            .clone()
-            .filter(|f| !f.is_empty())
-            .unwrap_or_else(|| folder.to_owned());
-        if let Some(received) = &message.received_date_time {
-            delta.added.push(RemoteMessage {
-                remote_id: message.id.clone(),
-                thread_id: message.conversation_id.clone(),
-                folder: folder_id,
-                flags: flags_of(&message),
-                tags: message.categories.clone().unwrap_or_default(),
-                internal_date: text::to_unix(received),
-                size: None,
-                raw: None,
-                gmail: None,
-                change_key: message.change_key.clone(),
-                exchange: Some(info),
-            });
+        if message.received_date_time.is_some() {
+            delta
+                .added
+                .push(remote_message(mailbox, folder, inbox, &message));
         } else {
             let partial_flags =
                 (message.is_read.is_some() || message.flag.is_some()).then(|| flags_of(&message));
@@ -357,9 +377,33 @@ impl GraphEngine {
                 tags: message.categories.clone(),
                 gmail: None,
                 change_key: message.change_key.clone(),
-                exchange: Some(info),
+                exchange: Some(message_info(mailbox, inbox, &message)),
             });
         }
+    }
+
+    /// One message by its id, as [`Self::messages_delta`] lists it.
+    pub async fn message(
+        &self,
+        mailbox: Option<&str>,
+        remote_id: &str,
+    ) -> Result<RemoteMessage, GraphError> {
+        let known = self.well_known(mailbox).await?;
+        let message: Message = self
+            .client
+            .get_json(
+                &Self::message_path(mailbox, remote_id),
+                &[("$select", MESSAGE_SELECT.to_owned())],
+                &[],
+                "GET messages",
+            )
+            .await?;
+        let folder = message
+            .parent_folder_id
+            .clone()
+            .ok_or_else(|| GraphError::Protocol("a message without its folder".into()))?;
+        let inbox = is_inbox(&known, &folder);
+        Ok(remote_message(mailbox, &folder, inbox, &message))
     }
 
     /// The raw RFC 5322 bytes of a message (`$value`).

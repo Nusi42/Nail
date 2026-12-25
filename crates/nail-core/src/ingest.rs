@@ -15,7 +15,10 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::num::NonZeroUsize;
 
-use nail_api::{Address, Flags, Folder, FolderRole, MessageId, SummaryFacts};
+use nail_api::engine::EngineError;
+use nail_api::{
+    AccountId, Address, ErrorCode, Flags, Folder, FolderId, FolderRole, MessageId, SummaryFacts,
+};
 use nail_mime::{ParsedMessage, SummaryIds};
 use nail_search::{IndexDocument, SearchIndex};
 use nail_store::exchange::RemoteExtras;
@@ -24,6 +27,7 @@ use nail_store::{
     SyncedMessage,
 };
 
+use crate::dates::unix_of;
 use crate::ids;
 
 /// A raw message as delivered by a server (or the demo corpus).
@@ -275,19 +279,145 @@ fn resolve_id(
     // Messages keep their ids when Nail renames their folder (ADR 0196),
     // so a new folder at the old path could derive a taken id: then the
     // first free variant.
+    first_free_id(
+        &folder.path,
+        |path| ids::message_id(&folder.account_id, path, uid_validity, uid),
+        |id| store.message_exists(id),
+    )
+    .map(Some)
+}
+
+/// The id `derive` makes of `key`, or the first variant of it that is not
+/// `taken` by another message.
+fn first_free_id(
+    key: &str,
+    derive: impl Fn(&str) -> MessageId,
+    taken: impl Fn(&MessageId) -> nail_store::Result<bool>,
+) -> nail_store::Result<MessageId> {
+    let mut id = derive(key);
     let mut n = 0u32;
-    loop {
-        let id = if n == 0 {
-            ids::message_id(&folder.account_id, &folder.path, uid_validity, uid)
-        } else {
-            let path = format!("{}\u{1}{n}", folder.path);
-            ids::message_id(&folder.account_id, &path, uid_validity, uid)
-        };
-        if !store.message_exists(&id)? {
-            return Ok(Some(id));
-        }
+    while taken(&id)? {
         n = n.saturating_add(1);
+        id = derive(&format!("{key}\u{1}{n}"));
     }
+    Ok(id)
+}
+
+/// The id for the message `remote_id` of an API account that no row of the
+/// account has yet; `derive` makes it from the account and the server's id.
+/// A message moved into another account keeps the id it got here, so a
+/// message that stayed on this server (the move's last step was refused and
+/// dismissed) gets a variant of it.
+pub(crate) async fn api_message_id(
+    service: &crate::Service,
+    account: &AccountId,
+    remote_id: &str,
+    derive: fn(&AccountId, &str) -> MessageId,
+) -> crate::error::Result<MessageId> {
+    let (account, remote_id) = (account.clone(), remote_id.to_owned());
+    Ok(service
+        .store()
+        .call(move |s| {
+            first_free_id(
+                &remote_id,
+                |key| derive(&account, key),
+                |id| {
+                    if !s.message_exists(id)? {
+                        return Ok(false);
+                    }
+                    let other = s.message_remote_id(id)?.is_some_and(|r| r != remote_id);
+                    Ok(other || s.get_message(id)?.summary.account_id != account)
+                },
+            )
+        })
+        .await?)
+}
+
+/// The messages of an API account, by their ids on the server, that a
+/// listing must not take for new ones.
+pub(crate) struct KnownRemotes {
+    /// Their move or delete waits or failed
+    /// ([`nail_store::Store::held_remote_ids`]): they are not stored again,
+    /// as [`resolve_id`] does not for IMAP.
+    pub held: HashSet<String>,
+    /// Their failed write was dismissed and they are not fetched again yet
+    /// ([`remote_refetches`]): when a listing is faster, they are stored,
+    /// but are no new mail.
+    pub dismissed: HashSet<String>,
+}
+
+pub(crate) async fn known_remotes(
+    service: &crate::Service,
+    account: &AccountId,
+) -> crate::error::Result<KnownRemotes> {
+    let account = account.clone();
+    Ok(service
+        .store()
+        .call(move |s| {
+            // In this order: a dismissal in between is seen in one of them.
+            let held = s.held_remote_ids(&account)?;
+            let listed = s.remote_refetches(&account)?;
+            let dismissed = listed.into_iter().map(|(_, remote)| remote).collect();
+            Ok(KnownRemotes { held, dismissed })
+        })
+        .await?)
+}
+
+/// The messages of an API account to fetch again after their failed writes
+/// were dismissed ([`nail_store::Store::remote_refetches`]).
+pub(crate) async fn remote_refetches(
+    service: &crate::Service,
+    account: &AccountId,
+) -> crate::error::Result<Vec<(FolderId, String)>> {
+    let account = account.clone();
+    Ok(service
+        .store()
+        .call(move |s| s.remote_refetches(&account))
+        .await?)
+}
+
+/// What to do about a message of [`remote_refetches`] that the server
+/// answered with `fetched`: the message to store, or `None` when there is
+/// none (it is gone, or cannot be read now and stays listed).
+pub(crate) async fn refetched<T>(
+    service: &crate::Service,
+    folder: &FolderId,
+    remote_id: &str,
+    fetched: Result<T, EngineError>,
+) -> crate::error::Result<Option<T>> {
+    match fetched {
+        Ok(message) => Ok(Some(message)),
+        Err(err) if err.code == ErrorCode::NotFound => {
+            refetch_done(service, folder, remote_id, None).await?;
+            Ok(None)
+        }
+        Err(err) if err.retryable => Err(err.into()),
+        Err(err) => {
+            tracing::warn!(%folder, %err, "cannot fetch a message again after a dismissed write");
+            Ok(None)
+        }
+    }
+}
+
+/// A message of [`remote_refetches`] was stored in the folder `shown`, or
+/// is gone.
+pub(crate) async fn refetch_done(
+    service: &crate::Service,
+    folder: &FolderId,
+    remote_id: &str,
+    shown: Option<FolderId>,
+) -> crate::error::Result<()> {
+    let (listed, remote_id) = (folder.clone(), remote_id.to_owned());
+    service
+        .store()
+        .call(move |s| s.remove_remote_refetch(&listed, &remote_id))
+        .await?;
+    if let Some(folder) = shown {
+        service.broadcast(nail_api::Event::MailChanged {
+            folder_ids: vec![folder],
+        });
+    }
+    Ok(())
 }
 
 /// Stores the raw bytes of `messages` in the blob store and merges their
@@ -377,12 +507,8 @@ fn merge_prepared(
         kept.push(prepared);
         if !store.message_exists(&id)? {
             report.new.push(id.clone());
-            if let Some(at) = message
-                .internal_date
-                .as_deref()
-                .and_then(|date| chrono::DateTime::parse_from_rfc3339(date).ok())
-            {
-                report.delivered.insert(id.clone(), at.timestamp());
+            if let Some(at) = message.internal_date.as_deref().and_then(unix_of) {
+                report.delivered.insert(id.clone(), at);
             }
         } else if message.headers_only
             && store

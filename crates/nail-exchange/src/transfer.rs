@@ -99,6 +99,13 @@ mod tests {
         ) -> BoxFuture<'a, Result<DeltaOutcome, EngineError>> {
             Box::pin(async { Ok(DeltaOutcome::CursorExpired) })
         }
+        fn fetch_item<'a>(
+            &'a self,
+            _: Option<&'a str>,
+            _: &'a str,
+        ) -> BoxFuture<'a, Result<nail_api::engine::RemoteMessage, EngineError>> {
+            Box::pin(async { Err(EngineError::permanent(ErrorCode::Unsupported, "fake")) })
+        }
         fn fetch_mime<'a>(
             &'a self,
             mailbox: Option<&'a str>,

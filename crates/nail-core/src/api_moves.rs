@@ -26,6 +26,7 @@ use nail_proto_gmail::messages::{ListQuery, after_query};
 use nail_store::exchange::ExchangeFolderRecord;
 use nail_store::{CopyAttempt, MessageSource, QueuedOp};
 
+use crate::dates::unix_of;
 use crate::error::CoreError;
 use crate::replay::copies::{self, Earlier, same_message};
 use crate::replay::{record_remaining, remaining_expunge, remove_twin};
@@ -163,33 +164,19 @@ pub(crate) async fn move_out(
 }
 
 /// Records the remote id of a filed copy on the local message. A sync that
-/// saw the copy first stored it as a second row of the folder; that row
-/// goes.
+/// saw the copy first stored it as a second row; that row goes
+/// ([`nail_store::Store::claim_remote_id`]).
 pub(crate) async fn record_remote(service: &Service, message: &MessageId, remote: Option<String>) {
     let Some(remote) = remote else { return };
     let id = message.clone();
     let recorded = service
         .store()
-        .call(move |s| {
-            let summary = s.get_message(&id)?.summary;
-            let twin = match s.message_by_remote_id(&summary.account_id, &remote)? {
-                Some(other)
-                    if other != id
-                        && s.get_message(&other)?.summary.folder_id == summary.folder_id
-                        && s.pending_ops_for_message(&other)?.is_empty() =>
-                {
-                    Some((summary.folder_id, other))
-                }
-                _ => None,
-            };
-            s.set_message_remote_id(&id, Some(&remote))?;
-            Ok(twin)
-        })
+        .call(move |s| s.claim_remote_id(&id, &remote))
         .await;
     match recorded {
         Ok(None) => {}
         Ok(Some((folder, twin))) => remove_twin(service, &folder, twin).await,
-        Err(err) => tracing::debug!(%err, "cannot record the remote id of a filed copy"),
+        Err(err) => tracing::warn!(%err, "cannot record the remote id of a filed copy"),
     }
 }
 
@@ -255,7 +242,7 @@ pub(crate) async fn file_copy(
                 tracing::debug!(op = %op.id, "already filed by an earlier attempt");
                 return Ok(Some(remote_id));
             }
-            Earlier::Unclear => return Err(copies::unclear(op)),
+            Earlier::Unclear => return Err(copies::unclear(service, op).await),
             Earlier::Absent => {}
         }
     }
@@ -345,7 +332,7 @@ fn compare_rewritten(original: &[u8], stored: &[u8]) -> Likeness {
     };
     let words = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
     let same_date = match (&a.headers.date, &b.headers.date) {
-        (Some(a), Some(b)) => unix(a) == unix(b),
+        (Some(a), Some(b)) => unix_of(a) == unix_of(b),
         // Exchange dates mail that has no date.
         (None, _) => true,
         (Some(_), None) => false,
@@ -373,13 +360,6 @@ fn compare_rewritten(original: &[u8], stored: &[u8]) -> Likeness {
     }
 }
 
-/// An RFC 3339 time as Unix seconds.
-fn unix(rfc3339: &str) -> Option<i64> {
-    chrono::DateTime::parse_from_rfc3339(rfc3339)
-        .ok()
-        .map(|d| d.timestamp())
-}
-
 /// The Gmail search for messages that can be `raw`, uploaded for an
 /// operation queued at `queued_at`: `messages.insert` dates a message by
 /// its `Date` header, else by the time of the upload.
@@ -388,14 +368,14 @@ fn gmail_day_query(raw: &[u8], queued_at: &str) -> String {
         .headers
         .date
         .as_deref()
-        .and_then(unix);
+        .and_then(unix_of);
     match date {
         Some(date) => format!(
             "{} before:{}",
             after_query(date - DAY_SECS),
             (date + DAY_SECS).max(1)
         ),
-        None => after_query(unix(queued_at).unwrap_or(0) - DAY_SECS),
+        None => after_query(unix_of(queued_at).unwrap_or(0) - DAY_SECS),
     }
 }
 
@@ -633,12 +613,12 @@ mod tests {
 
     #[test]
     fn gmail_is_searched_around_the_date_the_upload_gets() {
-        let day = unix("2026-09-03T10:00:00Z").unwrap();
+        let day = unix_of("2026-09-03T10:00:00Z").unwrap();
         assert_eq!(
             gmail_day_query(RAW, "2026-12-24T10:00:00Z"),
             format!("after:{} before:{}", day - DAY_SECS, day + DAY_SECS)
         );
-        let queued = unix("2026-12-24T10:00:00Z").unwrap();
+        let queued = unix_of("2026-12-24T10:00:00Z").unwrap();
         assert_eq!(
             gmail_day_query(b"Subject: x\r\n\r\ny", "2026-12-24T10:00:00Z"),
             format!("after:{}", queued - DAY_SECS)

@@ -741,7 +741,7 @@ fn sieve_state_and_vacation() {
     let uploaded = |id: &str| UploadedRule {
         id: id.into(),
         name: Some(id.to_uppercase()),
-        digest: Some("0".repeat(64)),
+        digest: Some(id.repeat(8)),
     };
     let lists = uploaded("lists");
     let location = SieveLocation {
@@ -784,7 +784,7 @@ fn sieve_state_and_vacation() {
         .unwrap();
     let failed = store.sieve_record(&account).unwrap();
     assert_eq!(failed.history, record.history);
-    assert_eq!(failed.location, Some(location));
+    assert_eq!(failed.location, Some(location.clone()));
     store.record_sieve_error(&account, Some(&error)).unwrap();
     assert_eq!(
         store.sieve_record(&account).unwrap().last_error,
@@ -796,7 +796,7 @@ fn sieve_state_and_vacation() {
     // An upload whose answer is lost is known, also after a restart, until
     // it is confirmed or ruled out.
     store
-        .start_sieve_upload(&account, &[uploaded("boss")], T0 + 1_000)
+        .start_sieve_upload(&account, &[uploaded("boss")], &location, T0 + 1_000)
         .unwrap();
     let open = store.sieve_record(&account).unwrap().history;
     assert_eq!(open.unconfirmed().unwrap().rules, [uploaded("boss")]);
@@ -806,13 +806,15 @@ fn sieve_state_and_vacation() {
         store.sieve_record(&account).unwrap().history,
         record.history
     );
-    store.clear_sieve_upload(&account, T0 + 10_000).unwrap();
+    store
+        .clear_sieve_upload(&account, Some(&location), T0 + 10_000)
+        .unwrap();
     let cleared = store.sieve_record(&account).unwrap();
     assert_eq!((cleared.script_hash, cleared.uploaded_at), (None, None));
     assert_eq!(cleared.location, None);
     assert_eq!(cleared.history.active(), []);
     assert!(
-        cleared.history.ran_at(&lists.id, Some(T0 + 5_000)),
+        cleared.history.ran_at(&lists, Some(T0 + 5_000)),
         "mail delivered before the removal was handled by the server"
     );
     assert_eq!(cleared.vacation, vacation);
@@ -821,6 +823,51 @@ fn sieve_state_and_vacation() {
         store.sieve_record(&account).unwrap(),
         SieveRecord::default()
     );
+}
+
+/// A first upload without an answer may have put the script on the server:
+/// its place is known like that of a confirmed one, and leaving every place
+/// ends the script.
+#[test]
+fn a_lost_first_upload_has_a_place_to_leave() {
+    let store = with_messages();
+    let account = a1();
+    let place = |script_name: &str| SieveLocation {
+        host: "sieve.example.org".into(),
+        port: 4190,
+        tls: TlsMode::Starttls,
+        script_name: script_name.into(),
+    };
+    let rule = UploadedRule {
+        id: "boss".into(),
+        name: None,
+        digest: None,
+    };
+    for (name, at) in [("nail", T0), ("renamed", T0 + 10)] {
+        store
+            .start_sieve_upload(&account, std::slice::from_ref(&rule), &place(name), at)
+            .unwrap();
+    }
+    let record = store.sieve_record(&account).unwrap();
+    assert_eq!(record.script_hash, None);
+    assert_eq!(
+        record.places(),
+        [Some(place("nail")), Some(place("renamed"))]
+    );
+    store
+        .clear_sieve_upload(&account, Some(&place("nail")), T0 + 1_000)
+        .unwrap();
+    let left = store.sieve_record(&account).unwrap();
+    assert_eq!(left.places(), [Some(place("renamed"))]);
+    assert!(left.history.ran_at(&rule, None), "it may still run there");
+    store
+        .clear_sieve_upload(&account, Some(&place("renamed")), T0 + 2_000)
+        .unwrap();
+    let gone = store.sieve_record(&account).unwrap();
+    assert_eq!(gone.places(), []);
+    assert_eq!(gone.history.unconfirmed(), None);
+    assert!(gone.history.ran_at(&rule, Some(T0 + 500)));
+    assert!(!gone.history.ran_at(&rule, Some(T0 + 5_000)));
 }
 
 #[test]

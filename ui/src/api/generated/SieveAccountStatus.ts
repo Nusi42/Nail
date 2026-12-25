@@ -37,7 +37,8 @@ extensions: Array<string>,
 other_scripts: Array<string>, 
 /**
  * Where each rule that applies to the account runs, in `rules.kdl`
- * order.
+ * order; also a rule that is switched off or no longer applies as long
+ * as the server still runs it (a deleted one is only in `stale_rules`).
  */
 rules: Array<RuleSieveStatus>, 
 /**

@@ -38,8 +38,8 @@ use super::{
     ExchangeEngine as EngineKind, ExchangeWellKnownFolder, InferenceClassification, Room, RoomList,
 };
 use crate::engine::{
-    BoxFuture, DeltaOutcome, EngineError, FreeBusyProvider, OutgoingTransport, RemoteWrite,
-    WriteOutcome,
+    BoxFuture, DeltaOutcome, EngineError, FreeBusyProvider, OutgoingTransport, RemoteMessage,
+    RemoteWrite, WriteOutcome,
 };
 use crate::scheduling::InvitationResponse;
 
@@ -175,6 +175,14 @@ pub trait ExchangeMailEngine: Send + Sync + fmt::Debug {
         cursor: Option<&'a str>,
         since: Option<i64>,
     ) -> BoxFuture<'a, Result<DeltaOutcome, EngineError>>;
+
+    /// One message by its id, as [`Self::folder_items`] lists it: what a
+    /// dismissed write left on the server is stored again (ADR 0286).
+    fn fetch_item<'a>(
+        &'a self,
+        mailbox: Option<&'a str>,
+        remote_id: &'a str,
+    ) -> BoxFuture<'a, Result<RemoteMessage, EngineError>>;
 
     /// The raw RFC 5322 bytes of a message.
     fn fetch_mime<'a>(

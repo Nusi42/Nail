@@ -135,12 +135,36 @@ struct Deferral {
 
 /// The stored form of a failed attempt: its class and user-facing text
 /// stay with the operation (ADR 0230).
-pub(crate) fn op_error(err: EngineError) -> OpError {
+fn op_error(err: EngineError) -> OpError {
     let message = err.to_string();
     OpError {
         code: err.code,
         localized: err.localized.map(|l| *l),
         message,
+    }
+}
+
+/// After this many attempts a folder, label or Exchange write that fails
+/// again is given up (message writes: [`ReplayPolicy`]).
+const MAX_WRITE_ATTEMPTS: u32 = 5;
+
+/// What follows a failed attempt of a folder, label or Exchange write.
+pub(crate) enum AfterFailure {
+    /// It stays queued.
+    Retry(OpError),
+    /// It failed for good.
+    GiveUp(OpError),
+}
+
+impl AfterFailure {
+    /// Decides for a write that had `attempts` attempts before the one that
+    /// failed with `err`.
+    pub(crate) fn of(err: EngineError, attempts: u32) -> Self {
+        if err.retryable && attempts + 1 < MAX_WRITE_ATTEMPTS {
+            Self::Retry(op_error(err))
+        } else {
+            Self::GiveUp(op_error(err))
+        }
     }
 }
 
@@ -705,7 +729,7 @@ async fn append_once(
             tracing::debug!(op = %op.id, uid, "already filed by an earlier attempt");
             return Ok((Some(uid), Some(status.uid_validity)));
         }
-        Earlier::Unclear => return Err(copies::unclear(op)),
+        Earlier::Unclear => return Err(copies::unclear(service, op).await),
         Earlier::Absent => {}
     }
     if copies::valid_uid_next(op, &status).is_none() {
@@ -1501,6 +1525,23 @@ mod tests {
             let err = self.0.clone();
             Box::pin(async move { Err(err) })
         }
+    }
+
+    /// Folder, label and Exchange writes share one limit: the attempt that
+    /// makes five is the last one, a permanent error is never repeated.
+    #[test]
+    fn a_failed_write_is_given_up_after_the_fifth_attempt() {
+        let retried = |err: &EngineError, before| {
+            matches!(
+                AfterFailure::of(err.clone(), before),
+                AfterFailure::Retry(_)
+            )
+        };
+        let busy = EngineError::temporary(ErrorCode::Network, "busy");
+        assert!((0..4).all(|before| retried(&busy, before)));
+        assert!(!retried(&busy, 4));
+        let refused = EngineError::permanent(ErrorCode::Forbidden, "no");
+        assert!(!retried(&refused, 0));
     }
 
     /// A log line: its level and its fields as `name=value` text.

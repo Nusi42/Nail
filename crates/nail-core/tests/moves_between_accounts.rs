@@ -16,7 +16,7 @@ use cross_account::{Fixture, OTHER, contains, setup, with_subject};
 
 use nail_api::gmail::system::{INBOX, TRASH};
 use nail_api::rules::{FolderRef, RuleAction, RuleTrigger};
-use nail_api::{ErrorCode, Folder, FolderRole, MessageSummary, Request, Response};
+use nail_api::{ErrorCode, Folder, FolderRole, MessageId, MessageSummary, Request, Response};
 use nail_core::demo::{DemoMulti, MULTI_EXCHANGE_ID, MULTI_GMAIL_ID, MULTI_WORK_ID};
 use nail_proto_gmail::testing::InjectedError as GmailError;
 use nail_proto_graph::testing::InjectedError as GraphError;
@@ -288,7 +288,17 @@ async fn a_renumbered_target_keeps_the_source_when_the_copy_may_be_there() {
         unclear(&f).await;
         assert_eq!(copies(&f.demo.new_imap, &subject), 1, "nothing was filed");
         assert_eq!(copies(&f.demo.work, &subject), 1, "the source stays");
+        // Each server has one, also when the moved row stands for the one
+        // in the target.
+        let (source, target) = (f.inbox(MULTI_WORK_ID).await, f.inbox(OTHER).await);
+        f.sync(OTHER).await;
         dismiss_failed(&f).await;
+        eventually("shown in both folders", || async {
+            f.sync(MULTI_WORK_ID).await;
+            f.sync(OTHER).await;
+            shown(&f, &source, &subject).await == 1 && shown(&f, &target, &subject).await == 1
+        })
+        .await;
     }
     f.service.shutdown().await;
 }
@@ -355,12 +365,7 @@ async fn a_copy_synced_before_the_move_ended_shows_once() {
     f.settled().await;
     eventually("one row, the moved one", || async {
         f.sync(OTHER).await;
-        let rows: Vec<_> = common::messages(&f.service, &inbox.id)
-            .await
-            .into_iter()
-            .filter(|m| m.subject == SUBJECT)
-            .map(|m| m.id)
-            .collect();
+        let rows = rows(&f, &inbox, SUBJECT).await;
         rows == [moved.id.clone()]
     })
     .await;
@@ -398,6 +403,50 @@ impl Api {
                     .method("POST")
                     .on(MESSAGES)
                     .times(times),
+            ),
+        }
+    }
+
+    /// Every upload fails for good without storing anything.
+    fn forbid_uploads(self, demo: &DemoMulti) {
+        match self {
+            Self::Gmail => demo.gmail.inject(
+                GmailError::insufficient_scope()
+                    .method("POST")
+                    .on(MESSAGES)
+                    .times(ALWAYS),
+            ),
+            Self::Exchange => demo.graph.inject(
+                GraphError::not_found()
+                    .method("POST")
+                    .on(MESSAGES)
+                    .times(ALWAYS),
+            ),
+        }
+    }
+
+    /// Uploads and deletions work again.
+    fn clear_errors(self, demo: &DemoMulti) {
+        match self {
+            Self::Gmail => demo.gmail.clear_errors(),
+            Self::Exchange => demo.graph.clear_errors(),
+        }
+    }
+
+    /// The server refuses every permanent deletion.
+    fn refuse_deletions(self, demo: &DemoMulti) {
+        match self {
+            Self::Gmail => demo.gmail.inject(
+                GmailError::insufficient_scope()
+                    .method("DELETE")
+                    .on(MESSAGES)
+                    .times(ALWAYS),
+            ),
+            Self::Exchange => demo.graph.inject(
+                GraphError::access_denied()
+                    .method("POST")
+                    .on("/permanentDelete")
+                    .times(ALWAYS),
             ),
         }
     }
@@ -476,6 +525,43 @@ async fn a_lost_upload_answer_files_one_copy_in_api_accounts() {
     f.service.shutdown().await;
 }
 
+/// The copy was filed, its answer was lost and a sync stored it as a second
+/// row before the retry found it: the message shows once, as the moved row,
+/// which knows its server id.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_copy_synced_before_the_upload_ended_shows_once_in_api_accounts() {
+    let f = setup().await;
+    for api in Api::ALL {
+        for with_id in [true, false] {
+            let subject = format!("{api:?} synced early id {with_id}");
+            let raw = mail(&subject, with_id);
+            let inbox = f.inbox(api.account()).await;
+            // The move waits for the user, so the sync is first.
+            api.forbid_uploads(&f.demo);
+            let moved = move_mail(&f, &raw, &subject, api.account()).await;
+            eventually("the move failed", || async {
+                !ops(&f, OpState::Failed).is_empty()
+            })
+            .await;
+            api.deliver(&f.demo, &raw);
+            eventually("the copy was synced", || async {
+                f.sync(api.account()).await;
+                shown(&f, &inbox, &subject).await == 2
+            })
+            .await;
+            api.clear_errors(&f.demo);
+            retry_failed(&f).await;
+            api.filed_once(&f, &subject, false).await;
+            f.sync(api.account()).await;
+            let rows = rows(&f, &inbox, &subject).await;
+            assert_eq!(rows, std::slice::from_ref(&moved.id), "{subject}");
+            let remote = f.service.store().message_remote_id(&moved.id).unwrap();
+            assert!(remote.is_some(), "{subject}");
+        }
+    }
+    f.service.shutdown().await;
+}
+
 /// The history or delta cursor expired in between: an identical message may
 /// be older, so the source stays.
 #[tokio::test(flavor = "multi_thread")]
@@ -527,12 +613,7 @@ async fn a_vanished_api_folder_keeps_the_source() {
     const SUBJECT: &str = "Folder gone";
     let f = setup().await;
     f.inbox(MULTI_EXCHANGE_ID).await;
-    f.demo.graph.inject(
-        GraphError::not_found()
-            .method("POST")
-            .on(MESSAGES)
-            .times(ALWAYS),
-    );
+    Api::Exchange.forbid_uploads(&f.demo);
     move_mail(&f, &mail(SUBJECT, true), SUBJECT, MULTI_EXCHANGE_ID).await;
     eventually("the move failed", || async {
         !ops(&f, OpState::Failed).is_empty()
@@ -656,13 +737,19 @@ async fn moves_out_of_an_api_account_file_one_copy() {
     f.service.shutdown().await;
 }
 
-/// How many messages with `subject` a folder shows.
-async fn shown(f: &Fixture, folder: &Folder, subject: &str) -> usize {
+/// The messages with `subject` a folder shows.
+async fn rows(f: &Fixture, folder: &Folder, subject: &str) -> Vec<MessageId> {
     common::messages(&f.service, &folder.id)
         .await
-        .iter()
+        .into_iter()
         .filter(|m| m.subject == subject)
-        .count()
+        .map(|m| m.id)
+        .collect()
+}
+
+/// How many messages with `subject` a folder shows.
+async fn shown(f: &Fixture, folder: &Folder, subject: &str) -> usize {
+    rows(f, folder, subject).await.len()
 }
 
 /// The status bar reports one failed write; the user dismisses it. Then the
@@ -726,12 +813,7 @@ async fn a_failed_move_by_a_rule_is_counted_and_dismissed() {
         ),
     )
     .await;
-    f.demo.graph.inject(
-        GraphError::not_found()
-            .method("POST")
-            .on(MESSAGES)
-            .times(ALWAYS),
-    );
+    Api::Exchange.forbid_uploads(&f.demo);
     for renumbered in [false, true] {
         for with_id in [true, false] {
             let subject = format!("Ruled {renumbered} id {with_id}");
@@ -763,15 +845,133 @@ async fn a_dismissed_move_out_of_an_api_account_goes_back() {
     let target = f.inbox(MULTI_GMAIL_ID).await;
     Api::Exchange.deliver(&f.demo, &mail(SUBJECT, true));
     let message = exchange_message(&f, &source, SUBJECT).await;
-    f.demo.gmail.inject(
-        GmailError::insufficient_scope()
-            .method("POST")
-            .on(MESSAGES)
-            .times(ALWAYS),
-    );
+    Api::Gmail.forbid_uploads(&f.demo);
     f.move_to(&message, &target).await;
     dismissed_back_to(&f, &source, &target, SUBJECT).await;
     assert_eq!(in_exchange(&f.demo, SUBJECT).len(), 1);
     assert_eq!(in_gmail(&f.demo, SUBJECT).len(), 0);
+    f.service.shutdown().await;
+}
+
+/// A server refuses the permanent deletion of a message, alone or as the
+/// end of a move whose copy is filed. After "Dismiss" the message, which
+/// the server still has, shows again; a filed copy stays. No rule takes it
+/// for new mail.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_dismissed_deletion_in_an_api_account_shows_the_message_again() {
+    for (api, other) in [(Api::Gmail, Api::Exchange), (Api::Exchange, Api::Gmail)] {
+        let f = setup().await;
+        let source = f.inbox(api.account()).await;
+        let target = f.inbox(other.account()).await;
+        let mut messages = Vec::new();
+        for subject in ["Deleted", "Moved out"] {
+            api.deliver(&f.demo, &mail(subject, true));
+            eventually("synced", || async {
+                f.sync(api.account()).await;
+                shown(&f, &source, subject).await == 1
+            })
+            .await;
+            messages.push(with_subject(&f.service, &source, subject).await.unwrap());
+        }
+        common::save_rule(
+            &f.service,
+            common::subject_rule(
+                "Seen as new",
+                vec![RuleTrigger::Arrival],
+                "e",
+                vec![RuleAction::Flag { flagged: true }],
+            ),
+        )
+        .await;
+        api.refuse_deletions(&f.demo);
+        ok(
+            &f.service,
+            Request::DeleteMessages {
+                message_ids: vec![messages[0].id.clone()],
+                permanent: true,
+            },
+        )
+        .await;
+        f.move_to(&messages[1], &target).await;
+        eventually("both deletions failed", || async {
+            ops(&f, OpState::Failed).len() == 2
+        })
+        .await;
+        // A full listing does not bring them back while they are held.
+        api.expire(&f.demo);
+        f.sync(api.account()).await;
+        for subject in ["Deleted", "Moved out"] {
+            assert_eq!(shown(&f, &source, subject).await, 0, "{api:?} {subject}");
+        }
+        dismiss_failed(&f).await;
+        eventually("shown again", || async {
+            f.sync(api.account()).await;
+            f.sync(other.account()).await;
+            shown(&f, &source, "Deleted").await == 1 && shown(&f, &source, "Moved out").await == 1
+        })
+        .await;
+        assert_eq!(shown(&f, &target, "Moved out").await, 1, "{api:?}");
+        assert_eq!(other.copies(&f.demo, "Moved out"), 1);
+        for subject in ["Deleted", "Moved out"] {
+            let message = with_subject(&f.service, &source, subject).await.unwrap();
+            assert!(!message.flags.flagged, "{api:?} {subject}: no new mail");
+        }
+        // A listing may have been faster; then the next pass forgets them.
+        let account = api.account().into();
+        eventually("nothing is left to fetch again", || async {
+            f.sync(api.account()).await;
+            let listed = f.service.store().remote_refetches(&account);
+            listed.unwrap().is_empty()
+        })
+        .await;
+        assert_eq!(shown(&f, &source, "Deleted").await, 1);
+        f.service.shutdown().await;
+    }
+}
+
+/// A second mail with the Message-ID of a message whose move failed is held
+/// back until the move is dismissed. Then the arrival rules run for it, and
+/// not for the message of the move.
+#[tokio::test(flavor = "multi_thread")]
+async fn mail_held_back_by_a_failed_move_is_new_mail_once_it_is_dismissed() {
+    const SUBJECT: &str = "Sent twice";
+    let f = setup().await;
+    let source = f.inbox(MULTI_WORK_ID).await;
+    let target = f.inbox(MULTI_EXCHANGE_ID).await;
+    fully_synced(&f, &source).await;
+    Api::Exchange.forbid_uploads(&f.demo);
+    let raw = mail(SUBJECT, true);
+    move_mail(&f, &raw, SUBJECT, MULTI_EXCHANGE_ID).await;
+    eventually("the move failed", || async {
+        !ops(&f, OpState::Failed).is_empty()
+    })
+    .await;
+    common::save_rule(
+        &f.service,
+        common::subject_rule(
+            "Seen as new",
+            vec![RuleTrigger::Arrival],
+            SUBJECT,
+            vec![RuleAction::Flag { flagged: true }],
+        ),
+    )
+    .await;
+    deliver(&f.demo.work, &raw);
+    fully_synced(&f, &source).await;
+    assert_eq!(shown(&f, &source, SUBJECT).await, 0, "held back");
+    dismiss_failed(&f).await;
+    eventually("both show, the second one is flagged", || async {
+        f.sync(MULTI_WORK_ID).await;
+        let mut flagged: Vec<bool> = common::messages(&f.service, &source.id)
+            .await
+            .iter()
+            .filter(|m| m.subject == SUBJECT)
+            .map(|m| m.flags.flagged)
+            .collect();
+        flagged.sort_unstable();
+        flagged == [false, true]
+    })
+    .await;
+    assert_eq!(shown(&f, &target, SUBJECT).await, 0);
     f.service.shutdown().await;
 }

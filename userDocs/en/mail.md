@@ -367,8 +367,15 @@ If the connection breaks during a move into another account, Nail checks on
 the next attempt whether the message already arrived there, so you do not get
 a second copy. In rare cases it cannot tell, for example when two identical
 messages arrived in the meantime. Then the move fails with a notice in the
-status bar and the original stays: compare both folders, delete a copy you do
-not need, then choose **Retry** or **Dismiss**.
+status bar that names the message and the folder, and the original stays.
+Choose **Dismiss**: the original shows again in its old folder. If the message
+is in the other folder too, delete the one you do not need; if not, move it
+again.
+
+The same can happen when Nail saves a message on the server (a sent message,
+a draft, an imported message or a copy a rule made). Then nothing has to be
+moved: if you see the message twice in the folder the notice names, delete one
+of the two, then choose **Dismiss**.
 
 Moving into **Drafts**, **Trash** or **Junk** asks first, in the same window,
 how many messages will go there (for example "Move 9 messages to Drafts?").

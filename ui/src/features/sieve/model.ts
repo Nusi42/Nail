@@ -7,8 +7,6 @@
 import {
   DEFAULT_VACATION,
   MAX_SCRIPT_NAME_LEN,
-  type RuleSieveStatus,
-  type SieveAccountStatus,
   type VacationIssue,
   type VacationSettings,
 } from "../../api/generated";
@@ -19,30 +17,6 @@ export {
   SIEVE_STATE_VALUES as SIEVE_STATES,
   STALE_RULE_CHANGE_VALUES as STALE_RULE_CHANGES,
 } from "../../api/generated";
-
-/**
- * Where the account's rules run, for the table: a rule the server still runs
- * in its old form says so as its reason, and one that is switched off is
- * listed as long as the server runs it. A deleted rule has no row.
- */
-export function placedRules({
-  rules,
-  stale_rules,
-}: Pick<SieveAccountStatus, "rules" | "stale_rules">): RuleSieveStatus[] {
-  const stale = stale_rules
-    .filter((s) => s.change !== "deleted")
-    .map((s): RuleSieveStatus => ({
-      rule_id: s.rule_id,
-      placement: "server",
-      reasons: [{ id: `sieve-stale-reason-${s.change}` }],
-    }));
-  const byId = new Map(stale.map((s) => [s.rule_id, s]));
-  const listed = new Set(rules.map((r) => r.rule_id));
-  return [
-    ...rules.map((r) => byId.get(r.rule_id) ?? r),
-    ...stale.filter((s) => !listed.has(s.rule_id)),
-  ];
-}
 
 /** `VacationSettings::default()`. */
 export function defaultVacation(): VacationSettings {

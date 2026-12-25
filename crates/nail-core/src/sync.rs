@@ -1022,16 +1022,21 @@ async fn retry_skipped(
     fetch: BodyFetch,
     uid_validity: u32,
 ) -> Result<StoredBatches> {
-    let (uids, held_back) = {
+    let (uids, dismissed) = {
         let id = folder.id.clone();
         ctx.store
             .call(move |s| {
                 let mut uids = s.skipped_uids(&id, SKIPPED_RETRIES)?;
-                let held_back = s.refetch_uids(&id, SKIPPED_RETRIES)?;
-                uids.extend(&held_back);
+                let again = s.refetch_uids(&id, SKIPPED_RETRIES)?;
+                uids.extend(again.iter().map(|r| r.uid));
                 uids.sort_unstable();
                 uids.dedup();
-                Ok((uids, held_back))
+                let dismissed: Vec<u32> = again
+                    .into_iter()
+                    .filter(|r| r.dismissed)
+                    .map(|r| r.uid)
+                    .collect();
+                Ok((uids, dismissed))
             })
             .await?
     };
@@ -1075,10 +1080,11 @@ async fn retry_skipped(
             for (uid, details) in &failed {
                 s.record_skipped(&target.id, *uid, details)?;
             }
-            // A message held back by a write the user dismissed is not new:
-            // a rule that failed to move it would only move it again.
+            // The message of a write the user dismissed is not new: a rule
+            // that failed to move it would only move it again. Another copy
+            // that the write held back is.
             let mut arrivals = report.arrivals();
-            for uid in held_back {
+            for uid in dismissed {
                 let known = s.message_id_by_uid(&target.id, uid)?;
                 arrivals.retain(|a| Some(&a.message_id) != known.as_ref());
             }

@@ -259,7 +259,8 @@ crates/nail-store      SQLite metadata (v19), blob store, per-account operation 
                        v19 (ADRs 0190 / 0191): sync_errors.rs (sync_errors: last error per account / folder,
                        sync_skipped: messages a folder sync skipped, with attempts and ErrorDetails)
                        v23 (ADR 0233): sync_refetch (server UIDs to fetch again: held back by a waiting or
-                       failed move-out, or given back by a dismissed write); drafts linked to a received message
+                       failed move-out, or given back by a dismissed write: `dismissed`, v37; remote_refetch, v37,
+                       is the same for API accounts, by remote id); drafts linked to a received message
                        unlinked (compose.rs unlink_received_server_copies)
                        v18 (P3 WP-perf, ADR 0166): five triggers keep thread_activity equal to the backfill
                        (activity.rs MAINTENANCE_SQL; a later migration that rebuilds messages / folders must recreate
@@ -2150,20 +2151,27 @@ The contract, integration and review notes of each wave, in short; the ADRs name
 
 - Contract (ADR 0285, schema v36 `migrations/v36.sql`): `nail-store` `sieve_history.rs` (`SieveHistory` in
   `sieve_state.history`: the scripts a server ran with rule digests; `stale` = rules running in their old form,
-  `ran_at` = whether a rule ran on the server for a message delivered at a time), `Arrival` /
+  `active_now` = what became of each on disk, `ran_at` = whether a rule ran on the server for a message delivered at a
+  time), `SieveRecord::places` (where the script is or may be), `Arrival` /
   `rule_inbox.delivered_at`; `copy_attempt.rs` (`CopyAttempt`, `Store::record_copy_attempt`: the target's state before
   a copy is filed); `write_failures.rs` (`Store::failed_writes` over all four queues, `finish_attempt`). `nail-api`:
   `WriteQueue` (the queues and their operation ids), `OpFailure.queue`, `StaleServerRule` in
   `SieveAccountStatus.stale_rules`. `nail-core`: `gmail_labels.rs` and `exchange/ops.rs` replay the label and Exchange
-  queues (split from `gmail.rs` / `exchange/sync.rs`). `nail_util::row_id::parse_row_id`.
+  queues (split from `gmail.rs` / `exchange/sync.rs`); `replay.rs` `AfterFailure` decides for them and the folder queue
+  between another attempt and giving up. `dates.rs` `unix_of` reads RFC 3339 times. `nail_util::row_id::parse_row_id`.
 - Sieve (ADR 0285): `nail-core` `sieve.rs` records an upload as unconfirmed before it starts and settles it at the next
   login; `rules.rs` `ServerRules::ran` leaves out what the server ran for a message delivered at
-  `Arrival::delivered_at` (`ingest.rs` `IngestReport::arrivals`, from the IMAP `INTERNALDATE`). UI:
+  `Arrival::delivered_at` (`ingest.rs` `IngestReport::arrivals`, from the IMAP `INTERNALDATE`); `active_placements`
+  lists where the rules run now (the mock core's port is pinned by the `sieve-active` ts-vectors). UI:
   `features/sieve/Sieve.tsx` part `sieve-status.stale`. Tests: `tests/m2c_wired.rs`, e2e `v1-p1-sieve-stale.spec.ts`.
 - Moves between accounts (ADR 0286): `replay/copies.rs` (`Earlier`, `same_message`, text `move-copy-unclear` in
   `core-moves.ftl`), `api_moves.rs`. Rows of waiting and failed moves survive a sync: `queue.rs` `has_held_op`,
   `Store::is_moved_in`. `revert_move_out` undoes a dismissed move by UID or remote id; `DismissedOps::removed` are rows
-  the server's own copy replaces. Tests: `tests/moves_between_accounts.rs` with the fixture `tests/cross_account/mod.rs`
+  the server's own copy replaces. What a dismissed write leaves at the source is fetched again: `sync_refetch` by UID,
+  `remote_refetch` (schema v37) by remote id (`refetch` in `gmail.rs` and `exchange/sync.rs`,
+  `ExchangeMailEngine::fetch_item`); `Store::held_remote_ids` keeps listings from storing it before, and
+  `ingest.rs` `api_message_id` finds it a free id. `Store::claim_remote_id` gives a moved row the id its synced copy
+  holds. Tests: `tests/moves_between_accounts.rs` with the fixture `tests/cross_account/mod.rs`
   (shared with `tags_across_accounts.rs`); mock controls `MockImapServer::lose_answer_to` (the command is carried
   out, its answer lost) and `clear_errors` of the API mocks.
 - Failed writes (ADR 0287): `nail-store` `write_failures.rs` is the one place that counts, lists, retries and dismisses

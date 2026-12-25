@@ -9,7 +9,8 @@ use nail_api::AccountId;
 use nail_api::accounts::{AccountConfig, AuthConfig, IncomingServer, SendingMailbox};
 use nail_api::engine::{
     AccessTokenProvider, BoxFuture, DeltaOutcome, EngineError, Envelope, FreeBusyProvider,
-    OutgoingTransport, RemoteWrite, SecretStore, SendReceipt, SyncDelta, WriteOutcome,
+    OutgoingTransport, RemoteMessage, RemoteWrite, SecretStore, SendReceipt, SyncDelta,
+    WriteOutcome,
 };
 use nail_api::exchange::engine::{
     ExchangeDirectoryEngine, ExchangeEngine, ExchangeFolderClass, ExchangePimWrite,
@@ -258,6 +259,22 @@ impl EwsEngine {
     }
 
     /// The raw MIME of a message.
+    /// One message by its id, as [`Self::items`] lists it.
+    async fn item(
+        &self,
+        mailbox: Option<&str>,
+        remote_id: &str,
+    ) -> Result<RemoteMessage, EwsError> {
+        let shape = message_shape(self.options.focused_inbox);
+        let item = self
+            .client
+            .get_item(mailbox, &ItemRef::new(remote_id), &shape)
+            .await?;
+        remote_message(&item, "", mailbox)
+            .filter(|m| !m.folder.is_empty())
+            .ok_or_else(|| EwsError::Protocol("GetItem without the item's ids".into()))
+    }
+
     async fn mime(&self, mailbox: Option<&str>, remote_id: &str) -> Result<Vec<u8>, EwsError> {
         self.client.get_mime(mailbox, remote_id).await
     }
@@ -1390,6 +1407,7 @@ nail_exchange::exchange_mail_engine!(
     EwsEngine {
         folder_hierarchy: hierarchy,
         folder_items: items,
+        fetch_item: item,
         fetch_mime: mime,
         write: replay,
         classify: classify_items,

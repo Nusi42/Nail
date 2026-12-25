@@ -220,6 +220,24 @@ pub struct SieveRecord {
     pub history: SieveHistory,
 }
 
+impl SieveRecord {
+    /// Every place where Nail's script is or may be: the one of the last
+    /// confirmed upload (`None` = uploaded before schema v8, where the
+    /// settings say) and those of uploads without an answer.
+    pub fn places(&self) -> Vec<Option<SieveLocation>> {
+        let mut places = Vec::new();
+        if self.script_hash.is_some() {
+            places.push(self.location.clone());
+        }
+        for place in self.history.unconfirmed().map_or(&[][..], |s| &s.places) {
+            if !places.iter().any(|p| p.as_ref() == Some(place)) {
+                places.push(Some(place.clone()));
+            }
+        }
+        places
+    }
+}
+
 /// Where Nail's script was uploaded: the ManageSieve endpoint and the
 /// script name in effect at the time.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1199,19 +1217,20 @@ impl Store {
         Ok(())
     }
 
-    /// Records that an upload of a script with `rules` starts (Unix seconds
-    /// `now`): called before the first command that may change the server's
+    /// Records that an upload of a script with `rules` to `place` starts
+    /// (Unix seconds `now`): called before the first command that may change the server's
     /// script, so a lost answer or a crash leaves the upload known as
     /// unconfirmed (ADR 0285).
     pub fn start_sieve_upload(
         &self,
         account: &AccountId,
         rules: &[UploadedRule],
+        place: &SieveLocation,
         now: i64,
     ) -> Result<()> {
         self.with_tx(|tx| {
             Self::ensure_sieve_row(tx, account)?;
-            Self::change_sieve_history(tx, account, |h| h.start(rules.to_vec(), now))
+            Self::change_sieve_history(tx, account, |h| h.start(rules.to_vec(), place, now))
         })
     }
 
@@ -1241,18 +1260,43 @@ impl Store {
         })
     }
 
-    /// Forgets the recorded upload (Nail's script was removed from the
-    /// server at `now`, or ManageSieve was switched off); keeps the vacation
-    /// settings and, for mail delivered before, the script history.
-    pub fn clear_sieve_upload(&self, account: &AccountId, now: i64) -> Result<()> {
+    /// Records that Nail's script is gone from `place` (one of
+    /// [`SieveRecord::places`]) since `now`; keeps the vacation settings and,
+    /// for mail delivered before, the script history. Once it is gone from
+    /// every place, no rule runs on the server any more.
+    pub fn clear_sieve_upload(
+        &self,
+        account: &AccountId,
+        place: Option<&SieveLocation>,
+        now: i64,
+    ) -> Result<()> {
+        let record = self.sieve_record(account)?;
+        let confirmed_here = record.script_hash.is_some() && record.location.as_ref() == place;
+        let confirmed_elsewhere = record.script_hash.is_some() && !confirmed_here;
         self.with_tx(|tx| {
             tx.execute(
-                "UPDATE sieve_state SET script_hash = NULL, uploaded_at = NULL, last_error = NULL,
-                     location = NULL
-                 WHERE account_id = ?1",
+                "UPDATE sieve_state SET last_error = NULL WHERE account_id = ?1",
                 [account.as_str()],
             )?;
-            Self::change_sieve_history(tx, account, |h| h.confirm(Vec::new(), now))
+            if confirmed_here {
+                tx.execute(
+                    "UPDATE sieve_state SET script_hash = NULL, uploaded_at = NULL,
+                         location = NULL
+                     WHERE account_id = ?1",
+                    [account.as_str()],
+                )?;
+            }
+            Self::change_sieve_history(tx, account, |h| {
+                if h.leave(place) {
+                    return;
+                }
+                let left = if confirmed_elsewhere {
+                    h.active().to_vec()
+                } else {
+                    Vec::new()
+                };
+                h.confirm(left, now);
+            })
         })
     }
 

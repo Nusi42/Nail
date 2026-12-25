@@ -65,7 +65,7 @@ describe("sieve mock", () => {
     }
   });
 
-  it("names the rules changed since the last upload while uploads fail", async () => {
+  it("names the rules changed since the last upload until the next one", async () => {
     const t = transport();
     const account = imapAccount(t);
     const { sieve, rules } = t.data.features;
@@ -82,10 +82,12 @@ describe("sieve mock", () => {
     const stale = async () => {
       const response = await t.send({ type: "GetSieveStatus", account_id: account.id });
       if (response.type !== "SieveStatus") throw new Error("no status");
-      return response.accounts[0]?.stale_rules.map((s) => [s.name, s.change]);
+      const [status] = response.accounts;
+      states.push(status?.state);
+      return status?.stale_rules.map((s) => [s.name, s.change]);
     };
+    const states: (string | undefined)[] = [];
     await t.send({ type: "SyncSieve", account_id: account.id });
-    sieve.failWith = "network";
     expect(await stale()).toEqual([]);
     const [a, b, , d] = rules.rules;
     if (!a || !b || !d) throw new Error("no rules");
@@ -95,14 +97,18 @@ describe("sieve mock", () => {
       { ...b, enabled: false },
       { ...a, actions: [] },
     ];
-    expect(await stale()).toEqual([
+    const changed = [
       ["Rule a", "edited"],
       ["Rule b", "disabled"],
       ["Rule c", "deleted"],
-    ]);
+    ];
+    expect(await stale()).toEqual(changed);
+    sieve.failWith = "network";
+    expect(await stale()).toEqual(changed);
     sieve.failWith = null;
     await t.send({ type: "SyncSieve", account_id: account.id });
     expect(await stale()).toEqual([]);
+    expect(states).toEqual(["in-sync", "pending", "failed", "in-sync"]);
   });
 
   it("validates and stores vacation replies", async () => {

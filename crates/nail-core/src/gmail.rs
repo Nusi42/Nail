@@ -46,7 +46,10 @@ use crate::{
     engine::{Signals, stopped},
     error::{CoreError, Result},
     ids,
-    ingest::{API_INGEST_CHUNK, IncomingMessage, ingest_api_messages},
+    ingest::{
+        API_INGEST_CHUNK, IncomingMessage, api_message_id, ingest_api_messages, known_remotes,
+        refetch_done, refetched, remote_refetches,
+    },
     replay::{
         Grouped, OpExecutor, group_results, group_slots, recorded_or, replay_account, sort_group,
     },
@@ -414,6 +417,7 @@ async fn pass(
             .await?;
     }
     sync_labels(service, account, engine).await?;
+    refetch(service, account, engine).await?;
     let id = account.clone();
     let state = service.store().call(move |s| s.gmail_sync(&id)).await?;
     let Some(cursor) = state.history_id else {
@@ -466,6 +470,21 @@ async fn pass(
     }
     total.cursor = cursor;
     Ok(DeltaOutcome::Delta(total))
+}
+
+/// Stores the messages again that dismissed writes left on the server; they
+/// are no new mail.
+async fn refetch(service: &Service, account: &AccountId, engine: &Arc<GmailEngine>) -> Result<()> {
+    for (folder, remote_id) in remote_refetches(service, account).await? {
+        let fetched = engine.message(&remote_id).await.map_err(EngineError::from);
+        let Some(message) = refetched(service, &folder, &remote_id, fetched).await? else {
+            continue;
+        };
+        let shown = ids::folder_id(account, &message.folder);
+        store_messages(service, account, engine, &[message], false).await?;
+        refetch_done(service, &folder, &remote_id, Some(shown)).await?;
+    }
+    Ok(())
 }
 
 /// The server's label list into the store (renames carry their tags).
@@ -699,6 +718,8 @@ async fn store_messages(
         return Ok(());
     }
     let mut new_ids: Vec<(MessageId, FolderId)> = Vec::new();
+    let known = known_remotes(service, account).await?;
+    let mut dismissed: HashSet<MessageId> = HashSet::new();
     for chunk in messages.chunks(API_INGEST_CHUNK) {
         // Known messages: metadata only.
         let mut fresh: Vec<RemoteMessage> = Vec::new();
@@ -712,7 +733,8 @@ async fn store_messages(
                 change_key: m.change_key.clone(),
                 exchange: m.exchange.clone(),
             };
-            if !apply_change(service, account, &change).await? {
+            if !apply_change(service, account, &change).await? && !known.held.contains(&m.remote_id)
+            {
                 fresh.push(m.clone());
             }
         }
@@ -726,7 +748,10 @@ async fn store_messages(
                     Err(err) => return Err(core_error(err)),
                 },
             };
-            let id = gmail_message_id(account, &m.remote_id);
+            let id = api_message_id(service, account, &m.remote_id, gmail_message_id).await?;
+            if known.dismissed.contains(&m.remote_id) {
+                dismissed.insert(id.clone());
+            }
             let folder = gmail_folders(account)
                 .into_iter()
                 .find(|f| f.path == m.folder)
@@ -756,7 +781,8 @@ async fn store_messages(
             // Only mail arriving in the inbox or a user folder counts (like
             // IMAP): never the user's own sent mail, Spam or Trash.
             if crate::sync::runs_arrival_rules(folder.role) {
-                new_ids.extend(report.new.into_iter().map(|id| (id, folder.id.clone())));
+                let new = report.new.into_iter().filter(|id| !dismissed.contains(id));
+                new_ids.extend(new.map(|id| (id, folder.id.clone())));
             }
         }
     }

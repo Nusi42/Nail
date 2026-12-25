@@ -2,13 +2,12 @@
 
 use std::sync::Arc;
 
-use nail_api::engine::EngineError;
 use nail_api::{AccountId, Event};
 use nail_proto_gmail::GmailEngine;
 use nail_store::gmail::{GmailLabelOp, GmailLabelOpOutcome, LOCAL_LABEL_PREFIX};
 
 use crate::error::Result;
-use crate::replay::op_error;
+use crate::replay::AfterFailure;
 use crate::service::Service;
 
 /// Replays queued label operations, one at a time (a create's id moves
@@ -52,15 +51,13 @@ pub(crate) async fn replay_label_ops(
         };
         let (outcome, stop) = match result {
             Ok(server_id) => (GmailLabelOpOutcome::Done { server_id }, false),
-            Err(err) => {
-                let err: EngineError = err.into();
-                if err.retryable && op.attempts < 5 {
-                    (GmailLabelOpOutcome::Retry(op_error(err)), true)
-                } else {
-                    tracing::warn!(%account, error = %err, "a Gmail label operation failed");
-                    (GmailLabelOpOutcome::Failed(op_error(err)), false)
+            Err(err) => match AfterFailure::of(err.into(), op.attempts) {
+                AfterFailure::Retry(error) => (GmailLabelOpOutcome::Retry(error), true),
+                AfterFailure::GiveUp(error) => {
+                    tracing::warn!(%account, %error, "a Gmail label operation failed");
+                    (GmailLabelOpOutcome::Failed(error), false)
                 }
-            }
+            },
         };
         let row = op.id;
         service

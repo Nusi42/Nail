@@ -32,6 +32,7 @@ mod conversations;
 mod creds;
 mod crypto;
 mod customize;
+mod dates;
 #[cfg(feature = "demo")]
 pub mod demo;
 mod desktop;

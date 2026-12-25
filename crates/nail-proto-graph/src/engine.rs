@@ -229,6 +229,7 @@ nail_exchange::exchange_mail_engine!(
     GraphEngine {
         folder_hierarchy: hierarchy,
         folder_items: messages_delta,
+        fetch_item: message,
         fetch_mime: mime,
         write: replay,
         classify: classify_messages,

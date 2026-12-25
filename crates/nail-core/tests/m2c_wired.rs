@@ -550,17 +550,80 @@ async fn a_lost_answer_keeps_the_upload_recorded_and_a_refusal_does_not() {
     }
     let receipts = save_rule(&f.service, subject_rule("Receipts", "receipt")).await;
     failed_then_uploaded(&f, |h| {
-        h.unconfirmed().is_some() && h.ran_at(&invoices.id, None) && h.ran_at(&receipts.id, None)
+        h.unconfirmed().is_some()
+            && h.ran_at(&(&invoices).into(), None)
+            && h.ran_at(&(&receipts).into(), None)
     })
     .await;
 
     f.demo.sieve.fail("PUTSCRIPT", "try again later", 3);
     let tickets = save_rule(&f.service, subject_rule("Tickets", "ticket")).await;
     failed_then_uploaded(&f, |h| {
-        h.unconfirmed().is_none() && h.ran_at(&receipts.id, None) && !h.ran_at(&tickets.id, None)
+        h.unconfirmed().is_none()
+            && h.ran_at(&(&receipts).into(), None)
+            && !h.ran_at(&(&tickets).into(), None)
     })
     .await;
     f.service.shutdown().await;
+}
+
+/// A first upload stored the script, but its answer was lost: switching
+/// ManageSieve off and deleting the account still remove it, and Nail runs
+/// the rule again.
+#[tokio::test]
+async fn a_first_upload_without_an_answer_is_removed_too() {
+    for delete in [false, true] {
+        let f = setup().await;
+        synced(&f).await;
+        let account = AccountId::new(MULTI_WORK_ID);
+        let rule = save_rule(&f.service, subject_rule("Invoices", "old invoice")).await;
+        for _ in 0..100 {
+            f.demo.sieve.disconnect_on("PUTSCRIPT");
+        }
+        set_sieve(&f.service, true).await;
+        in_state(&f.service, SieveState::Failed).await;
+        eventually("the upload may have arrived", || async {
+            let record = f.service.store().sieve_record(&account).unwrap();
+            record.script_hash.is_none() && !record.places().is_empty()
+        })
+        .await;
+        let Response::SieveScript { script, .. } = f
+            .service
+            .handle(Request::PreviewSieveScript {
+                account_id: account.clone(),
+            })
+            .await
+        else {
+            panic!("no script");
+        };
+        f.demo.sieve.set_script("nail", &script, true);
+        if delete {
+            common::ok(
+                &f.service,
+                Request::RemoveAccount {
+                    account_id: account.clone(),
+                },
+            )
+            .await;
+        } else {
+            set_sieve(&f.service, false).await;
+        }
+        eventually("the script left the server", || async {
+            f.demo.sieve.script("nail").is_none()
+        })
+        .await;
+        if !delete {
+            eventually("no rule runs there any more", || async {
+                let record = f.service.store().sieve_record(&account).unwrap();
+                record.places().is_empty() && record.history.unconfirmed().is_none()
+            })
+            .await;
+            let history = f.service.store().sieve_record(&account).unwrap().history;
+            assert_eq!(history.active(), []);
+            assert!(!history.ran_at(&(&rule).into(), Some(i64::MAX)));
+        }
+        f.service.shutdown().await;
+    }
 }
 
 /// Review fixes (ADR 0049): server rules stay skipped while an upload

@@ -21,7 +21,6 @@ export function runtimeIds(): string[] {
     ...SIEVE_STATES.map((s) => `sieve-state-${s}`),
     ...RULE_PLACEMENTS.map((p) => `sieve-placement-${p}`),
     ...STALE_RULE_CHANGES.map((c) => `sieve-stale-${c}`),
-    ...STALE_RULE_CHANGES.filter((c) => c !== "deleted").map((c) => `sieve-stale-reason-${c}`),
     ...Object.values(VACATION_ISSUE_MESSAGE_IDS),
     ...MANAGESIEVE_ISSUES.map((i) => `sieve-issue-${i}`),
   ];

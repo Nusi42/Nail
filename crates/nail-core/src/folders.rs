@@ -24,11 +24,8 @@ use nail_api::{
 use nail_store::{FolderOp, FolderOpOutcome, OpError, QueuedFolderOp, Store};
 
 use crate::error::{CoreError, Result};
-use crate::replay::{OpExecutor, op_error};
+use crate::replay::{AfterFailure, OpExecutor};
 use crate::service::Service;
-
-/// Attempts before a retryable failure fails the change.
-const MAX_ATTEMPTS: u32 = 5;
 
 /// A queued change, resolved against the store for the executor.
 #[derive(Debug, Clone)]
@@ -524,34 +521,35 @@ pub(crate) async fn replay_folder_ops(
                 broadcast_status(service, &op_id, account, OpState::Done, None);
                 (FolderOpOutcome::Done, false)
             }
-            Err(err) if err.retryable && op.attempts + 1 < MAX_ATTEMPTS => {
-                broadcast_status(
-                    service,
-                    &op_id,
-                    account,
-                    OpState::Pending,
-                    Some((err, None)),
-                );
-                (FolderOpOutcome::Retry(op_error(err.clone())), true)
-            }
-            Err(err) => {
-                tracing::warn!(%account, op = %op_id, error = %err, "a folder change failed");
-                broadcast_status(
-                    service,
-                    &op_id,
-                    account,
-                    OpState::Failed,
-                    Some((err, localized(err))),
-                );
-                let error = op_error(err.clone());
-                (
-                    FolderOpOutcome::Failed(OpError {
-                        localized: localized(err).or_else(|| error.localized.clone()),
-                        ..error
-                    }),
-                    false,
-                )
-            }
+            Err(err) => match AfterFailure::of(err.clone(), op.attempts) {
+                AfterFailure::Retry(error) => {
+                    broadcast_status(
+                        service,
+                        &op_id,
+                        account,
+                        OpState::Pending,
+                        Some((err, None)),
+                    );
+                    (FolderOpOutcome::Retry(error), true)
+                }
+                AfterFailure::GiveUp(error) => {
+                    tracing::warn!(%account, op = %op_id, error = %err, "a folder change failed");
+                    broadcast_status(
+                        service,
+                        &op_id,
+                        account,
+                        OpState::Failed,
+                        Some((err, localized(err))),
+                    );
+                    (
+                        FolderOpOutcome::Failed(OpError {
+                            localized: localized(err).or_else(|| error.localized.clone()),
+                            ..error
+                        }),
+                        false,
+                    )
+                }
+            },
         };
         let row = op.id;
         service

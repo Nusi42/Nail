@@ -330,9 +330,8 @@ pub(crate) fn op_ids(ids: &[PimOpId]) -> Vec<OpId> {
 
 /// Parses an RFC 3339 instant to Unix seconds.
 pub(crate) fn parse_instant(text: &str) -> Result<i64> {
-    DateTime::parse_from_rfc3339(text)
-        .map(|t| t.timestamp())
-        .map_err(|_| ApiError::invalid_request(format!("invalid time {text:?}")).into())
+    crate::dates::unix_of(text)
+        .ok_or_else(|| ApiError::invalid_request(format!("invalid time {text:?}")).into())
 }
 
 /// Unix seconds as a UTC date-time.
