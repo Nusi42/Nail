@@ -2906,6 +2906,14 @@ theme "default" mode="system" {
     part "sieve-status.actions" { display "flex"; gap "$space.sm"; }
     part "sieve-status.issues" { color "$color.danger"; }
     part "sieve-status.error" { margin 0; color "$color.danger"; }
+    part "sieve-status.stale" { display "flex"; flex-direction "column"; gap "$space.xs"; }
+    part "sieve-status.stale.title" { margin 0; color "$color.warning"; }
+    part "sieve-status.stale.list" { margin 0; }
+    part "sieve-status.stale.hint" {
+        margin 0
+        font-size "$font-size.sm"
+        color "$color.fg-muted"
+    }
     part "vacation-editor.issues" { color "$color.danger"; }
     part "junk-settings.issues" { color "$color.danger"; }
     part "notification-settings.issues" { color "$color.danger"; }

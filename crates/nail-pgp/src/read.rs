@@ -9,7 +9,7 @@
 //! message holds decrypted content and must not be persisted unless the
 //! account opted into indexing decrypted mail (ADR 0029).
 
-use nail_util::mime_text::find;
+use nail_util::mime_text::{PGP_MESSAGE_BEGIN, PGP_MESSAGE_END, find};
 use std::io::BufReader;
 
 use nail_api::KeyId;
@@ -227,7 +227,7 @@ fn encryption(
 }
 
 fn parse_message(data: &[u8]) -> Option<Message<'_>> {
-    let text_start = find(data, b"-----BEGIN PGP MESSAGE-----");
+    let text_start = find(data, PGP_MESSAGE_BEGIN.as_bytes());
     match text_start {
         Some(start) => Message::from_armor(BufReader::new(&data[start..]))
             .ok()
@@ -868,8 +868,6 @@ impl Reader<'_, '_> {
         from: &[String],
         found: &mut InlineFindings,
     ) -> Result<Option<String>> {
-        const MESSAGE: &str = "-----BEGIN PGP MESSAGE-----";
-        const MESSAGE_END: &str = "-----END PGP MESSAGE-----";
         const SIGNED: &str = "-----BEGIN PGP SIGNED MESSAGE-----";
         const SIGNATURE_END: &str = "-----END PGP SIGNATURE-----";
         let mut out = String::new();
@@ -877,10 +875,13 @@ impl Reader<'_, '_> {
         let mut blocks = 0;
         let mut outside = String::new();
         loop {
-            let next = [(rest.find(MESSAGE), true), (rest.find(SIGNED), false)]
-                .into_iter()
-                .filter_map(|(pos, enc)| pos.map(|p| (p, enc)))
-                .min_by_key(|(p, _)| *p);
+            let next = [
+                (rest.find(PGP_MESSAGE_BEGIN), true),
+                (rest.find(SIGNED), false),
+            ]
+            .into_iter()
+            .filter_map(|(pos, enc)| pos.map(|p| (p, enc)))
+            .min_by_key(|(p, _)| *p);
             let Some((start, encrypted)) = next else {
                 break;
             };
@@ -888,7 +889,7 @@ impl Reader<'_, '_> {
                 break;
             }
             let end_marker = if encrypted {
-                MESSAGE_END
+                PGP_MESSAGE_END
             } else {
                 SIGNATURE_END
             };

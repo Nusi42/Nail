@@ -69,13 +69,18 @@ fn in_server_junk(f: &Fixture, subject: &str) -> bool {
         .any(|m| m["subject"] == subject)
 }
 
-/// Delivers a message now (the mock server takes its delivery time from the
-/// `Date` header).
+/// Delivers a message now.
 fn deliver(f: &Fixture, subject: &str, body: &str) {
+    deliver_at(f, subject, body, chrono::Utc::now());
+}
+
+/// Delivers a message as if at `at` (the mock server takes its delivery
+/// time from the `Date` header).
+fn deliver_at(f: &Fixture, subject: &str, body: &str, at: chrono::DateTime<chrono::Utc>) {
     let raw = format!(
         "From: Someone <someone@example.net>\r\nTo: ada@work.example\r\nSubject: {subject}\r\n\
          Date: {}\r\nMessage-ID: <{}@example.net>\r\n\r\n{body}\r\n",
-        chrono::Utc::now().to_rfc2822(),
+        at.to_rfc2822(),
         subject.replace(' ', "-")
     );
     f.demo
@@ -490,6 +495,31 @@ async fn changed_rules_are_named_and_left_to_the_server_until_an_upload_succeeds
         Some(RulePlacement::Server)
     );
     service.shutdown().await;
+}
+
+/// A rule moved to the server handles what is delivered from then on: mail
+/// the server took before that, fetched only now, is Nail's (ADR 0285).
+#[tokio::test]
+async fn mail_delivered_before_the_script_is_handled_by_nail() {
+    let f = setup().await;
+    synced(&f).await;
+    set_sieve(&f.service, true).await;
+    invoices_on_the_server(&f).await;
+
+    let before = chrono::Utc::now() - chrono::Duration::hours(1);
+    deliver(&f, "An old invoice of today", "Please pay.");
+    deliver_at(&f, "An old invoice from before", "Please pay.", before);
+    eventually("Nail ran the rule on the earlier one", || async {
+        in_folder(&f.service, FolderRole::Archive, "from before")
+            .await
+            .is_some_and(|m| m.flags.flagged)
+    })
+    .await;
+    let today = in_folder(&f.service, FolderRole::Inbox, "of today")
+        .await
+        .expect("left to the server's script");
+    assert!(!today.flags.flagged);
+    f.service.shutdown().await;
 }
 
 /// Waits until an upload failed and `settled` holds for the recorded

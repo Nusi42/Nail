@@ -1,6 +1,6 @@
 /**
- * The status bar's queue of message writes comes from the core (ADR 0230):
- * the summary `GetOpsSummary` answers and `OpsChanged` pushes, never a
+ * The status bar's write queues come from the core (ADRs 0230, 0285): the
+ * summary `GetOpsSummary` answers and `OpsChanged` pushes, never a
  * list of op ids the UI keeps. The tracker reads it on start, after a
  * reconnect and on `Resync`, applies every `OpsChanged`, and reads it again
  * while writes are waiting and no summary came for a while — so the count

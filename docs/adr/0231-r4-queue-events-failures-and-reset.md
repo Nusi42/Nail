@@ -1,6 +1,7 @@
 # 0231 — R4 WS1: queue events, failure classes, deferred-pass logs, no duplicates after a reset
 
-Status: accepted (2026-11-21)
+Status: accepted (2026-11-21). The part on failures of the other write queues ("Other write queues in the summary") is
+replaced by ADRs 0285 and 0287: failures of every queue count, and Retry and Dismiss act on them.
 
 ## Context
 

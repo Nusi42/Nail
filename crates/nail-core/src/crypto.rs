@@ -298,7 +298,7 @@ pub(crate) fn is_encrypted_raw(raw: &[u8]) -> bool {
 /// An armored OpenPGP message at the start of a line anywhere in the raw
 /// message.
 fn has_inline_pgp_message(raw: &[u8]) -> bool {
-    const ARMOR: &[u8] = b"-----BEGIN PGP MESSAGE-----";
+    const ARMOR: &[u8] = nail_util::mime_text::PGP_MESSAGE_BEGIN.as_bytes();
     raw.windows(ARMOR.len())
         .enumerate()
         .any(|(i, w)| w == ARMOR && (i == 0 || raw[i - 1] == b'\n'))

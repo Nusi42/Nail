@@ -118,7 +118,7 @@ impl Store {
                                    WHERE l.scope = ?1 AND l.remote_id = m.remote_id)
                    AND NOT {}
                  ORDER BY m.id",
-                crate::queue::has_waiting_op("m.id")
+                crate::queue::has_held_op("m.id")
             ))?;
             crate::util::collect_ids(&mut stmt, [folder.as_str()])
         })
@@ -203,7 +203,7 @@ impl Store {
                 "SELECT r.message_id FROM exchange_removed r
                  WHERE r.account_id = ?1 AND r.mailbox = ?2 AND NOT {}
                  ORDER BY r.message_id",
-                crate::queue::has_waiting_op("r.message_id")
+                crate::queue::has_held_op("r.message_id")
             ))?;
             message_ids(&mut stmt, params![account.as_str(), mailbox_key(mailbox)])
         })

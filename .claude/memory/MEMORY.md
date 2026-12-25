@@ -9,4 +9,4 @@
 - [Backlog: real-account tests](backlog-real-account-tests.md) — Google/Exchange real-service tests parked in docs/backlog.md
 - [Zero-warnings policy](zero-warnings-policy.md) — linters/formatters for all files, 0 warnings/0 errors, never disable good lints; expect-with-reason only
 - [Maintainer UI decisions](owner-ui-decisions.md) — no fit-to-width for wide HTML mail; accent override ignored in High contrast (ADR 0161); first-sync invitations not applied
-- [Wave pitfalls](wave-pitfalls.md) — still-true pitfalls of R1-R15: fixture regeneration, stale Vitest cache, e2e budgets and load flakes, races behind flakes, test helpers, large-action timings
+- [Wave pitfalls](wave-pitfalls.md) — still-true pitfalls of R1-R15 and V1: fixture regeneration, stale Vitest cache, e2e budgets and load flakes, races behind flakes, test helpers, large-action timings

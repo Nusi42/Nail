@@ -4,7 +4,9 @@
 //! writes wait or failed, and the user's Retry and Dismiss are the same for
 //! all of them.
 
-use nail_api::{AccountId, ErrorCode, FolderId, OpFailure, OpId, OpsAccountSummary, WriteQueue};
+use nail_api::{
+    AccountId, ErrorCode, FolderId, MessageId, OpFailure, OpId, OpsAccountSummary, WriteQueue,
+};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
 use crate::error::Result;
@@ -85,6 +87,9 @@ pub struct DismissedOps {
     pub count: usize,
     /// Folders whose contents changed (rows put back).
     pub folders: Vec<FolderId>,
+    /// Messages whose row went, because the sync stores the server's message
+    /// as a row of its own: the caller removes them from the search index.
+    pub removed: Vec<MessageId>,
     /// Where they had failed (the accounts' next sync fetches the server's
     /// state again).
     pub queues: TouchedQueues,
@@ -317,7 +322,9 @@ impl Store {
     /// or left to the next sync, so that it ends equal to the server's:
     ///
     /// * a move or delete of a message is undone (see
-    ///   [`Store::record_refetch`] for a message that is gone),
+    ///   [`Store::record_refetch`] for a message that is gone). A move into
+    ///   another account whose copy is filed keeps it, and the message left
+    ///   at the source is fetched again,
     /// * a folder change made none,
     /// * a label created only here goes with its tag; a changed or deleted
     ///   one comes back with the next label list,
@@ -330,9 +337,10 @@ impl Store {
             for queue in WriteQueue::ALL {
                 let accounts = match queue {
                     WriteQueue::Message => {
-                        let (accounts, folders) =
+                        let (accounts, undone) =
                             crate::queue::dismiss_failed_messages_in(tx, account)?;
-                        dismissed.folders = folders;
+                        dismissed.folders = undone.folders;
+                        dismissed.removed = undone.removed;
                         accounts
                     }
                     WriteQueue::GmailLabel => {

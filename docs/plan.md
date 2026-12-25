@@ -48,7 +48,8 @@ writes; V1-4 MCP attachments; integration.
 Gate: every suite green, 0 warnings; a test per scope decision that fails without the fix; Playwright scenarios for
 the Sieve notice and for retrying and dismissing a failed folder or label change.
 
-Status: contract done (ADR 0285).
+Status: contract (ADR 0285), the four packages (ADRs 0286, 0287) and the integration are done; review, fix and
+verify are left. Follow-ups are in `docs/backlog.md` (source "V1").
 
 ## Done
 

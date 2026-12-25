@@ -706,10 +706,7 @@ async fn a_waiting_or_failed_move_out_holds_the_message_id() {
     let held = store.held_move_outs(&inbox).unwrap();
     assert_eq!(held.into_iter().collect::<Vec<_>>(), ["m1@example.org"]);
     assert!(store.held_move_outs(&archive).unwrap().is_empty());
-    store
-        .replay_pending(&AllFail, ReplayPolicy::default())
-        .await
-        .unwrap();
+    fail_waiting(&store).await;
     assert_eq!(store.held_move_outs(&inbox).unwrap().len(), 1, "failed");
     store.retry_failed_ops(None).unwrap();
     store
@@ -731,10 +728,7 @@ async fn dismissing_a_failed_move_puts_the_row_back() {
         (moved.summary.folder_id.as_str(), moved.uid),
         ("archive", None)
     );
-    store
-        .replay_pending(&AllFail, ReplayPolicy::default())
-        .await
-        .unwrap();
+    fail_waiting(&store).await;
     let dismissed = store.dismiss_failed_ops(None).unwrap();
     assert_eq!(dismissed.count, 1);
     assert_eq!(
@@ -771,10 +765,7 @@ async fn dismissing_a_failed_delete_lists_the_message_to_fetch_again() {
         .record_refetch(&inbox, 9, Some("<m1@example.org>"))
         .unwrap();
     assert_eq!(store.refetch_uids(&inbox, 10).unwrap(), Vec::<u32>::new());
-    store
-        .replay_pending(&AllFail, ReplayPolicy::default())
-        .await
-        .unwrap();
+    fail_waiting(&store).await;
     assert_eq!(store.refetch_uids(&inbox, 10).unwrap(), Vec::<u32>::new());
     let dismissed = store.dismiss_failed_ops(Some(&"a1".into())).unwrap();
     assert_eq!(dismissed.count, 1);
@@ -785,6 +776,131 @@ async fn dismissing_a_failed_delete_lists_the_message_to_fetch_again() {
     // A UIDVALIDITY reset forgets them.
     store.clear_skipped(&inbox).unwrap();
     assert_eq!(store.refetch_uids(&inbox, 10).unwrap(), Vec::<u32>::new());
+}
+
+/// Lets every waiting operation fail for good.
+async fn fail_waiting(store: &Store) {
+    store
+        .replay_pending(&AllFail, ReplayPolicy::default())
+        .await
+        .unwrap();
+}
+
+/// Queues `operation` and lets it fail for good.
+async fn failed(store: &Store, operation: &Operation) {
+    store.enqueue(operation).unwrap();
+    fail_waiting(store).await;
+}
+
+/// The folder, UID and remote id of a stored message.
+fn placed(store: &Store, id: &str) -> (String, Option<u32>, Option<String>) {
+    let stored = store.get_message(&id.into()).unwrap();
+    (
+        stored.summary.folder_id.to_string(),
+        stored.uid,
+        store.message_remote_id(&id.into()).unwrap(),
+    )
+}
+
+/// A message of an API account has no UID: its remote id tells that the
+/// server still has it at the source.
+#[tokio::test]
+async fn dismissing_a_failed_move_of_an_api_message_puts_the_row_back() {
+    let store = seeded_store();
+    let id = MessageId::from("m1");
+    store
+        .upsert_message(&message("m1", "a1", "inbox", "2026-01-01T00:00:00Z"))
+        .unwrap();
+    store.set_message_remote_id(&id, Some("r1")).unwrap();
+    failed(&store, &move_to_archive("m1")).await;
+    assert_eq!(placed(&store, "m1").0, "archive");
+    let dismissed = store.dismiss_failed_ops(None).unwrap();
+    assert_eq!(
+        dismissed.folders,
+        [FolderId::from("archive"), FolderId::from("inbox")]
+    );
+    assert_eq!(dismissed.removed, Vec::<MessageId>::new());
+    assert_eq!(
+        placed(&store, "m1"),
+        ("inbox".into(), None, Some("r1".into()))
+    );
+}
+
+/// Mail of a local folder (POP3) has neither UID nor remote id, and may be
+/// nowhere else: it goes back too.
+#[tokio::test]
+async fn dismissing_a_failed_move_of_a_local_message_puts_the_row_back() {
+    let store = seeded_store();
+    store
+        .upsert_message(&message("m1", "a1", "inbox", "2026-01-01T00:00:00Z"))
+        .unwrap();
+    failed(&store, &move_to_archive("m1")).await;
+    store.dismiss_failed_ops(None).unwrap();
+    assert_eq!(placed(&store, "m1"), ("inbox".into(), None, None));
+}
+
+/// The source folder got a new UIDVALIDITY while the move was failed: the
+/// sync stores the server's message again, so the moved row goes instead of
+/// showing the message twice.
+#[tokio::test]
+async fn dismissing_a_failed_move_out_of_a_renumbered_folder_leaves_one_row() {
+    let store = seeded_store();
+    let inbox = FolderId::from("inbox");
+    let state = |uidvalidity| nail_store::FolderSyncState {
+        uidvalidity: Some(uidvalidity),
+        uidnext: Some(8),
+        highestmodseq: None,
+    };
+    store.set_folder_sync_state(&inbox, &state(1)).unwrap();
+    synced_in_inbox(&store, "m1");
+    failed(&store, &move_to_archive("m1")).await;
+    store.set_folder_sync_state(&inbox, &state(2)).unwrap();
+    let dismissed = store.dismiss_failed_ops(None).unwrap();
+    assert_eq!(dismissed.folders, [FolderId::from("archive")]);
+    assert_eq!(dismissed.removed, [MessageId::from("m1")]);
+    assert!(store.get_message(&"m1".into()).is_err());
+}
+
+/// The copy of a move into another account is filed, only the deletion at
+/// the source failed: the copy's row stays and the source's message is
+/// fetched again, as both servers have it.
+#[tokio::test]
+async fn dismissing_the_failed_rest_of_a_move_keeps_the_filed_copy() {
+    let store = seeded_store();
+    let inbox = FolderId::from("inbox");
+    synced_in_inbox(&store, "m1");
+    let queued = store.enqueue(&move_to_archive("m1")).unwrap();
+    let rest = Operation::DeleteMessage {
+        message_id: "m1".into(),
+        permanent: true,
+        source: queued.op.operation.source().cloned(),
+        trash_folder_id: None,
+    };
+    assert!(store.update_op(queued.op.id, &rest).unwrap());
+    fail_waiting(&store).await;
+    let dismissed = store.dismiss_failed_ops(None).unwrap();
+    assert_eq!(dismissed.count, 1);
+    assert_eq!(placed(&store, "m1").0, "archive");
+    assert_eq!(store.refetch_uids(&inbox, 10).unwrap(), [7]);
+}
+
+/// A folder's reset keeps what a failed move put into it, so Retry and
+/// Dismiss still find the message; a failed flag change holds nothing.
+#[tokio::test]
+async fn clearing_a_folder_keeps_what_a_failed_move_put_there() {
+    let store = seeded_store();
+    let archive = FolderId::from("archive");
+    synced_in_inbox(&store, "m1");
+    failed(&store, &move_to_archive("m1")).await;
+    store.clear_folder(&archive).unwrap();
+    assert_eq!(store.retry_failed_ops(None).unwrap().op_ids.len(), 1);
+    assert_eq!(placed(&store, "m1").0, "archive");
+
+    let store = seeded_store();
+    synced_in_inbox(&store, "m1");
+    failed(&store, &mark_seen("m1", true)).await;
+    store.clear_folder(&FolderId::from("inbox")).unwrap();
+    assert!(store.get_message(&"m1".into()).is_err());
 }
 
 /// Fails every operation permanently.

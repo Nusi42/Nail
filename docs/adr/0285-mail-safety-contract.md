@@ -41,8 +41,8 @@ later edits can be told (V1-1).
 | `edited` | the digest differs (never claimed for an upload without digest) |
 
 A new name or a new order is not a change. A folder or alias that a rule refers to, the vacation answer and Exchange
-inbox rules are out of scope. The status fills the field only while the upload is pending or failed; after a
-successful upload the list is empty by itself.
+inbox rules are out of scope. The status fills the field in every state but `in-sync`, as long as the server still
+holds a script, so it does not flicker during retries; after a successful upload the list is empty by itself.
 
 **How arrival rules treat them.** Rule identity is the id: a rule that ran, or may have run, on the server for a
 message is left out for that message, **whatever its form on disk is now**. `SieveHistory::ran_at(rule, delivered)`
@@ -77,8 +77,8 @@ another server (moves between accounts and `AppendMessage`).
 - **IMAP:** `Imap { uid_validity, uid_next }` from the `SELECT` / `STATUS` of the target folder. Candidates are the
   messages with a UID of at least `uid_next`.
 - **Gmail and Exchange:** `Api { baseline }`, a mark only the engine understands. Gmail: the mailbox's history id;
-  candidates are the messages `history.list` reports as added since. Exchange: the server's time before the
-  request; candidates are items created in the target folder since, minus the same clock slack as above.
+  candidates are the messages `history.list` reports as added since. Exchange: the folder's delta cursor; candidates
+  are the items the delta lists after it (ADR 0286).
 
 A retry with a record looks at the candidates: the Message-ID where there is one, else the size and then the content.
 
@@ -95,7 +95,7 @@ comparison ignores what the engine is known to change; when unsure, the messages
 duplicate and never to a loss.
 
 Operations queued before v36 have no record; for them the search by Message-ID of today stays. Dismissing a failed
-move leaves both servers as they are.
+move leaves both servers as they are, and the local rows follow them (ADR 0286).
 
 ### 3. Failed writes of the other queues (V1-3)
 
@@ -128,8 +128,12 @@ This replaces the part of ADR 0231 that limits Retry, Dismiss and the failed cou
 
 ### 4. Encrypted attachments over MCP (V1-4)
 
-No contract type is needed. The package adds one attachment call to `nail_mcp::CoreAccess`, answered by
-`nail-core` `attachments.rs`, which already numbers the parts as the reader does. The grant check stays where it is.
+No contract type and no new `nail_mcp::CoreAccess` call is needed. `CoreData::attachment` uses the requests
+`GetMessage` and `GetMessageAttachment`, which `nail-core` `attachments.rs` answers and which number the parts as the
+reader does. Headers alone do not tell whether a message is encrypted, so without the `encrypted` grant a body synced
+headers-only is downloaded before the grant is checked, and an attachment call never decrypts a body it had to
+download itself. Whether a forward needs the `attachments` grant is decided by the message as the reader shows it,
+not by its summary.
 
 ### Slots
 

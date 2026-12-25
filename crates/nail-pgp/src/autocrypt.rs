@@ -20,6 +20,7 @@ use nail_api::security::{
     RecipientKeyStatus, TrustLevel,
 };
 use nail_store::AutocryptPeerRecord;
+use nail_util::mime_text::{PGP_MESSAGE_BEGIN, PGP_MESSAGE_END};
 use pgp::composed::{ArmorOptions, Message, MessageBuilder, SignedPublicKey, SignedSecretKey};
 use pgp::crypto::hash::HashAlgorithm;
 use pgp::crypto::sym::SymmetricKeyAlgorithm;
@@ -603,10 +604,10 @@ fn setup_payload(raw: &[u8]) -> Option<String> {
     candidates.push(raw.to_vec());
     for data in candidates {
         let text = String::from_utf8_lossy(&data);
-        if let Some(start) = text.find("-----BEGIN PGP MESSAGE-----")
-            && let Some(end) = text[start..].find("-----END PGP MESSAGE-----")
+        if let Some(start) = text.find(PGP_MESSAGE_BEGIN)
+            && let Some(end) = text[start..].find(PGP_MESSAGE_END)
         {
-            let block = &text[start..start + end + "-----END PGP MESSAGE-----".len()];
+            let block = &text[start..start + end + PGP_MESSAGE_END.len()];
             return Some(block.replace("\r\n", "\n"));
         }
     }

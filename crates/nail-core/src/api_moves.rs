@@ -138,11 +138,7 @@ pub(crate) async fn move_out(
     target: &ApiTarget,
 ) -> Result<(), EngineError> {
     let message = op.operation.message_id();
-    let fetched = match source {
-        ApiMailbox::Exchange { engine, mailbox } => engine.fetch_mime(mailbox, remote_id).await,
-        ApiMailbox::Api(engine) => engine.fetch_raw(remote_id).await,
-    };
-    let raw = match fetched {
+    let raw = match source.fetch(remote_id).await {
         Ok(raw) => raw,
         Err(err) if err.code == ErrorCode::NotFound => return Ok(()),
         Err(err) => return Err(err),
@@ -160,11 +156,7 @@ pub(crate) async fn move_out(
     let delete = RemoteWrite::Delete {
         remote_id: remote_id.to_owned(),
     };
-    let deleted = match source {
-        ApiMailbox::Exchange { engine, mailbox } => engine.write(mailbox, &delete).await,
-        ApiMailbox::Api(engine) => engine.write(&delete).await,
-    };
-    match deleted {
+    match source.write(&delete).await {
         Err(err) if err.code != ErrorCode::NotFound => Err(err),
         _ => Ok(()),
     }

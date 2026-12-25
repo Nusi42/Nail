@@ -102,8 +102,8 @@ pub trait MockService: Send + 'static {
 }
 
 /// The controls every mock API server with a bearer-token check, injected
-/// errors and a request log offers (`set_token`, `inject`, `requests`,
-/// `clear_requests`); its `lock()` gives a state with the fields `token`,
+/// errors and a request log offers (`set_token`, `inject`, `clear_errors`,
+/// `requests`, `clear_requests`); its `lock()` gives a state with the fields `token`,
 /// `errors` and `requests`.
 #[macro_export]
 macro_rules! api_mock_controls {
@@ -117,6 +117,11 @@ macro_rules! api_mock_controls {
             /// Answers the next matching request(s) with `error`.
             pub fn inject(&self, error: InjectedError) {
                 self.lock().errors.push(error);
+            }
+
+            /// Forgets the injected errors not met yet.
+            pub fn clear_errors(&self) {
+                self.lock().errors.clear();
             }
 
             /// The requests so far.

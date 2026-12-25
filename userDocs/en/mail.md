@@ -363,6 +363,13 @@ only a fixed list of them), as labels on Gmail and as categories on
 Exchange. Marks Nail uses itself, such as `$Snoozed` or junk verdicts, stay
 behind.
 
+If the connection breaks during a move into another account, Nail checks on
+the next attempt whether the message already arrived there, so you do not get
+a second copy. In rare cases it cannot tell, for example when two identical
+messages arrived in the meantime. Then the move fails with a notice in the
+status bar and the original stays: compare both folders, delete a copy you do
+not need, then choose **Retry** or **Dismiss**.
+
 Moving into **Drafts**, **Trash** or **Junk** asks first, in the same window,
 how many messages will go there (for example "Move 9 messages to Drafts?").
 **Cancel** (which has the focus) goes back to the list; **Move** moves exactly
@@ -500,5 +507,8 @@ changes wait and are sent when the connection is back. If changes cannot be
 saved, the status bar names the reason (also after a restart) and, when
 several failed, how many; **Retry** sends all of them again and **Dismiss**
 gives them up: a message you moved or deleted shows again where the server
-still has it. If Retry or Dismiss itself does not work, the status bar says
+still has it. This includes failed folder changes, Gmail label changes and
+changes to Exchange settings (categories, Focused and Other, automatic
+replies, rules): when one of them fails, the status bar says which kind it
+was, and after **Dismiss** Nail shows what the server has. If Retry or Dismiss itself does not work, the status bar says
 so next to the reason of the failure.

@@ -8,6 +8,35 @@ decisions behind each change are in [`docs/adr/`](docs/adr/).
 
 ## [Unreleased]
 
+### Fixed — no mail lost, duplicated or handled wrongly unseen (ADRs 0285, 0286, 0287)
+
+- Server rules: while the server still runs an older script,
+  `SieveAccountStatus.stale_rules` names the rules that were edited, switched
+  off or deleted since, and Settings → Server rules lists them. Arrival rules
+  decide by the time the server delivered a message which script handled it,
+  so a rule moved to or from the server runs once per message.
+- Moves between accounts: an attempt records the target's state before it
+  sends the copy, and a retry recognises the copy by it, also without a
+  Message-ID. When it cannot tell, the move fails visibly
+  (`move-copy-unclear`) and the source stays. A move into an Exchange folder
+  that is gone no longer deletes the source; a move into Gmail no longer ends
+  on a message in Trash or Spam; a failed deletion at the source no longer
+  files the copy again.
+- The sync no longer removes the local row of a message whose move into the
+  folder waits or failed (a renumbered IMAP folder, an Exchange or full Gmail
+  listing). Dismissing a failed move also puts mail of Gmail and Exchange
+  accounts back, and leaves one row when the source folder was renumbered.
+  A rule does not run again on the message it failed to move.
+- Failed folder changes, Gmail label changes and Exchange writes count in
+  `OpsSummary.failed`, name their reason in the status bar and can be retried
+  or dismissed (`RetryOp`, `RetryFailedOps`, `DismissFailedOps`). A failed new
+  label no longer blocks every later label sync of its account.
+- MCP: with the `encrypted` grant, attachments of encrypted mail are served
+  decrypted, numbered as the reader numbers them. A message synced
+  headers-only is downloaded before the grant is checked, so encrypted text
+  or files in it are no longer served without the grant, and forwarding one
+  needs the `attachments` grant when it has files.
+
 ## [0.8.17] — 2026-12-10
 
 ### Security — release files without build-machine paths (ADR 0284)

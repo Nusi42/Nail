@@ -227,8 +227,8 @@ pub struct OpFailure {
     pub failed_at: String,
 }
 
-/// The real state of the core's queue of message writes, in total and per
-/// account (ADR 0230). Answers [`crate::Request::GetOpsSummary`] and is
+/// The real state of the core's write queues ([`WriteQueue`]), in total and
+/// per account (ADRs 0230, 0285). Answers [`crate::Request::GetOpsSummary`] and is
 /// pushed with [`crate::Event::OpsChanged`]. The totals are the sums of
 /// `accounts`; an account without queued writes is left out.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]

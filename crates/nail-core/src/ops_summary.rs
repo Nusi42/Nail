@@ -134,6 +134,9 @@ impl Service {
         if dismissed.count == 0 {
             return Ok(());
         }
+        if let Err(err) = crate::ingest::remove_messages(self, dismissed.removed).await {
+            tracing::warn!(%err, "cannot remove dismissed moves from the index");
+        }
         if !dismissed.folders.is_empty() {
             self.broadcast(Event::MailChanged {
                 folder_ids: dismissed.folders,

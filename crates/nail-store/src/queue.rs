@@ -340,82 +340,121 @@ impl Operation {
     }
 }
 
+/// What undoing the local side of dismissed moves and deletes changed.
+#[derive(Default)]
+pub(crate) struct Undone {
+    /// The folders whose contents changed, each once.
+    pub folders: Vec<FolderId>,
+    /// Messages whose row went: the sync stores (or stored) the server's
+    /// message as a row of its own.
+    pub removed: Vec<MessageId>,
+}
+
+impl Undone {
+    fn changed(&mut self, folder: FolderId) {
+        if !self.folders.contains(&folder) {
+            self.folders.push(folder);
+        }
+    }
+}
+
 /// Undoes the local side of a dismissed move or delete (see
-/// [`Store::dismiss_failed_ops`]); returns the folders that changed. A row
+/// [`Store::dismiss_failed_ops`]): the row goes back to its source. A row
 /// that has moved on (another write waits for it, or it has a UID again)
-/// is left alone; so is one whose source UID is unknown or no longer valid.
-fn revert_move_out(tx: &Transaction<'_>, operation: &Operation) -> Result<Vec<FolderId>> {
+/// is left alone; so is one of which nothing tells where the server has it.
+fn revert_move_out(tx: &Transaction<'_>, operation: &Operation, undone: &mut Undone) -> Result<()> {
     let Some(source) = operation.source() else {
-        return Ok(Vec::new());
+        return Ok(());
     };
     let id = operation.message_id();
-    let current_validity: Option<u32> = tx
+    let source_folder: Option<Option<u32>> = tx
         .query_row(
             "SELECT uidvalidity FROM folders WHERE id = ?1",
             [source.folder_id.as_str()],
             |r| r.get(0),
         )
-        .optional()?
-        .flatten();
-    let Some(uid) = source
-        .uid
-        .filter(|_| source.uid_validity.is_none() || source.uid_validity == current_validity)
-    else {
-        return Ok(Vec::new());
+        .optional()?;
+    let Some(uid_validity) = source_folder else {
+        return Ok(());
     };
-    let taken = tx
-        .query_row(
+    let exists = |sql: &str, params: &[&dyn rusqlite::ToSql]| -> Result<bool> {
+        Ok(tx.prepare_cached(sql)?.exists(params)?)
+    };
+    let uid = source
+        .uid
+        .filter(|_| source.uid_validity.is_none() || source.uid_validity == uid_validity);
+    // The source's message has a row of its own.
+    let stored_again = match (uid, &source.remote_id) {
+        (Some(uid), _) => exists(
             "SELECT 1 FROM messages WHERE folder_id = ?1 AND uid = ?2",
             params![source.folder_id.as_str(), uid],
-            |_| Ok(()),
-        )
-        .optional()?
-        .is_some();
-    if taken {
-        return Ok(Vec::new());
-    }
-    let row: Option<(String, Option<u32>)> = tx
+        )?,
+        // The folder was renumbered: the sync fetches all of it again.
+        (None, _) if source.uid.is_some() => true,
+        (None, Some(remote)) => exists(
+            "SELECT 1 FROM messages WHERE account_id = ?1 AND remote_id = ?2 AND id <> ?3",
+            params![source.account_id.as_str(), remote, id.as_str()],
+        )?,
+        // A local folder (POP3, Local Folders) has no server to ask: the
+        // message was there. In an IMAP folder an earlier write has not told
+        // the UID yet.
+        (None, None) if uid_validity.is_none() => false,
+        (None, None) => return Ok(()),
+    };
+    let row: Option<(String, Option<u32>, Option<String>)> = tx
         .query_row(
-            "SELECT folder_id, uid FROM messages WHERE id = ?1",
+            "SELECT folder_id, uid, remote_id FROM messages WHERE id = ?1",
             [id.as_str()],
-            |r| Ok((r.get(0)?, r.get(1)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
         .optional()?;
-    match row {
-        None => {
+    // A permanent delete removed the row. When there is one, the write is
+    // what remained of a move into another account: the copy is filed and
+    // the row stands for it, only the source still has its message.
+    let only_deletes = matches!(
+        operation,
+        Operation::DeleteMessage {
+            trash_folder_id: None,
+            ..
+        }
+    );
+    let Some((folder, row_uid, remote_id)) = row.filter(|_| !only_deletes) else {
+        if let Some(uid) = uid
+            && !stored_again
+        {
             crate::sync_errors::record_refetch_in(
                 tx,
                 &source.folder_id,
                 uid,
                 source.header_message_id.as_deref(),
             )?;
-            Ok(Vec::new())
         }
-        Some((folder, None)) if folder != source.folder_id.as_str() => {
-            let waiting: bool = tx.query_row(
-                &format!(
-                    "SELECT EXISTS (SELECT 1 FROM op_queue
-                     WHERE message_id = ?1 AND state IN {WAITING_STATES})"
-                ),
-                [id.as_str()],
-                |r| r.get(0),
-            )?;
-            if waiting {
-                return Ok(Vec::new());
-            }
-            tx.execute(
-                "UPDATE messages SET account_id = ?2, folder_id = ?3, uid = ?4 WHERE id = ?1",
-                params![
-                    id.as_str(),
-                    source.account_id.as_str(),
-                    source.folder_id.as_str(),
-                    uid
-                ],
-            )?;
-            Ok(vec![FolderId(folder), source.folder_id.clone()])
-        }
-        Some(_) => Ok(Vec::new()),
+        return Ok(());
+    };
+    if folder == source.folder_id.as_str()
+        || row_uid.is_some()
+        || (source.uid.is_none() && remote_id != source.remote_id)
+        || !pending_ops_for_message_in_tx(tx, id)?.is_empty()
+    {
+        return Ok(());
     }
+    undone.changed(FolderId(folder));
+    if stored_again {
+        tx.execute("DELETE FROM messages WHERE id = ?1", [id.as_str()])?;
+        undone.removed.push(id.clone());
+        return Ok(());
+    }
+    tx.execute(
+        "UPDATE messages SET account_id = ?2, folder_id = ?3, uid = ?4 WHERE id = ?1",
+        params![
+            id.as_str(),
+            source.account_id.as_str(),
+            source.folder_id.as_str(),
+            uid
+        ],
+    )?;
+    undone.changed(source.folder_id.clone());
+    Ok(())
 }
 
 /// The message writes' part of [`Store::dismiss_failed_ops`]: deletes the
@@ -423,12 +462,11 @@ fn revert_move_out(tx: &Transaction<'_>, operation: &Operation) -> Result<Vec<Fo
 /// locally, since the server never saw them. The row goes back to its source
 /// folder with its UID, or, when the row is gone (a permanent delete), the
 /// source UID is listed to fetch again ([`Store::record_refetch`]).
-/// Returns the accounts of the operations (one entry each) and the folders
-/// whose contents changed.
+/// Returns the accounts of the operations (one entry each) and what changed.
 pub(crate) fn dismiss_failed_messages_in(
     tx: &Transaction<'_>,
     account: Option<&str>,
-) -> Result<(Vec<AccountId>, Vec<FolderId>)> {
+) -> Result<(Vec<AccountId>, Undone)> {
     let failed: Vec<QueuedOp> = {
         let mut stmt = tx.prepare_cached(&format!(
             "SELECT {OP_COLS} FROM op_queue
@@ -441,19 +479,12 @@ pub(crate) fn dismiss_failed_messages_in(
         "DELETE FROM op_queue WHERE state = 'failed' AND (?1 IS NULL OR account_id = ?1)",
         [account],
     )?;
-    let mut folders = Vec::new();
+    let mut undone = Undone::default();
     // Newest first: a chain of failed moves ends where it began.
     for op in &failed {
-        for folder in revert_move_out(tx, &op.operation)? {
-            if !folders.contains(&folder) {
-                folders.push(folder);
-            }
-        }
+        revert_move_out(tx, &op.operation, &mut undone)?;
     }
-    Ok((
-        failed.into_iter().map(|op| op.account_id).collect(),
-        folders,
-    ))
+    Ok((failed.into_iter().map(|op| op.account_id).collect(), undone))
 }
 
 /// Where a message is now, for [`MessageSource`].
@@ -804,6 +835,21 @@ pub(crate) fn has_waiting_op(message: &str) -> String {
     )
 }
 
+/// SQL condition: [`has_waiting_op`], or a move or a filing of a copy of
+/// the message `message` (a column) failed and was not dismissed yet. The
+/// sync keeps the row where that write put it, so that Retry and Dismiss
+/// find it. A failed flag change does not count (the row is the server's),
+/// nor does a failed permanent delete (it left no row here).
+pub(crate) fn has_held_op(message: &str) -> String {
+    format!(
+        "({} OR EXISTS (SELECT 1 FROM op_queue q WHERE q.message_id = {message}
+             AND q.state = 'failed'
+             AND (q.kind IN ('move_message', 'append_message')
+                  OR json_extract(q.payload, '$.trash_folder_id') IS NOT NULL)))",
+        has_waiting_op(message)
+    )
+}
+
 const OP_COLS: &str =
     "id, account_id, payload, state, attempts, last_error, created_at, updated_at,
      error_code, error_localized, copy_attempt";
@@ -961,6 +1007,22 @@ impl Store {
             ))?;
             let rows = stmt.query_map([id.as_str()], op_from_row)?;
             Ok(rows.collect::<rusqlite::Result<_>>()?)
+        })
+    }
+
+    /// Whether a waiting or failed move brought the message from another
+    /// account into its folder: the server there does not have it yet, and
+    /// the row still has the other account's remote id.
+    pub fn is_moved_in(&self, id: &MessageId) -> Result<bool> {
+        self.with_conn(|conn| {
+            Ok(conn
+                .prepare_cached(&format!(
+                    "SELECT 1 FROM op_queue q JOIN messages m ON m.id = q.message_id
+                     WHERE q.message_id = ?1 AND q.state IN {HELD_STATES}
+                       AND q.kind = 'move_message'
+                       AND json_extract(q.payload, '$.source.account_id') <> m.account_id"
+                ))?
+                .exists([id.as_str()])?)
         })
     }
 

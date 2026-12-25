@@ -736,11 +736,11 @@ pub(crate) async fn sync_folder(
     .await?;
     outcome.new_messages = stored.stored;
     outcome.skipped = stored.skipped;
-    let mut new_ids = stored.new;
+    let mut arrivals = stored.new;
     if !reset {
         let retried = retry_skipped(ctx, client, folder, fetch, uid_validity).await?;
         outcome.new_messages = outcome.new_messages.saturating_add(retried.stored);
-        new_ids.extend(retried.new);
+        arrivals.extend(retried.new);
     }
     let hidden = {
         let folder = folder.clone();
@@ -751,15 +751,15 @@ pub(crate) async fn sync_folder(
     };
     if known.is_some()
         && !reset
-        && !new_ids.is_empty()
+        && !arrivals.is_empty()
         && runs_arrival_rules(folder.role)
         && !hidden
     {
         // Arrival rules run on new mail (the rules task wakes on NewMail;
         // the inbox survives a restart).
-        let queued = new_ids.clone();
+        let message_ids = arrivals.iter().map(|a| a.message_id.clone()).collect();
         if let Err(err) = store
-            .call(move |s| crate::rules::queue_for_rules(s, &queued))
+            .call(move |s| crate::rules::queue_for_rules(s, &arrivals))
             .await
         {
             tracing::warn!(%err, "cannot queue new mail for the rules");
@@ -767,7 +767,7 @@ pub(crate) async fn sync_folder(
         ctx.emit(Event::NewMail {
             account_id: folder.account_id.clone(),
             folder_id: folder.id.clone(),
-            message_ids: new_ids,
+            message_ids,
         });
     }
 
@@ -813,7 +813,7 @@ struct StoredBatches {
     /// Messages written.
     stored: u32,
     /// Messages that did not exist before.
-    new: Vec<nail_api::MessageId>,
+    new: Vec<nail_store::Arrival>,
     /// Messages skipped (recorded in `sync_skipped`).
     skipped: u32,
 }
@@ -951,7 +951,7 @@ where
             .out
             .stored
             .saturating_add(u32::try_from(stored.stored.len()).unwrap_or(u32::MAX));
-        self.out.new.extend(stored.new);
+        self.out.new.extend(stored.arrivals());
         if self
             .events
             .stored(!stored.stored.is_empty(), Instant::now())
@@ -1022,15 +1022,16 @@ async fn retry_skipped(
     fetch: BodyFetch,
     uid_validity: u32,
 ) -> Result<StoredBatches> {
-    let uids = {
+    let (uids, held_back) = {
         let id = folder.id.clone();
         ctx.store
             .call(move |s| {
                 let mut uids = s.skipped_uids(&id, SKIPPED_RETRIES)?;
-                uids.extend(s.refetch_uids(&id, SKIPPED_RETRIES)?);
+                let held_back = s.refetch_uids(&id, SKIPPED_RETRIES)?;
+                uids.extend(&held_back);
                 uids.sort_unstable();
                 uids.dedup();
-                Ok(uids)
+                Ok((uids, held_back))
             })
             .await?
     };
@@ -1063,7 +1064,7 @@ async fn retry_skipped(
     let target = folder.clone();
     let blobs = ctx.blobs.clone();
     let search = ctx.index.get();
-    let report = ctx
+    let (report, arrivals) = ctx
         .store
         .call(move |s| {
             // Forgotten first: the ingest lists a message still held back again.
@@ -1074,7 +1075,14 @@ async fn retry_skipped(
             for (uid, details) in &failed {
                 s.record_skipped(&target.id, *uid, details)?;
             }
-            Ok(report)
+            // A message held back by a write the user dismissed is not new:
+            // a rule that failed to move it would only move it again.
+            let mut arrivals = report.arrivals();
+            for uid in held_back {
+                let known = s.message_id_by_uid(&target.id, uid)?;
+                arrivals.retain(|a| Some(&a.message_id) != known.as_ref());
+            }
+            Ok((report, arrivals))
         })
         .await?;
     tracing::info!(folder = %folder.path, retried, stored = report.stored.len(), "skipped messages retried");
@@ -1088,7 +1096,7 @@ async fn retry_skipped(
     }
     Ok(StoredBatches {
         stored: u32::try_from(report.stored.len()).unwrap_or(u32::MAX),
-        new: report.new,
+        new: arrivals,
         skipped: 0,
     })
 }

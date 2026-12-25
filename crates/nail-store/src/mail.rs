@@ -1286,17 +1286,18 @@ impl Store {
     /// Messages with queued operations that are still waiting (moved here,
     /// a Sent copy not filed yet, a pending flag change) are kept with
     /// their UID cleared: their UIDs are stale, and the next sync adopts
-    /// them again by Message-ID.
+    /// them again by Message-ID. So are the ones a failed move or filing
+    /// put here, until the user retries or dismisses it.
     pub fn clear_folder(&self, folder: &FolderId) -> Result<usize> {
-        let waiting = crate::queue::has_waiting_op("messages.id");
+        let held = crate::queue::has_held_op("messages.id");
         self.with_tx(|tx| {
             folder_account_in_tx(tx, folder)?;
             tx.execute(
-                &format!("UPDATE messages SET uid = NULL WHERE folder_id = ?1 AND {waiting}"),
+                &format!("UPDATE messages SET uid = NULL WHERE folder_id = ?1 AND {held}"),
                 [folder.as_str()],
             )?;
             let deleted = tx.execute(
-                &format!("DELETE FROM messages WHERE folder_id = ?1 AND NOT {waiting}"),
+                &format!("DELETE FROM messages WHERE folder_id = ?1 AND NOT {held}"),
                 [folder.as_str()],
             )?;
             tx.execute(

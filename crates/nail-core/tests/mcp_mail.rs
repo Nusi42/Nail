@@ -2230,6 +2230,21 @@ async fn encrypted_mail_synced_headers_only_is_gated_before_it_is_served() {
     let refused = call(&plain_only, "create_draft", args).await;
     assert_eq!(refused["error"], "denied", "{refused}");
 
+    // The headers do not tell that a forward would carry files.
+    let no_files = m
+        .client(
+            "No files",
+            grant(
+                &[McpScope::Read, McpScope::Draft, McpScope::Encrypted],
+                &[MULTI_WORK_ID],
+            ),
+        )
+        .await;
+    let id = unopened("Unopened forward").await;
+    let args = json!({"forward_message_id": id, "to": ["bob@example.org"]});
+    let refused = call(&no_files, "create_draft", args).await;
+    assert_eq!(refused["error"], "denied", "{refused}");
+
     // With the grant the first read serves the file, decrypted.
     let source = delivered(f, MULTI_HEADERS_ONLY_FOLDER, &pgp, "Source").await;
     assert!(source.headers_only);
@@ -2253,7 +2268,7 @@ async fn encrypted_mail_synced_headers_only_is_gated_before_it_is_served() {
     assert_eq!(refused.code, ErrorCode::Forbidden);
     assert!(data.is_encrypted(&id).await.unwrap());
 
-    m.stop([full, plain_only]).await;
+    m.stop([full, plain_only, no_files]).await;
 }
 
 #[tokio::test]

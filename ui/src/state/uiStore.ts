@@ -148,7 +148,7 @@ export interface UiState {
   searchInput: string;
   focusRequest: FocusRequest | null;
   /**
-   * The core's queue of message writes (ADR 0230; `GetOpsSummary`,
+   * The core's write queues (ADRs 0230, 0285; `GetOpsSummary`,
    * `OpsChanged`), `null` until the first summary came. The status bar's
    * count and failure come from it (`./opsSummary.ts`).
    */

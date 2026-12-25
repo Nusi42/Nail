@@ -17,7 +17,7 @@ Every rule shows one of three places:
 | Place | Meaning |
 | --- | --- |
 | **Server** | The rule is part of the script on the server. The server runs it on new mail; Nail does not run it again. You can still run it by hand. |
-| **Nail** | The rule could run on the server, but right now Nail runs it. The rule shows why, for example: the rule is switched off, it also runs on a schedule or when sending, it only applies to folders other than the Inbox, the server lacks a feature the rule needs, or the new script is not uploaded yet. |
+| **Nail** | The rule could run on the server, but right now Nail runs it. The rule shows why, for example: the rule is switched off, it also runs on a schedule or when sending, it only applies to folders other than the Inbox, the server lacks a feature the rule needs, or the rule is new and its script is not uploaded yet. A rule that is already in the server's script stays on **Server** while a changed script waits. |
 | **Nail only** | The rule uses something the server cannot do. The rule shows which condition or action is the reason. |
 
 A rule never runs in both places, so nothing is moved, forwarded or tagged
@@ -25,6 +25,15 @@ twice. While a changed script is not uploaded yet (or the server cannot be
 reached), the script already on the server keeps running: Nail leaves the
 rules of that script to the server until the new one is in place, also
 after a restart.
+
+During that time **Settings** → **Server rules** lists the rules you edited,
+switched off or deleted that the server still runs the old way. Nail does not
+run them on new mail itself, so no message is handled twice. The list goes
+away after the next successful upload.
+
+When a rule moves to the server or back, the time a message was **delivered**
+decides who handles it. Mail delivered within about two minutes of the change
+may be left alone by the rule; run the rule by hand if you miss it.
 
 The server only sees mail as it is **delivered to the Inbox**. A rule that
 should also act on mail in other folders, or on mail you already have,

@@ -3,6 +3,12 @@
 //! undoing backslash escapes, adding a `Bcc` header (one definition for the
 //! OpenPGP / S/MIME readers, the Graph / EWS uploads and the importers).
 
+/// The first line of an armored OpenPGP message.
+pub const PGP_MESSAGE_BEGIN: &str = "-----BEGIN PGP MESSAGE-----";
+
+/// The last line of an armored OpenPGP message.
+pub const PGP_MESSAGE_END: &str = "-----END PGP MESSAGE-----";
+
 /// The position of the first `needle` in `haystack` (an empty needle is
 /// found at 0).
 #[must_use]

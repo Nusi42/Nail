@@ -25,8 +25,8 @@ pub enum CopyAttempt {
         uid_next: u32,
     },
     /// A Gmail or Exchange account: a mark its engine made and alone
-    /// understands (Gmail: the mailbox's history id; Exchange: the server's
-    /// time).
+    /// understands (Gmail: the mailbox's history id; Exchange: the
+    /// folder's delta cursor).
     Api {
         /// The mark.
         baseline: String,

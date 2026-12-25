@@ -573,7 +573,11 @@ async fn full_sync(
                 for folder in gmail_folders(&id) {
                     for m in s.list_messages(&folder.id, 0, u32::MAX)?.messages {
                         let remote = s.message_remote_id(&m.id)?;
-                        if remote.as_ref().is_some_and(|r| !listed.contains(r)) {
+                        // A message moved in from another account still has
+                        // that account's id until its copy is filed.
+                        if remote.as_ref().is_some_and(|r| !listed.contains(r))
+                            && !s.is_moved_in(&m.id)?
+                        {
                             gone.push(m.id);
                         }
                     }

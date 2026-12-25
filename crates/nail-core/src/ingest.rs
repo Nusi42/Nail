@@ -12,7 +12,7 @@
 //!
 //! [`ingest`] does both for callers with a single message or batch.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::num::NonZeroUsize;
 
 use nail_api::{Address, Flags, Folder, FolderRole, MessageId, SummaryFacts};
@@ -20,7 +20,7 @@ use nail_mime::{ParsedMessage, SummaryIds};
 use nail_search::{IndexDocument, SearchIndex};
 use nail_store::exchange::RemoteExtras;
 use nail_store::{
-    BlobHash, BlobStore, MessageFilter, MessageMeta, RemovalMark, Store, StoredMessage,
+    Arrival, BlobHash, BlobStore, MessageFilter, MessageMeta, RemovalMark, Store, StoredMessage,
     SyncedMessage,
 };
 
@@ -200,6 +200,22 @@ pub(crate) struct IngestReport {
     pub stored: Vec<MessageId>,
     /// The subset that did not exist before.
     pub new: Vec<MessageId>,
+    /// When the server received the new ones (Unix seconds), where it said
+    /// so (IMAP `INTERNALDATE`).
+    pub delivered: HashMap<MessageId, i64>,
+}
+
+impl IngestReport {
+    /// The new messages as the arrival rules take them.
+    pub(crate) fn arrivals(&self) -> Vec<Arrival> {
+        self.new
+            .iter()
+            .map(|id| Arrival {
+                message_id: id.clone(),
+                delivered_at: self.delivered.get(id).copied(),
+            })
+            .collect()
+    }
 }
 
 /// The threading headers and size of a parsed message.
@@ -361,6 +377,13 @@ fn merge_prepared(
         kept.push(prepared);
         if !store.message_exists(&id)? {
             report.new.push(id.clone());
+            if let Some(at) = message
+                .internal_date
+                .as_deref()
+                .and_then(|date| chrono::DateTime::parse_from_rfc3339(date).ok())
+            {
+                report.delivered.insert(id.clone(), at.timestamp());
+            }
         } else if message.headers_only
             && store
                 .body_state(&id)

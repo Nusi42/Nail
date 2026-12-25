@@ -924,7 +924,21 @@ pub(crate) async fn create_draft<D: McpData>(
     };
     // A forward carries the original's attachments: their bytes need the
     // attachments grant, as reading them would.
-    if a.forward_message_id.is_some() && original.as_ref().is_some_and(|m| m.has_attachments) {
+    // The summary does not know the ones of an encrypted message or of one
+    // synced headers-only, the message as the reader shows it does.
+    if a.forward_message_id.is_some()
+        && !ctx.access.has(McpScope::Attachments)
+        && let Some(original) = &original
+        && (original.has_attachments
+            || ctx
+                .shared
+                .data
+                .message_body(&original.id)
+                .await?
+                .attachments
+                .iter()
+                .any(|a| !a.shown_in_body))
+    {
         ctx.access.require(McpScope::Attachments)?;
     }
     let identity = match &a.identity_id {

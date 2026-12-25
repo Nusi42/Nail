@@ -1,4 +1,4 @@
-# 0286 — Failed folder, label and Exchange writes: what Retry and Dismiss do
+# 0287 — Failed folder, label and Exchange writes: what Retry and Dismiss do
 
 Status: accepted (2026-12-24)
 

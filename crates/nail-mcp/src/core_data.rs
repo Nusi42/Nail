@@ -26,6 +26,7 @@ use nail_api::{
     VirtualAccountConfig,
 };
 use nail_store::{BlobStore, Store};
+use nail_util::mime_text::{PGP_MESSAGE_BEGIN, find};
 
 use crate::broker::ConfirmationBroker;
 use crate::data::{
@@ -170,9 +171,6 @@ fn unexpected(response: Response) -> ApiError {
         other => ApiError::internal(format!("unexpected response {}", other.wire_type())),
     }
 }
-
-/// The start of an armored OpenPGP message.
-const PGP_MESSAGE: &[u8] = b"-----BEGIN PGP MESSAGE-----";
 
 /// Why the parts of an encrypted message cannot be served; `None` when it
 /// was decrypted.
@@ -353,7 +351,7 @@ impl<C: CoreAccess> McpData for CoreData<C> {
             ));
         }
         if let Some(err) = unreadable
-            && nail_util::mime_text::find(&data, PGP_MESSAGE).is_some()
+            && find(&data, PGP_MESSAGE_BEGIN.as_bytes()).is_some()
         {
             return Err(err);
         }

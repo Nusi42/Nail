@@ -15,7 +15,8 @@ use common::{eventually, ok};
 use cross_account::{Fixture, OTHER, contains, setup, with_subject};
 
 use nail_api::gmail::system::{INBOX, TRASH};
-use nail_api::{ErrorCode, Folder, MessageSummary, Request, Response};
+use nail_api::rules::{FolderRef, RuleAction, RuleTrigger};
+use nail_api::{ErrorCode, Folder, FolderRole, MessageSummary, Request, Response};
 use nail_core::demo::{DemoMulti, MULTI_EXCHANGE_ID, MULTI_GMAIL_ID, MULTI_WORK_ID};
 use nail_proto_gmail::testing::InjectedError as GmailError;
 use nail_proto_graph::testing::InjectedError as GraphError;
@@ -573,17 +574,39 @@ async fn exchange_message(f: &Fixture, inbox: &Folder, subject: &str) -> Message
     with_subject(&f.service, inbox, subject).await.unwrap()
 }
 
-/// The Gmail Inbox once Gmail's first listing ended: a listing that ends
-/// while a message waits to be moved in from another API account drops the
-/// message's local row (it still has the other account's id), and the move
-/// then fails with the message kept at the source.
-async fn listed_gmail_inbox(f: &Fixture) -> Folder {
-    eventually("Gmail's first listing ended", || async {
+/// A move from Exchange waits while Gmail is listed in full: the local row,
+/// which still has Exchange's id, stays, and the move ends with one copy.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_full_gmail_listing_keeps_mail_that_is_moved_in() {
+    const SUBJECT: &str = "Listed meanwhile";
+    let f = setup().await;
+    let source = f.inbox(MULTI_EXCHANGE_ID).await;
+    let gmail = f.inbox(MULTI_GMAIL_ID).await;
+    Api::Exchange.deliver(&f.demo, &mail(SUBJECT, true));
+    let message = exchange_message(&f, &source, SUBJECT).await;
+    Api::Gmail.refuse_uploads(&f.demo, ALWAYS);
+    f.move_to(&message, &gmail).await;
+    let listings = |demo: &DemoMulti| {
+        let requests = demo.gmail.requests();
+        requests
+            .iter()
+            .filter(|r| r.method == "GET" && r.path.ends_with(MESSAGES))
+            .count()
+    };
+    let before = listings(&f.demo);
+    Api::Gmail.expire(&f.demo);
+    eventually("Gmail was listed again", || async {
+        f.sync(MULTI_GMAIL_ID).await;
         let state = f.service.store().gmail_sync(&MULTI_GMAIL_ID.into());
-        state.unwrap().history_id.is_some()
+        listings(&f.demo) > before && state.unwrap().history_id.is_some()
     })
     .await;
-    f.inbox(MULTI_GMAIL_ID).await
+    assert!(with_subject(&f.service, &gmail, SUBJECT).await.is_some());
+    f.demo.gmail.clear_errors();
+    f.settled().await;
+    assert_eq!(in_gmail(&f.demo, SUBJECT).len(), 1);
+    assert_eq!(in_exchange(&f.demo, SUBJECT), Vec::<String>::new());
+    f.service.shutdown().await;
 }
 
 /// Exchange → Gmail: the copy is recorded before the source is deleted, so
@@ -594,7 +617,7 @@ async fn moves_out_of_an_api_account_file_one_copy() {
     const DELETE: &str = "/permanentDelete";
     let f = setup().await;
     let source = f.inbox(MULTI_EXCHANGE_ID).await;
-    let gmail = listed_gmail_inbox(&f).await;
+    let gmail = f.inbox(MULTI_GMAIL_ID).await;
 
     let subject = "Out, deletion fails";
     Api::Exchange.deliver(&f.demo, &mail(subject, false));
@@ -618,7 +641,7 @@ async fn moves_out_of_an_api_account_file_one_copy() {
 
     let f = setup().await;
     let source = f.inbox(MULTI_EXCHANGE_ID).await;
-    let gmail = listed_gmail_inbox(&f).await;
+    let gmail = f.inbox(MULTI_GMAIL_ID).await;
     let subject = "Out, answer lost";
     let raw = mail(subject, false);
     Api::Exchange.deliver(&f.demo, &raw);
@@ -630,5 +653,125 @@ async fn moves_out_of_an_api_account_file_one_copy() {
     f.settled().await;
     assert_eq!(in_gmail(&f.demo, subject).len(), 1);
     assert_eq!(in_exchange(&f.demo, subject), Vec::<String>::new());
+    f.service.shutdown().await;
+}
+
+/// How many messages with `subject` a folder shows.
+async fn shown(f: &Fixture, folder: &Folder, subject: &str) -> usize {
+    common::messages(&f.service, &folder.id)
+        .await
+        .iter()
+        .filter(|m| m.subject == subject)
+        .count()
+}
+
+/// The status bar reports one failed write; the user dismisses it. Then the
+/// message shows once, in its source, and stays there through a sync.
+async fn dismissed_back_to(f: &Fixture, source: &Folder, target: &Folder, subject: &str) {
+    eventually("the failure is in the summary", || async {
+        let Response::OpsSummary { summary } = ok(&f.service, Request::GetOpsSummary).await else {
+            panic!("no summary");
+        };
+        summary.failed == 1 && summary.waiting() == 0
+    })
+    .await;
+    assert_eq!(shown(f, target, subject).await, 1, "where it was moved");
+    dismiss_failed(f).await;
+    eventually("shown in its source only", || async {
+        shown(f, source, subject).await == 1 && shown(f, target, subject).await == 0
+    })
+    .await;
+    f.sync(source.account_id.as_str()).await;
+    f.sync(target.account_id.as_str()).await;
+    assert_eq!(shown(f, source, subject).await, 1);
+    assert_eq!(shown(f, target, subject).await, 0);
+    f.settled().await;
+}
+
+/// Waits until the work Inbox is stored as the server has it now. What the
+/// first sync of a folder (or the one after a renumbering) brings is no new
+/// mail for the rules.
+async fn fully_synced(f: &Fixture, inbox: &Folder) {
+    eventually("the work Inbox was synced", || async {
+        f.sync(MULTI_WORK_ID).await;
+        let server = f.demo.work.store().mailbox(INBOX).unwrap();
+        let state = f.service.store().folder_sync_state(&inbox.id).unwrap();
+        state.uidvalidity == Some(server.uid_validity) && state.uidnext == Some(server.uid_next)
+    })
+    .await;
+}
+
+/// A rule moves new mail into another account and the move fails: it counts
+/// in the summary, and dismissing it neither loses nor duplicates the mail,
+/// also when the source folder was renumbered meanwhile.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_move_by_a_rule_is_counted_and_dismissed() {
+    let f = setup().await;
+    let source = f.inbox(MULTI_WORK_ID).await;
+    let target = f.inbox(MULTI_EXCHANGE_ID).await;
+    fully_synced(&f, &source).await;
+    let to_exchange = RuleAction::Move {
+        folder: FolderRef::Role {
+            role: FolderRole::Inbox,
+            account_id: Some(MULTI_EXCHANGE_ID.into()),
+        },
+    };
+    common::save_rule(
+        &f.service,
+        common::subject_rule(
+            "To Exchange",
+            vec![RuleTrigger::Arrival],
+            "Ruled",
+            vec![to_exchange],
+        ),
+    )
+    .await;
+    f.demo.graph.inject(
+        GraphError::not_found()
+            .method("POST")
+            .on(MESSAGES)
+            .times(ALWAYS),
+    );
+    for renumbered in [false, true] {
+        for with_id in [true, false] {
+            let subject = format!("Ruled {renumbered} id {with_id}");
+            deliver(&f.demo.work, &mail(&subject, with_id));
+            eventually("the rule's move failed", || async {
+                f.sync(MULTI_WORK_ID).await;
+                !ops(&f, OpState::Failed).is_empty()
+            })
+            .await;
+            if renumbered {
+                let store = f.demo.work.store();
+                store.reset_uid_validity(INBOX).unwrap();
+                fully_synced(&f, &source).await;
+            }
+            dismissed_back_to(&f, &source, &target, &subject).await;
+            assert_eq!(copies(&f.demo.work, &subject), 1, "{subject}");
+            assert_eq!(in_exchange(&f.demo, &subject), Vec::<String>::new());
+        }
+    }
+    f.service.shutdown().await;
+}
+
+/// The same out of an API account, whose messages have no UID.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_dismissed_move_out_of_an_api_account_goes_back() {
+    const SUBJECT: &str = "Refused by Gmail";
+    let f = setup().await;
+    let source = f.inbox(MULTI_EXCHANGE_ID).await;
+    let target = f.inbox(MULTI_GMAIL_ID).await;
+    Api::Exchange.deliver(&f.demo, &mail(SUBJECT, true));
+    let message = exchange_message(&f, &source, SUBJECT).await;
+    f.demo.gmail.inject(
+        GmailError::insufficient_scope()
+            .method("POST")
+            .on(MESSAGES)
+            .times(ALWAYS),
+    );
+    f.move_to(&message, &target).await;
+    dismissed_back_to(&f, &source, &target, SUBJECT).await;
+    assert_eq!(in_exchange(&f.demo, SUBJECT).len(), 1);
+    assert_eq!(in_gmail(&f.demo, SUBJECT).len(), 0);
     f.service.shutdown().await;
 }

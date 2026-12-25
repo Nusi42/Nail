@@ -556,29 +556,30 @@ pub enum Request {
         /// The outbox entry.
         outbox_id: OutboxId,
     },
-    /// Put a failed operation back into the queue and replay it. Answered
-    /// with [`Response::Queued`] (the same op id); `conflict` when the
-    /// operation has not failed.
+    /// Put a failed operation of any write queue ([`crate::WriteQueue`]) back into
+    /// its queue and replay it. Answered with [`Response::Queued`] (the same
+    /// op id); `conflict` when the operation has not failed.
     RetryOp {
         /// The operation (from [`Event::OpStatus`] or
         /// [`OpsSummary::newest_failure`]).
         op_id: OpId,
     },
-    /// The real state of the queue of message writes, per account and in
-    /// total (ADR 0230). Answered with [`Response::OpsSummary`]; changes
+    /// The real state of the write queues ([`crate::WriteQueue`]: message writes,
+    /// folder changes, Gmail label changes, Exchange writes), per account and
+    /// in total (ADRs 0230, 0285). Answered with [`Response::OpsSummary`]; changes
     /// arrive as [`Event::OpsChanged`].
     GetOpsSummary,
-    /// Put every failed message write (of one account, or of all when
-    /// `null`) back into the queue (ADR 0230). Answered with
+    /// Put every failed write of every queue (of one account, or of all when
+    /// `null`) back into its queue (ADRs 0230, 0285). Answered with
     /// [`Response::Queued`] (the retried op ids, possibly none).
     RetryFailedOps {
         /// The account; `null` = every account.
         #[serde(default)]
         account_id: Option<AccountId>,
     },
-    /// Forget the failed message writes (of one account, or of all when
+    /// Forget the failed writes of every queue (of one account, or of all when
     /// `null`): the status bar stops reporting them; the next sync shows the
-    /// server's state (ADR 0230). Answered with [`Response::Done`].
+    /// server's state (ADRs 0230, 0285). Answered with [`Response::Done`].
     DismissFailedOps {
         /// The account; `null` = every account.
         #[serde(default)]
@@ -4895,7 +4896,7 @@ pub enum Event {
         /// The new status.
         status: OpStatus,
     },
-    /// The queue of message writes changed (ADR 0230): at most once per
+    /// The write queues changed (ADRs 0230, 0285): at most once per
     /// enqueued batch, once per replayed group and once per retry or
     /// dismissal, never once per operation. Carries the whole summary, so
     /// a client that missed one is right again with the next.

@@ -696,6 +696,28 @@ fn api(err: crate::error::CoreError) -> ApiError {
     }
 }
 
+fn encrypted_refused() -> ApiError {
+    ApiError::new(
+        ErrorCode::Forbidden,
+        "end-to-end encrypted content is not given to plug-ins",
+    )
+}
+
+/// Fails with [`encrypted_refused`] when what is stored of the message is
+/// end-to-end encrypted. Asked before a read, and again after one that may
+/// have downloaded the body.
+async fn refuse_encrypted(service: &Service, id: &MessageId) -> ServiceResult<()> {
+    let id = id.clone();
+    let encrypted = service
+        .blocking(move |s| s.message_is_encrypted(&id))
+        .await
+        .map_err(api)?;
+    if encrypted {
+        return Err(encrypted_refused());
+    }
+    Ok(())
+}
+
 /// Whether the reader treats a message as end-to-end encrypted, cheaply
 /// (cached status or the raw structure; no decryption): for lists.
 fn encrypted_cheap(service: &Service, id: &MessageId) -> bool {
@@ -782,20 +804,7 @@ impl PluginServices for CoreServices {
         let service = self.service();
         Box::pin(async move {
             let service = service?;
-            let forbidden = || {
-                ApiError::new(
-                    ErrorCode::Forbidden,
-                    "end-to-end encrypted content is not given to plug-ins",
-                )
-            };
-            let check = id.clone();
-            if service
-                .blocking(move |s| s.message_is_encrypted(&check))
-                .await
-                .map_err(api)?
-            {
-                return Err(forbidden());
-            }
+            refuse_encrypted(&service, &id).await?;
             let message = match service.handle(Request::GetMessage { id: id.clone() }).await {
                 Response::Message { message } => message,
                 Response::Error {
@@ -817,18 +826,13 @@ impl PluginServices for CoreServices {
             };
             // The body may have been downloaded just now: check again, and
             // never pass on what the reader decrypted.
-            let check = id.clone();
-            let encrypted_now = service
-                .blocking(move |s| s.message_is_encrypted(&check))
-                .await
-                .map_err(api)?;
-            if encrypted_now
-                || message
-                    .security
-                    .as_ref()
-                    .is_some_and(nail_api::SecurityStatus::is_encrypted)
+            refuse_encrypted(&service, &id).await?;
+            if message
+                .security
+                .as_ref()
+                .is_some_and(nail_api::SecurityStatus::is_encrypted)
             {
-                return Err(forbidden());
+                return Err(encrypted_refused());
             }
             Ok(Some(PluginMessageBody {
                 id: message.id.clone(),
@@ -1334,30 +1338,16 @@ impl PluginServices for CoreServices {
         let service = self.service();
         Box::pin(async move {
             let service = service?;
-            let check = message.clone();
-            match service
-                .blocking(move |s| s.message_is_encrypted(&check))
-                .await
-            {
-                Ok(true) => {
-                    return Err(ApiError::new(
-                        ErrorCode::Forbidden,
-                        "end-to-end encrypted content is not given to plug-ins",
-                    ));
-                }
-                Ok(false) => {}
-                Err(err) => {
-                    let err = api(err);
-                    return if err.code == ErrorCode::NotFound {
-                        Ok(None)
-                    } else {
-                        Err(err)
-                    };
-                }
+            match refuse_encrypted(&service, &message).await {
+                Ok(()) => {}
+                Err(err) if err.code == ErrorCode::NotFound => return Ok(None),
+                Err(err) => return Err(err),
             }
-            let data = nail_mcp::CoreData(crate::mcp::McpCore(service));
+            let data = nail_mcp::CoreData(crate::mcp::McpCore(service.clone()));
             match nail_mcp::McpData::attachment(&data, &message, index).await {
                 Ok(found) => {
+                    // A sync may have stored the body since the check.
+                    refuse_encrypted(&service, &message).await?;
                     let size = found.data.len() as u64;
                     Ok(Some(PluginAttachmentData {
                         name: found.filename.unwrap_or_default(),

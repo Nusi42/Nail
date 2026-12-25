@@ -1,6 +1,6 @@
 ---
 name: wave-pitfalls
-description: "Pitfalls met in the waves R1-R15 and still true: fixture and snapshot regeneration, stale Vitest cache, e2e budgets and load flakes, races that look like flaky tests, test helpers to reuse, large-action timings"
+description: "Pitfalls met in the waves R1-R15 and V1 and still true: fixture and snapshot regeneration, stale Vitest cache, e2e budgets and load flakes, races that look like flaky tests, test helpers to reuse, large-action timings"
 metadata:
   type: project
 ---
@@ -75,6 +75,10 @@ never merge them by hand):
 - A fresh `nail serve` IMAP account shows online before its first sync pass ends.
 - A start-up pass over every stored row needs a resume point.
 - Anything optional sent with an upload (keywords on APPEND, labels, categories) needs a retry without it.
+- A sync that removes unlisted rows must spare rows a waiting or failed move put there (`has_held_op`, `is_moved_in`):
+  they carry no id of that server yet.
+- The Graph client repeats a refused request for about 8 s: a test looks for the operation in `pending` and `in_flight`.
+- Headers do not tell whether mail is encrypted or has files: a grant check downloads the body of headers-only mail first.
 - TLS tests connect to `127.0.0.1`, not `localhost` (Windows tries `::1` for about 2 s first).
 
 **e2e:**
@@ -92,7 +96,8 @@ never merge them by hand):
   checkboxes are clicked, then expected (never `uncheck()`).
 - Hover inside a mail frame only after `expectFrameMeasured`; README stills after a rail click `parkPointer` first.
 - The `demo` seed has no Trash (Delete fails there): use demo-multi's Work account.
-- Mock refusal helpers: `MockImapServer::refuse_append_keywords`, Graph `Mailbox::refuse_message_categories`, EWS
+- Mock refusal helpers: `MockImapServer::refuse_append_keywords`, `lose_answer_to` (carried out, answer lost; `disconnect_on`
+  = not carried out), Graph `Mailbox::refuse_message_categories`, EWS
   `InjectedFault`, Gmail `InjectedError`.
 
 **Test helpers to reuse (dialogs and settings):** Vitest `confirmQuestion` (`widgets/dialog/testing.tsx`),

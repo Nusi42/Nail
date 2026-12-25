@@ -402,7 +402,7 @@ crates/nail-exchange   Exchange common layer (WP93, ADR 0075): autodiscover/ (v2
                        for EWS writes; ADR 0078), texts.rs (exchange-autodiscover-*,
                        -signin-*, -rule-reason-*, -oof-note-*, -pim-reason-*); feature `testing` = MockAutodiscoverServer
                        (multi-host, Basic / scripted Negotiate, request log); engine_glue.rs hidden_folder (the
-                       hidden Snoozed folder: find or create, ADR 0282); transfer.rs (cross-account copies with tags)
+                       hidden Snoozed folder: find or create, ADR 0282); transfer.rs (`ApiMailbox`: either side of a move between API accounts)
 crates/nail-compose    composer: MIME (mail-builder), Markdown (comrak), CSS inlining, quoting (ADR 0023)
 crates/nail-rules      rules engine: conditions, actions → planned queue ops with inverses, dry runs (ADR 0024)
 crates/nail-mcp        MCP server (rmcp): Streamable HTTP on loopback, grants, audit; McpData trait +
@@ -511,7 +511,8 @@ crates/nail-core       Service: routes requests; owns store, search index, accou
                        SmartcardsChanged; recovery-key requests), vault.rs (open via nail_vault::open_data_dir, locked
                        mode = in-memory stand-in store, engines off, restart after RestoreVaultKey
                        (`vault-restart-needed`), encrypt_database_file once after start), api_moves.rs (moves between
-                       Exchange / Gmail accounts via nail_exchange::transfer, IMAP/POP3 → API accounts), demo.rs
+                       Exchange / Gmail accounts and IMAP/POP3 → API accounts: `move_out`, `file_copy`, `file_stored`),
+                       replay/copies.rs (recognises the copy an earlier attempt filed, ADR 0286), demo.rs
                        FileSecretStore (`<data-dir>/demo-keychain.json` for seeded runs, demo-multi too);
                        post-M4c (ADR 0101): pipeline.rs (overlapping fetch → prepare → store, used by sync.rs
                        store_batches; MailChangedThrottle), ingest::prepare (blob writes + MIME parsing on worker
@@ -542,7 +543,7 @@ crates/nail-core       Service: routes requests; owns store, search index, accou
                        grouped IMAP UID STORE / MOVE per folder, gmail.rs + exchange/sync.rs grouped writes,
                        exchange/batch.rs (RunningEngine.batch = the concrete Graph / EWS engine for write_many);
                        tests/mail_actions.rs; R4 (ADR 0230): ops_summary.rs (GetOpsSummary, coalesced OpsChanged,
-                       RetryFailedOps / DismissFailedOps); R5 (ADR 0235): mail_lists.rs (the rows of a list target;
+                       RetryOp / RetryFailedOps / DismissFailedOps over all four write queues); R5 (ADR 0235): mail_lists.rs (the rows of a list target;
                        ADR 0236: ROWS_PER_STORE_CALL, the `mark-<n>` as_of mark, actions in parts with one undo; ADR 0245:
                        replay_retry.rs, quick retries of deferred replay passes); R9 (ADR 0260):
                        Service::apply_mail_steps (an agent's or plug-in's call as one batch, named after its main
@@ -1642,8 +1643,8 @@ The contract, integration and review notes of each wave, in short; the ADRs name
 - WS1 (ADR 0231): message writes send no `OpStatus` (queued, retried or replayed; folder changes keep it). Schema
   v22 adds `op_queue.error_code` / `error_localized`; `ReplayOutcome::Retry` / `Fail` carry `nail_store::OpError
   { code, localized, message }` (`From<String>` = class `internal`), so `OpFailure` names the real reason after a
-  restart. `Store::write_queue_counts` also counts pending `folder_ops`, `gmail_label_ops` and `exchange_ops`
-  (failures only of `op_queue`, which Retry / Dismiss act on). A deferred pass logs one INFO line ("writes
+  restart. `Store::write_queue_counts` also counts `folder_ops`, `gmail_label_ops` and `exchange_ops` (since V1 their
+  failures too, ADR 0287). A deferred pass logs one INFO line ("writes
   deferred; retrying later"; the text at DEBUG). It then schedules a quick retry (ADR 0245, `replay_retry.rs`
   `ReplayRetries` under `Inner::replay_retries`: `RetryPolicy` waits from `EngineTiming::replay_retry` up to a minute,
   five times, or the server's `Retry-After`; reset by a pass that defers nothing). `ingest::resolve_id` skips a server message while a move or delete
@@ -2121,7 +2122,7 @@ The contract, integration and review notes of each wave, in short; the ADRs name
   pass; the EWS folder tree skips hidden folders, and the folder tree sync keeps the marked Snoozed folder's record.
   Wake-time keywords go to Exchange as categories. `nail-proto-imap`: a SELECT without `PERMANENTFLAGS` keeps
   keywords (`Some(true)`), an EXAMINE without it stays `None`. Tags across accounts: `RemoteWrite::Append { tags }`
-  and `nail_exchange::transfer::transfer(…, tags)`; IMAP APPEND sends `carried_tags` as keywords (none where a folder
+  (`api_moves.rs`); IMAP APPEND sends `carried_tags` as keywords (none where a folder
   keeps only listed keywords), Gmail creates missing labels, Graph / EWS write categories. `pim/sources.rs` lists
   `exchange:<account>` (named after the account). Mock EWS: `FindFolder`, `CreateFolder`, test helper
   `parent_folder`. Tests: `tests/snooze_restart.rs` (`a_snooze_survives_a_stop_at_each_step`, polls during snoozes),
@@ -2155,3 +2156,20 @@ The contract, integration and review notes of each wave, in short; the ADRs name
   `WriteQueue` (the queues and their operation ids), `OpFailure.queue`, `StaleServerRule` in
   `SieveAccountStatus.stale_rules`. `nail-core`: `gmail_labels.rs` and `exchange/ops.rs` replay the label and Exchange
   queues (split from `gmail.rs` / `exchange/sync.rs`). `nail_util::row_id::parse_row_id`.
+- Sieve (ADR 0285): `nail-core` `sieve.rs` records an upload as unconfirmed before it starts and settles it at the next
+  login; `rules.rs` `ServerRules::ran` leaves out what the server ran for a message delivered at
+  `Arrival::delivered_at` (`ingest.rs` `IngestReport::arrivals`, from the IMAP `INTERNALDATE`). UI:
+  `features/sieve/Sieve.tsx` part `sieve-status.stale`. Tests: `tests/m2c_wired.rs`, e2e `v1-p1-sieve-stale.spec.ts`.
+- Moves between accounts (ADR 0286): `replay/copies.rs` (`Earlier`, `same_message`, text `move-copy-unclear` in
+  `core-moves.ftl`), `api_moves.rs`. Rows of waiting and failed moves survive a sync: `queue.rs` `has_held_op`,
+  `Store::is_moved_in`. `revert_move_out` undoes a dismissed move by UID or remote id; `DismissedOps::removed` are rows
+  the server's own copy replaces. Tests: `tests/moves_between_accounts.rs` with the fixture `tests/cross_account/mod.rs`
+  (shared with `tags_across_accounts.rs`); mock controls `MockImapServer::lose_answer_to` (the command is carried
+  out, its answer lost) and `clear_errors` of the API mocks.
+- Failed writes (ADR 0287): `nail-store` `write_failures.rs` is the one place that counts, lists, retries and dismisses
+  failures, over `WriteQueue::ALL`; `gmail.rs` and `exchange.rs` bring the local side of their queues. `nail-core`
+  `ops_summary.rs` holds `RetryOp` too. Tests: `nail-store` `tests/integration/write_failures.rs`, e2e
+  `v1-failed-writes.spec.ts`.
+- Encrypted attachments over MCP (ADR 0285): `nail-mcp` `CoreData::attachment` asks the core's `GetMessage` /
+  `GetMessageAttachment`; `readable_message` downloads a headers-only body before it checks the `encrypted` grant;
+  `plugin_host.rs` `refuse_encrypted` checks before and after a read. `nail_util::mime_text::PGP_MESSAGE_BEGIN` / `_END`.

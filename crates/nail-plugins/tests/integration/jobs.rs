@@ -290,6 +290,9 @@ async fn the_cpu_quota_skips_jobs_until_the_hour_has_passed() {
     .await
     .unwrap();
     let id = plugin_id("burner");
+    // CPU time is reported once a minute: a start that already took a clock
+    // tick would use up the first minute's report.
+    fake.set_now("2026-10-02T10:01:00Z");
     host.run_job(&id, "burn").unwrap();
     result(&fake, "burner", "BURNED").await;
     runs_of(&fake, "burner", 1).await;

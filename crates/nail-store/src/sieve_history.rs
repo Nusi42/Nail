@@ -166,9 +166,13 @@ impl SieveHistory {
         });
     }
 
-    /// The unconfirmed upload did not change the server's script.
+    /// The unconfirmed upload did not change the server's script. Earlier
+    /// ones that a confirmed script followed stay: they may have handled
+    /// mail delivered in between.
     pub(crate) fn drop_unconfirmed(&mut self) {
-        self.0.retain(|s| s.confirmed);
+        if self.unconfirmed().is_some() {
+            self.0.pop();
+        }
     }
 
     /// The server confirmed a script with `rules` at `now`.
@@ -322,6 +326,12 @@ mod tests {
         assert!(history.ran_at(&"b".into(), Some(25_000)));
         assert!(!history.ran_at(&"b".into(), Some(35_000)));
         assert_eq!(history.unconfirmed(), None);
+        // Also after a later upload was refused.
+        history.start(uploaded(&["d"]), 35_500);
+        history.drop_unconfirmed();
+        history.drop_unconfirmed();
+        assert!(!history.ran_at(&"d".into(), Some(36_000)));
+        assert!(history.ran_at(&"b".into(), Some(25_000)));
         // Confirmed at once: the attempt is the script.
         history.start(uploaded(&["d"]), 40_000);
         history.confirm(uploaded(&["d"]), 40_001);

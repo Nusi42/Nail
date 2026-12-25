@@ -23,7 +23,7 @@ This ADR records what the implementation (`nail-core` `replay/copies.rs`, `api_m
 4. **More than 50 messages to compare** on an API server is "cannot tell"; a retry never downloads a mailbox.
    With an expired Gmail history the search is limited to the days around the date the upload gets.
 5. **API sources work like IMAP sources.** After the copy is filed the operation is rewritten to the remaining
-   deletion; `nail_exchange::transfer::transfer`, which did both in one step, is no longer used by the core.
+   deletion. `nail_exchange::transfer::transfer`, which did both in one step, was removed; `ApiMailbox` stays.
 6. **A target folder that is gone fails the move.** Before, a move from IMAP into a vanished Exchange folder went on
    to delete the source.
 7. **Gmail finds a Message-ID anywhere in the mailbox and then stores nothing.** When that message is in Trash or
@@ -31,6 +31,14 @@ This ADR records what the implementation (`nail-core` `replay/copies.rs`, `api_m
 8. **One row per message.** A sync can store the copy as a new row before the move ends, because mail without a
    Message-ID cannot be matched. When the move learns the UID or remote id, the second row goes and the moved one
    stays. Without UIDPLUS the UID is looked up by content right after the `APPEND`.
+9. **The sync keeps the row of a waiting or failed move.** Such a row is where the user put the message, not where a
+   server has it, and Retry and Dismiss need it: a renumbered IMAP folder (`Store::clear_folder`), an Exchange listing
+   and a full Gmail listing (`Store::is_moved_in`) leave it alone. A failed flag change holds nothing.
+10. **Dismissing follows the servers.** The row goes back to its source: by UID on IMAP, by remote id for mail of an
+    API account, and as it is for mail of a local folder (POP3). When the source folder was renumbered meanwhile, its sync stores the message as a new row, so the
+    moved row goes. When the copy is filed and only the deletion at the source failed, the copy's row stays and an IMAP
+    source's message is fetched again, because both servers have it. A message fetched again this way is no new mail:
+    the arrival rules, which may have queued the failed move, do not run on it.
 
 ## Consequences
 
@@ -41,6 +49,5 @@ This ADR records what the implementation (`nail-core` `replay/copies.rs`, `api_m
 - A server that carries out an `APPEND` only after the client gave up and searched can still end with two copies.
 - IMAP servers that rewrite messages while filing them are not recognised without a Message-ID; the retry then files a
   second copy.
-- Not solved here: a full Gmail listing that ends while a message waits to be moved into Gmail from another API account
-  removes the message's local row, because the row still has the other account's id. The move then fails visibly and
-  the message stays at the source; the merge in `gmail.rs` has to spare rows with a queued operation.
+- After dismissing the failed deletion at a Gmail or Exchange source, the source's message is on that server but shows
+  only after the next full listing: an API message has no UID to fetch again.
