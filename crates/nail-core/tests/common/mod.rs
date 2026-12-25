@@ -804,3 +804,39 @@ pub(crate) fn json_flags(message: &Value) -> Vec<String> {
         })
         .unwrap_or_default()
 }
+
+/// Waits until the write queues hold `pending` waiting and `failed` failed
+/// writes, all accounts; the newest failure, if there is one.
+pub(crate) async fn until_queued(
+    service: &Service,
+    pending: u32,
+    failed: u32,
+) -> Option<nail_api::OpFailure> {
+    until_some(&format!("{pending} waiting, {failed} failed"), || async {
+        let summary = service.ops_summary().await.unwrap();
+        (summary.waiting() == pending && summary.failed == failed).then_some(summary.newest_failure)
+    })
+    .await
+}
+
+/// `RetryFailedOps` for every account; the ids that wait again.
+pub(crate) async fn retry_failed(service: &Service) -> Vec<OpId> {
+    op_ids(ok(service, Request::RetryFailedOps { account_id: None }).await)
+}
+
+/// `DismissFailedOps` for every account.
+pub(crate) async fn dismiss_failed(service: &Service) {
+    ok(service, Request::DismissFailedOps { account_id: None }).await;
+}
+
+/// Retries the only failed write, which the server refuses again: the same
+/// write, failed anew.
+pub(crate) async fn retry_fails_again(service: &Service, failure: &nail_api::OpFailure) {
+    assert_eq!(
+        retry_failed(service).await,
+        std::slice::from_ref(&failure.op_id)
+    );
+    let again = until_queued(service, 0, 1).await.unwrap();
+    assert_eq!(again.op_id, failure.op_id);
+    assert!(again.failed_at > failure.failed_at);
+}

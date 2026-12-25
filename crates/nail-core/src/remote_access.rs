@@ -29,7 +29,7 @@ use nail_api::search::RESTRICTED_SCAN;
 use nail_api::{
     AccountId, ApiError, Draft, DraftId, ErrorCode, Event, FolderId, IdentityId, MailAction,
     MessageId, MessageSummary, MessageTarget, MoveTarget, OpId, OutboxId, Request, Response,
-    SearchQuery, UiContext,
+    SearchQuery, UiContext, WriteQueue,
 };
 use nail_mcp::access::Access;
 use nail_remote_auth::RemoteSessionCtx;
@@ -1109,21 +1109,17 @@ impl Service {
         if access.all_accounts() {
             return Ok(());
         }
-        let Some(op) = crate::ids::parse_op_id(id) else {
+        let Some((queue, row)) = WriteQueue::parse_op_id(id) else {
             // The handler answers `not_found`.
             return Ok(());
         };
-        let queued = self
+        let account = self
             .inner
             .store
-            .call(move |s| match s.get_op(op) {
-                Ok(op) => Ok(Some(op)),
-                Err(nail_store::Error::NotFound { .. }) => Ok(None),
-                Err(err) => Err(err),
-            })
+            .call(move |s| s.write_account(queue, row))
             .await?;
-        match queued {
-            Some(op) if !access.allows_account(&op.account_id) => {
+        match account {
+            Some(account) if !access.allows_account(&account) => {
                 Err(forbidden(format!("operation {id} is not granted")).into())
             }
             _ => Ok(()),

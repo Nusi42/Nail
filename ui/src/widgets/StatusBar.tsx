@@ -159,7 +159,7 @@ function OpsItem() {
         <span data-part="status-bar.text">
           {summary !== null && summary.failed > 1
             ? t("status-ops-failed-many", { count: summary.failed, reason })
-            : t("status-op-failed", { reason })}
+            : t("status-op-failed-in", { queue: failure.queue, reason })}
         </span>
         {actionError && (
           <span data-part="status-bar.text" role="alert">

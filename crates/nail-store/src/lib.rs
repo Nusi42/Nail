@@ -169,7 +169,7 @@ pub use plugins::{
 };
 pub use pop3::{Pop3State, Pop3Uid};
 pub use queue::{
-    DismissedOps, Enqueued, FlagChange, MessageSource, OpError, OpId, OpState, Operation, QueuedOp,
+    Enqueued, FlagChange, MessageSource, OpError, OpId, OpState, Operation, QueuedOp,
     ReplayOutcome, ReplayPolicy, ReplayReport, Replayer,
 };
 pub use remote::{
@@ -199,6 +199,7 @@ pub use triage::{
     hash_junk_token, hash_sieve_script,
 };
 pub use undo::{AuditUndo, undo_deadline, undo_open, undo_until};
+pub use write_failures::{DismissedOps, RetriedOps, TouchedQueues};
 
 /// Opens the metadata database and blob store inside a data directory
 /// (`<dir>/nail.sqlite3` and `<dir>/blobs/`), creating them if needed.

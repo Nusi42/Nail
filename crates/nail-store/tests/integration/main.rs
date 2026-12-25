@@ -21,3 +21,4 @@ mod sync_errors;
 mod threads;
 mod triage;
 mod upgrade;
+mod write_failures;

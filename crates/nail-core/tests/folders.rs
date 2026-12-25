@@ -8,13 +8,17 @@
 
 #[expect(dead_code, reason = "each test crate uses part of the shared helpers")]
 mod common;
-use common::{Multi, eventually, folder, folder_at, inbox_count, messages, ok, op_ids, request};
+use common::{
+    Multi, dismiss_failed, eventually, folder, folder_at, inbox_count, messages, ok, op_ids,
+    remote_session, request, retry_failed, until_queued,
+};
 use nail_core::testing::error_of;
 
+use nail_api::remote::RemoteAccessPreset;
 use nail_api::rules::{FolderRef, RuleAction, RuleTrigger};
 use nail_api::{
     AccountId, ErrorCode, Event, Folder, FolderId, FolderRole, MoveTarget, OpState, Request,
-    Response,
+    Response, WriteQueue,
 };
 use nail_core::demo::{MULTI_EWS_ID, MULTI_GMAIL_ID, MULTI_HOME_ID, MULTI_WORK_ID};
 use serde_json::json;
@@ -415,4 +419,75 @@ async fn a_new_folder_at_a_renamed_folders_old_path_is_a_folder_of_its_own() {
     assert_eq!(first[0].subject, "First");
     assert_eq!(second[0].subject, "Second");
     assert_ne!(first[0].id, second[0].id);
+}
+
+/// ADR 0285: a folder change the server refused counts as a failed write
+/// with its reason, also after a restart; Retry sends it again, alone or
+/// with all others, and Dismiss forgets it.
+#[tokio::test]
+async fn failed_folder_changes_are_counted_retried_and_dismissed() {
+    let f = setup().await;
+    let taken = |name: &str| f.control("imap-create-mailbox", &json!({ "mailbox": name }));
+    taken("Taken");
+    let ids = op_ids(ok(&f.service, create(MULTI_WORK_ID, None, "Taken")).await);
+    let failure = until_queued(&f.service, 0, 1).await.unwrap();
+    assert_eq!(failure.op_id, ids[0]);
+    assert_eq!(failure.queue, WriteQueue::Folder);
+    assert_eq!(failure.code, ErrorCode::Conflict);
+    let localized = failure.localized.map(|l| l.id);
+    assert_eq!(localized.as_deref(), Some("folder-issue-name-taken"));
+
+    // The server still refuses it.
+    let mut events = f.service.subscribe();
+    assert_eq!(retry_failed(&f.service).await, ids);
+    op_status(&mut events, &ids, OpState::Failed).await;
+    until_queued(&f.service, 0, 1).await;
+
+    // Another account's Retry and an account that is not granted leave it.
+    let home = Some(AccountId::new(MULTI_HOME_ID));
+    let none = ok(&f.service, Request::RetryFailedOps { account_id: home }).await;
+    assert_eq!(op_ids(none), []);
+    let mut grant = RemoteAccessPreset::Full.grant();
+    grant.mail.all_accounts = false;
+    grant.mail.accounts = vec![AccountId::new(MULTI_HOME_ID)];
+    let narrow = remote_session(&f.service, "narrow", grant).await;
+    let retry_one = || Request::RetryOp {
+        op_id: ids[0].clone(),
+    };
+    let (code, _) = error_of(f.service.handle_remote(&narrow, retry_one()).await);
+    assert_eq!(code, ErrorCode::Forbidden);
+
+    // A restart keeps the failure.
+    let options = f.options();
+    f.service.shutdown().await;
+    let service = nail_core::Service::open(options).unwrap();
+    assert_eq!(until_queued(&service, 0, 1).await.unwrap().op_id, ids[0]);
+
+    // The name is free now: this one change goes through.
+    assert!(f.demo.work.store().delete_mailbox("Taken"));
+    assert_eq!(op_ids(ok(&service, retry_one()).await), ids);
+    until_queued(&service, 0, 0).await;
+    eventually("the folder", || async {
+        folder_at(&service, MULTI_WORK_ID, "Taken").await.is_some()
+    })
+    .await;
+    assert_eq!(
+        common::error(&service, retry_one()).await,
+        ErrorCode::Conflict,
+        "it is done"
+    );
+
+    // Dismissed: the folder tree shows what the server has.
+    taken("Also taken");
+    ok(&service, create(MULTI_WORK_ID, None, "Also taken")).await;
+    until_queued(&service, 0, 1).await;
+    dismiss_failed(&service).await;
+    assert_eq!(service.ops_summary().await.unwrap().failed, 0);
+    eventually("the server's folder", || async {
+        folder_at(&service, MULTI_WORK_ID, "Also taken")
+            .await
+            .is_some()
+    })
+    .await;
+    service.shutdown().await;
 }

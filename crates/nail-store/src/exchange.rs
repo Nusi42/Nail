@@ -22,7 +22,7 @@
 //!   replays [`Store::pending_exchange_ops`] and reports with
 //!   [`Store::finish_exchange_op`].
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use nail_api::exchange::rules::{ExchangeInboxRule, ExchangeRulesState};
 use nail_api::exchange::{
@@ -43,7 +43,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::{Error, Result};
 use crate::queue::OpError;
 use crate::store::Store;
-use crate::write_failures::{AttemptEnd, finish_attempt};
+use crate::write_failures::{AttemptEnd, apply_if_possible, finish_attempt};
 
 /// The store's mailbox key: `''` for the account's own mailbox, else the
 /// lowercase address.
@@ -225,6 +225,12 @@ pub enum ExchangeOp {
         classification: InferenceClassification,
         /// Also for future mail from their senders.
         always: bool,
+        /// Where the server has each message, as far as known when this was
+        /// queued ([`Store::enqueue_exchange_op`] fills it): a write that
+        /// fails for good puts them back. Empty for writes queued before
+        /// there was a record.
+        #[serde(default)]
+        previous: BTreeMap<MessageId, Option<InferenceClassification>>,
     },
 }
 
@@ -238,6 +244,16 @@ impl ExchangeOp {
             Self::SetRuleEnabled { .. } => "set-rule-enabled",
             Self::DeleteRule { .. } => "delete-rule",
             Self::Classify { .. } => "classify",
+        }
+    }
+
+    /// The category this operation creates or changes, as it will be named.
+    fn category_name(&self) -> Option<&str> {
+        match self {
+            Self::CreateCategory { settings } | Self::UpdateCategory { settings, .. } => {
+                Some(settings.name.trim())
+            }
+            _ => None,
         }
     }
 
@@ -276,6 +292,279 @@ impl QueuedExchangeOp {
     pub fn op_id(&self) -> OpId {
         WriteQueue::Exchange.op_id(self.id)
     }
+
+    /// What this operation still has to do when `newer`, queued after it,
+    /// is on the server (ADR 0285): nothing for the same category, rule or
+    /// the automatic replies, else the messages `newer` did not move.
+    fn after(&self, newer: &Self) -> Option<ExchangeOp> {
+        use ExchangeOp as Op;
+        let same_target = self.target == newer.target;
+        let superseded = match (&self.op, &newer.op) {
+            (
+                Op::Classify {
+                    message_ids,
+                    classification,
+                    always,
+                    previous,
+                },
+                Op::Classify {
+                    message_ids: moved, ..
+                },
+            ) => {
+                let rest: Vec<MessageId> = message_ids
+                    .iter()
+                    .filter(|id| !moved.contains(id))
+                    .cloned()
+                    .collect();
+                return (!rest.is_empty()).then(|| Op::Classify {
+                    previous: previous
+                        .iter()
+                        .filter(|(id, _)| rest.contains(id))
+                        .map(|(id, server)| (id.clone(), *server))
+                        .collect(),
+                    message_ids: rest,
+                    classification: *classification,
+                    always: *always,
+                });
+            }
+            (Op::SetAutomaticReplies { .. }, Op::SetAutomaticReplies { .. }) => true,
+            // Created again under the same name (the failed one is gone here).
+            (Op::CreateCategory { settings }, newer) => {
+                same_target
+                    || newer
+                        .category_name()
+                        .is_some_and(|name| settings.name.trim().eq_ignore_ascii_case(name))
+            }
+            (
+                Op::SetRuleEnabled { .. } | Op::DeleteRule { .. },
+                Op::SetRuleEnabled { .. } | Op::DeleteRule { .. },
+            )
+            | (
+                Op::UpdateCategory { .. } | Op::DeleteCategory { .. },
+                Op::UpdateCategory { .. } | Op::DeleteCategory { .. },
+            ) => same_target,
+            _ => false,
+        };
+        (!superseded).then(|| self.op.clone())
+    }
+}
+
+const OP_COLS: &str =
+    "id, account_id, target, nail_open('exchange_ops.payload', payload), attempts";
+
+fn op_from_row(r: &Row<'_>) -> rusqlite::Result<QueuedExchangeOp> {
+    let payload: String = r.get(3)?;
+    Ok(QueuedExchangeOp {
+        id: r.get(0)?,
+        account_id: AccountId(r.get(1)?),
+        target: r.get(2)?,
+        op: serde_json::from_str(&payload).map_err(|e| json_error(3, e))?,
+        attempts: r.get(4)?,
+    })
+}
+
+/// The pending operations of an account, in queue order.
+fn pending_ops_in(conn: &Connection, account: &AccountId) -> Result<Vec<QueuedExchangeOp>> {
+    let mut stmt = conn.prepare_cached(&format!(
+        "SELECT {OP_COLS} FROM exchange_ops
+         WHERE account_id = ?1 AND state = 'pending' ORDER BY id"
+    ))?;
+    let rows = stmt.query_map([account.as_str()], op_from_row)?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+fn op_in(conn: &Connection, row: i64) -> Result<QueuedExchangeOp> {
+    conn.prepare_cached(&format!("SELECT {OP_COLS} FROM exchange_ops WHERE id = ?1"))?
+        .query_row([row], op_from_row)
+        .optional()?
+        .ok_or_else(|| Error::not_found("Exchange operation", row))
+}
+
+fn set_op_payload_in(tx: &Transaction<'_>, row: i64, op: &ExchangeOp) -> Result<()> {
+    tx.execute(
+        "UPDATE exchange_ops SET payload = nail_seal('exchange_ops.payload', ?2) WHERE id = ?1",
+        params![row, serde_json::to_string(op)?],
+    )?;
+    Ok(())
+}
+
+/// Removes from the operations before `done` that are not on the server
+/// (they failed) what `done` replaced, so a Retry never brings an older
+/// value back (ADR 0285).
+fn supersede_in(tx: &Transaction<'_>, done: &QueuedExchangeOp) -> Result<()> {
+    let older: Vec<QueuedExchangeOp> = {
+        let mut stmt = tx.prepare_cached(&format!(
+            "SELECT {OP_COLS} FROM exchange_ops
+             WHERE account_id = ?1 AND id < ?2 AND state <> 'done' ORDER BY id"
+        ))?;
+        let rows = stmt.query_map(params![done.account_id.as_str(), done.id], op_from_row)?;
+        rows.collect::<rusqlite::Result<_>>()?
+    };
+    for op in older {
+        match op.after(done) {
+            None => {
+                tx.execute("DELETE FROM exchange_ops WHERE id = ?1", [op.id])?;
+            }
+            Some(rest) if rest != op.op => set_op_payload_in(tx, op.id, &rest)?,
+            Some(_) => {}
+        }
+    }
+    Ok(())
+}
+
+/// Applies an Exchange change to the stored records, marked `pending`
+/// where they have a state. `target` is the record's id now (a created
+/// category's `local-…` id).
+fn apply_op_in(
+    tx: &Transaction<'_>,
+    account: &AccountId,
+    op: &ExchangeOp,
+    target: Option<&str>,
+) -> Result<()> {
+    let target = target.unwrap_or_default();
+    match op {
+        ExchangeOp::CreateCategory { settings } => upsert_category_in_tx(
+            tx,
+            account,
+            &ExchangeCategoryRecord {
+                id: ExchangeCategoryId::new(target),
+                name: settings.name.trim().to_owned(),
+                color: settings.color,
+                sync: ExchangeSync::Pending,
+            },
+        )?,
+        ExchangeOp::UpdateCategory { settings, .. } => {
+            let changed = tx.execute(
+                "UPDATE exchange_categories SET name = ?3, color = ?4, sync = 'pending'
+                 WHERE account_id = ?1 AND category_id = ?2",
+                params![
+                    account.as_str(),
+                    target,
+                    settings.name.trim(),
+                    settings.color.as_str()
+                ],
+            )?;
+            if changed == 0 {
+                return Err(Error::not_found("Exchange category", target));
+            }
+        }
+        ExchangeOp::DeleteCategory { .. } => {
+            tx.execute(
+                "DELETE FROM exchange_categories WHERE account_id = ?1 AND category_id = ?2",
+                params![account.as_str(), target],
+            )?;
+        }
+        ExchangeOp::SetAutomaticReplies { settings } => {
+            tx.execute(
+                "INSERT INTO exchange_automatic_replies (account_id, settings, sync)
+                 VALUES (?1, nail_seal('exchange_automatic_replies.settings', ?2), 'pending')
+                 ON CONFLICT (account_id) DO UPDATE SET
+                     settings = excluded.settings, sync = 'pending'",
+                params![account.as_str(), serde_json::to_string(settings)?],
+            )?;
+        }
+        ExchangeOp::SetRuleEnabled { enabled, .. } => {
+            let changed = tx.execute(
+                "UPDATE exchange_rules SET data = json_set(data, '$.enabled', json(?3))
+                 WHERE account_id = ?1 AND server_rule_id = ?2",
+                params![
+                    account.as_str(),
+                    target,
+                    if *enabled { "true" } else { "false" }
+                ],
+            )?;
+            if changed == 0 {
+                return Err(Error::not_found("Exchange inbox rule", target));
+            }
+        }
+        ExchangeOp::DeleteRule { .. } => {
+            tx.execute(
+                "DELETE FROM exchange_rules WHERE account_id = ?1 AND server_rule_id = ?2",
+                params![account.as_str(), target],
+            )?;
+        }
+        ExchangeOp::Classify {
+            message_ids,
+            classification,
+            ..
+        } => {
+            for id in message_ids {
+                let changed = tx.execute(
+                    "INSERT INTO exchange_items (message_id, account_id, inference)
+                     SELECT id, account_id, ?3 FROM messages
+                     WHERE id = ?1 AND account_id = ?2
+                     ON CONFLICT (message_id) DO UPDATE SET inference = excluded.inference",
+                    params![id.as_str(), account.as_str(), classification.as_str()],
+                )?;
+                if changed == 0 {
+                    return Err(Error::not_found("message", id));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Where the server has `messages` (Focused or Other): as stored, or as an
+/// operation that still waits recorded it. Messages that are gone are left
+/// out.
+fn server_classification_in(
+    tx: &Transaction<'_>,
+    account: &AccountId,
+    messages: &[MessageId],
+) -> Result<BTreeMap<MessageId, Option<InferenceClassification>>> {
+    let waiting = pending_ops_in(tx, account)?;
+    let mut stmt = tx.prepare_cached(
+        "SELECT i.inference FROM messages m LEFT JOIN exchange_items i ON i.message_id = m.id
+         WHERE m.id = ?1 AND m.account_id = ?2",
+    )?;
+    let mut found = BTreeMap::new();
+    for id in messages {
+        let stored: Option<Option<String>> = stmt
+            .query_row([id.as_str(), account.as_str()], |r| r.get(0))
+            .optional()?;
+        let Some(stored) = stored else {
+            continue;
+        };
+        let recorded = waiting.iter().find_map(|op| match &op.op {
+            ExchangeOp::Classify { previous, .. } => previous.get(id).copied(),
+            _ => None,
+        });
+        found.insert(
+            id.clone(),
+            recorded.unwrap_or_else(|| stored.as_deref().and_then(InferenceClassification::parse)),
+        );
+    }
+    Ok(found)
+}
+
+/// Shows the change of the failed operation `row` locally again (the user
+/// retries it), except what a newer operation that waits changes too.
+pub(crate) fn reapply_op_in(tx: &Transaction<'_>, row: i64) -> Result<()> {
+    let mut op = op_in(tx, row)?;
+    if let ExchangeOp::Classify {
+        message_ids,
+        previous,
+        ..
+    } = &mut op.op
+    {
+        *previous = server_classification_in(tx, &op.account_id, message_ids)?;
+        // Messages deleted meanwhile need no move.
+        message_ids.retain(|id| previous.contains_key(id));
+        set_op_payload_in(tx, row, &op.op)?;
+    }
+    let mut shown = op.clone();
+    for newer in pending_ops_in(tx, &op.account_id)? {
+        if newer.id > row {
+            match shown.after(&newer) {
+                Some(rest) => shown.op = rest,
+                None => return Ok(()),
+            }
+        }
+    }
+    apply_if_possible(tx, || {
+        apply_op_in(tx, &op.account_id, &shown.op, op.target.as_deref())
+    })
 }
 
 /// How replaying an Exchange operation ended.
@@ -289,8 +578,8 @@ pub enum ExchangeOpOutcome {
     /// Try again later (the error, for display).
     Retry(OpError),
     /// Gave up; the local change is rolled back where possible (a created
-    /// category disappears, other records are marked synced and corrected
-    /// by the next sync).
+    /// category disappears, messages go back to Focused or Other), other
+    /// records are marked synced and corrected by the next sync.
     Failed(OpError),
 }
 
@@ -1467,104 +1756,25 @@ impl Store {
         op: &ExchangeOp,
     ) -> Result<(Option<String>, OpId)> {
         self.with_tx(|tx| {
+            let mut op = op.clone();
             let mut target = op.target().map(str::to_owned);
-            match op {
-                ExchangeOp::CreateCategory { settings } => {
+            match &mut op {
+                ExchangeOp::CreateCategory { .. } => {
                     let n: i64 = tx.query_row(
                         "SELECT COALESCE(MAX(id), 0) + 1 FROM exchange_ops",
                         [],
                         |r| r.get(0),
                     )?;
-                    let id = format!("{LOCAL_CATEGORY_PREFIX}{n}");
-                    upsert_category_in_tx(
-                        tx,
-                        account,
-                        &ExchangeCategoryRecord {
-                            id: ExchangeCategoryId::new(id.clone()),
-                            name: settings.name.trim().to_owned(),
-                            color: settings.color,
-                            sync: ExchangeSync::Pending,
-                        },
-                    )?;
-                    target = Some(id);
-                }
-                ExchangeOp::UpdateCategory {
-                    category_id,
-                    settings,
-                } => {
-                    let changed = tx.execute(
-                        "UPDATE exchange_categories SET name = ?3, color = ?4, sync = 'pending'
-                         WHERE account_id = ?1 AND category_id = ?2",
-                        params![
-                            account.as_str(),
-                            category_id.as_str(),
-                            settings.name.trim(),
-                            settings.color.as_str()
-                        ],
-                    )?;
-                    if changed == 0 {
-                        return Err(Error::not_found("Exchange category", category_id));
-                    }
-                }
-                ExchangeOp::DeleteCategory { category_id } => {
-                    tx.execute(
-                        "DELETE FROM exchange_categories WHERE account_id = ?1 AND category_id = ?2",
-                        params![account.as_str(), category_id.as_str()],
-                    )?;
-                }
-                ExchangeOp::SetAutomaticReplies { settings } => {
-                    tx.execute(
-                        "INSERT INTO exchange_automatic_replies (account_id, settings, sync)
-                         VALUES (?1, nail_seal('exchange_automatic_replies.settings', ?2),
-                             'pending')
-                         ON CONFLICT (account_id) DO UPDATE SET
-                             settings = excluded.settings, sync = 'pending'",
-                        params![account.as_str(), serde_json::to_string(settings)?],
-                    )?;
-                }
-                ExchangeOp::SetRuleEnabled {
-                    server_rule_id,
-                    enabled,
-                } => {
-                    let changed = tx.execute(
-                        "UPDATE exchange_rules SET data = json_set(data, '$.enabled', json(?3))
-                         WHERE account_id = ?1 AND server_rule_id = ?2",
-                        params![
-                            account.as_str(),
-                            server_rule_id,
-                            if *enabled { "true" } else { "false" }
-                        ],
-                    )?;
-                    if changed == 0 {
-                        return Err(Error::not_found("Exchange inbox rule", server_rule_id));
-                    }
-                }
-                ExchangeOp::DeleteRule { server_rule_id } => {
-                    tx.execute(
-                        "DELETE FROM exchange_rules WHERE account_id = ?1 AND server_rule_id = ?2",
-                        params![account.as_str(), server_rule_id],
-                    )?;
+                    target = Some(format!("{LOCAL_CATEGORY_PREFIX}{n}"));
                 }
                 ExchangeOp::Classify {
                     message_ids,
-                    classification,
+                    previous,
                     ..
-                } => {
-                    for id in message_ids {
-                        let changed = tx.execute(
-                            "INSERT INTO exchange_items (message_id, account_id, inference)
-                             SELECT id, account_id, ?3 FROM messages
-                             WHERE id = ?1 AND account_id = ?2
-                             ON CONFLICT (message_id) DO UPDATE SET
-                                 inference = excluded.inference",
-                            params![id.as_str(), account.as_str(), classification.as_str()],
-                        )?;
-                        if changed == 0 {
-                            return Err(Error::not_found("message", id));
-                        }
-                    }
-                }
+                } => *previous = server_classification_in(tx, account, message_ids)?,
+                _ => {}
             }
+            apply_op_in(tx, account, &op, target.as_deref())?;
             tx.execute(
                 "INSERT INTO exchange_ops (account_id, kind, target, payload)
                  VALUES (?1, ?2, ?3, nail_seal('exchange_ops.payload', ?4))",
@@ -1572,7 +1782,7 @@ impl Store {
                     account.as_str(),
                     op.kind(),
                     target,
-                    serde_json::to_string(op)?
+                    serde_json::to_string(&op)?
                 ],
             )?;
             Ok((target, WriteQueue::Exchange.op_id(tx.last_insert_rowid())))
@@ -1581,24 +1791,7 @@ impl Store {
 
     /// Pending Exchange operations of an account, in queue order.
     pub fn pending_exchange_ops(&self, account: &AccountId) -> Result<Vec<QueuedExchangeOp>> {
-        self.with_conn(|conn| {
-            let mut stmt = conn.prepare_cached(
-                "SELECT id, account_id, target, nail_open('exchange_ops.payload', payload),
-                     attempts
-                 FROM exchange_ops WHERE account_id = ?1 AND state = 'pending' ORDER BY id",
-            )?;
-            let rows = stmt.query_map([account.as_str()], |r| {
-                let payload: String = r.get(3)?;
-                Ok(QueuedExchangeOp {
-                    id: r.get(0)?,
-                    account_id: AccountId(r.get(1)?),
-                    target: r.get(2)?,
-                    op: serde_json::from_str(&payload).map_err(|e| json_error(3, e))?,
-                    attempts: r.get(4)?,
-                })
-            })?;
-            Ok(rows.collect::<rusqlite::Result<_>>()?)
-        })
+        self.with_conn(|conn| pending_ops_in(conn, account))
     }
 
     /// Number of pending Exchange operations of an account.
@@ -1625,8 +1818,9 @@ impl Store {
     /// Records how replaying an Exchange operation ended (see
     /// [`ExchangeOpOutcome`]). A finished category create — or an update
     /// that gave the category a new id (Graph renames by replacement) —
-    /// moves the category (and later queued operations on it) to the
-    /// server's id.
+    /// moves the category (and the other operations on it not done yet) to
+    /// the server's id. A finished operation removes the older failed ones
+    /// it replaced (ADR 0285).
     pub fn finish_exchange_op(&self, op_id: i64, outcome: &ExchangeOpOutcome) -> Result<()> {
         self.with_tx(|tx| {
             let (account, kind, target): (String, String, Option<String>) = tx
@@ -1663,17 +1857,45 @@ impl Store {
                 )?;
                 tx.execute(
                     "UPDATE exchange_ops SET target = ?3
-                     WHERE account_id = ?1 AND target = ?2 AND state = 'pending'",
-                    params![account, local, server],
+                     WHERE account_id = ?1 AND target = ?2 AND (state <> 'done' OR id = ?4)",
+                    params![account, local, server, op_id],
                 )?;
                 target = Some(server.clone());
             }
-            if matches!(outcome, ExchangeOpOutcome::Failed(_)) && kind == "create-category" {
-                tx.execute(
-                    "DELETE FROM exchange_categories WHERE account_id = ?1 AND category_id = ?2",
-                    params![account, target],
-                )?;
-                return Ok(());
+            let op = op_in(tx, op_id)?;
+            match (outcome, &op.op) {
+                (ExchangeOpOutcome::Done { .. }, _) => supersede_in(tx, &op)?,
+                (_, ExchangeOp::CreateCategory { .. }) => {
+                    tx.execute(
+                        "DELETE FROM exchange_categories
+                         WHERE account_id = ?1 AND category_id = ?2",
+                        params![account, target],
+                    )?;
+                    return Ok(());
+                }
+                (
+                    _,
+                    ExchangeOp::Classify {
+                        classification,
+                        previous,
+                        ..
+                    },
+                ) => {
+                    // The server still has them where they were; a newer
+                    // change stays.
+                    for (id, server) in previous {
+                        tx.execute(
+                            "UPDATE exchange_items SET inference = ?2
+                             WHERE message_id = ?1 AND inference = ?3",
+                            params![
+                                id.as_str(),
+                                server.map(InferenceClassification::as_str),
+                                classification.as_str()
+                            ],
+                        )?;
+                    }
+                }
+                _ => {}
             }
             match kind.as_str() {
                 "create-category" | "update-category" => {
@@ -1967,6 +2189,7 @@ mod tests {
                     message_ids: vec!["m1".into(), "m2".into()],
                     classification: InferenceClassification::Other,
                     always: true,
+                    previous: BTreeMap::new(),
                 },
             )
             .unwrap();

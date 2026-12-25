@@ -33,7 +33,17 @@ function setup() {
   const summary = async () =>
     (await client.request({ type: "GetOpsSummary" }, "OpsSummary")).summary;
   const summaries = () => events.flatMap((e) => (e.type === "OpsChanged" ? [e.summary] : []));
-  return { transport, client, summary, summaries };
+  /** Bulk Retry sends the only failed write, `op_ids`, which fails again. */
+  const retryFailsAgain = async (op_ids: string[]) => {
+    expect(await client.request({ type: "RetryFailedOps", account_id: null }, "Queued")).toEqual({
+      type: "Queued",
+      op_ids,
+    });
+    await vi.waitFor(async () => {
+      expect((await summary()).failed).toBe(1);
+    });
+  };
+  return { transport, client, summary, summaries, retryFailsAgain };
 }
 
 describe("the mock core's queue summary", () => {
@@ -79,7 +89,7 @@ describe("the mock core's queue summary", () => {
   });
 
   it("retries and dismisses failed writes in bulk", async () => {
-    const { client, transport, summary } = setup();
+    const { client, transport, summary, retryFailsAgain } = setup();
     transport.data.behaviour.opError = "network";
     const { op_ids } = await client.request(
       { type: "UpdateFlags", message_ids: ["acc-personal/Inbox#2"], change: FLAG },
@@ -92,16 +102,29 @@ describe("the mock core's queue summary", () => {
     expect(
       await client.request({ type: "RetryFailedOps", account_id: "nobody" }, "Queued"),
     ).toEqual({ type: "Queued", op_ids: [] });
-    expect(await client.request({ type: "RetryFailedOps", account_id: null }, "Queued")).toEqual({
-      type: "Queued",
-      op_ids,
-    });
-    await vi.waitFor(async () => {
-      expect((await summary()).failed).toBe(1);
-    });
+    await retryFailsAgain(op_ids);
     expect(await client.call({ type: "DismissFailedOps", account_id: null })).toEqual({
       type: "Done",
     });
+    expect(await summary()).toEqual(EMPTY);
+  });
+
+  it("counts, retries and dismisses failed folder changes like other writes (ADR 0285)", async () => {
+    const { client, transport, summary, retryFailsAgain } = setup();
+    transport.data.behaviour.opError = "conflict";
+    const { op_ids } = await client.request(
+      { type: "CreateFolder", account_id: "acc-personal", parent_id: null, name: "Receipts" },
+      "Queued",
+    );
+    await vi.waitFor(async () => {
+      expect((await summary()).newest_failure).toMatchObject({
+        op_id: op_ids[0],
+        queue: "folder",
+        code: "conflict",
+      });
+    });
+    await retryFailsAgain(op_ids);
+    await client.request({ type: "DismissFailedOps", account_id: null }, "Done");
     expect(await summary()).toEqual(EMPTY);
   });
 });

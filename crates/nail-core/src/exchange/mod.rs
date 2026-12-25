@@ -32,7 +32,7 @@ pub(crate) mod setup;
 pub(crate) mod snoozed;
 pub(crate) mod sync;
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 
 use nail_api::accounts::TlsMode;
@@ -855,6 +855,7 @@ async fn classify(
             message_ids,
             classification,
             always,
+            previous: BTreeMap::new(),
         },
     )
     .await?;

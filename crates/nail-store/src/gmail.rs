@@ -27,7 +27,7 @@ use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use crate::error::{Error, Result};
 use crate::queue::OpError;
 use crate::store::Store;
-use crate::write_failures::{AttemptEnd, finish_attempt};
+use crate::write_failures::{AttemptEnd, apply_if_possible, delete_failed, finish_attempt};
 
 /// Prefix of the temporary id of a label created locally.
 pub const LOCAL_LABEL_PREFIX: &str = "local-";
@@ -145,8 +145,9 @@ pub enum GmailLabelOpOutcome {
     },
     /// Try again later (offline, rate limited).
     Retry(OpError),
-    /// Failed for good (the local change stays; the next label sync
-    /// restores the server's state).
+    /// Failed for good. A label created locally stays until the user
+    /// retries or dismisses the failure; for another one the next label
+    /// sync restores the server's state.
     Failed(OpError),
 }
 
@@ -246,6 +247,188 @@ fn retag_in_tx(
         params![account.as_str(), from],
     )?;
     Ok(())
+}
+
+/// Applies a label change to the label and the tags of the account's
+/// messages, marked `pending` (the server does not know it yet).
+fn apply_label_op_in(
+    tx: &Transaction<'_>,
+    account: &AccountId,
+    label_id: &GmailLabelId,
+    op: &GmailLabelOp,
+) -> Result<()> {
+    match op {
+        GmailLabelOp::Create(settings) => {
+            let mut record = GmailLabelRecord::user(label_id.as_str(), settings);
+            record.sync = GmailLabelSync::Pending;
+            upsert_label_in_tx(tx, account, &record)
+        }
+        GmailLabelOp::Update(settings) => {
+            let old = label_in_tx(tx, account, label_id)?;
+            if old.kind == GmailLabelKind::System {
+                return Err(Error::InvalidData(format!(
+                    "system label {label_id} cannot be changed"
+                )));
+            }
+            let mut record = GmailLabelRecord::user(label_id.as_str(), settings);
+            record.sync = GmailLabelSync::Pending;
+            if let Some(from) = &old.tag
+                && from != &settings.name
+            {
+                retag_in_tx(tx, account, from, Some(&settings.name))?;
+            }
+            upsert_label_in_tx(tx, account, &record)
+        }
+        GmailLabelOp::Delete => {
+            let old = label_in_tx(tx, account, label_id)?;
+            if old.kind == GmailLabelKind::System {
+                return Err(Error::InvalidData(format!(
+                    "system label {label_id} cannot be deleted"
+                )));
+            }
+            remove_label_in(tx, account, &old)
+        }
+    }
+}
+
+/// Removes a label and its tag.
+fn remove_label_in(
+    tx: &Transaction<'_>,
+    account: &AccountId,
+    label: &GmailLabelRecord,
+) -> Result<()> {
+    if let Some(tag) = &label.tag {
+        retag_in_tx(tx, account, tag, None)?;
+    }
+    tx.execute(
+        "DELETE FROM gmail_labels WHERE account_id = ?1 AND label_id = ?2",
+        params![account.as_str(), label.id.as_str()],
+    )?;
+    Ok(())
+}
+
+/// Gives a label the id the server knows it by, in the label list and in
+/// every write not done yet (also failed ones: their Retry must reach it).
+fn adopt_server_id_in(
+    tx: &Transaction<'_>,
+    account: &AccountId,
+    from: &GmailLabelId,
+    to: &GmailLabelId,
+) -> Result<()> {
+    // A stored label with the server's id is the same label.
+    tx.execute(
+        "UPDATE OR REPLACE gmail_labels SET label_id = ?3 WHERE account_id = ?1 AND label_id = ?2",
+        params![account.as_str(), from.as_str(), to.as_str()],
+    )?;
+    tx.execute(
+        "UPDATE gmail_label_ops SET label_id = ?3
+         WHERE account_id = ?1 AND label_id = ?2 AND state <> 'done'",
+        params![account.as_str(), from.as_str(), to.as_str()],
+    )?;
+    Ok(())
+}
+
+/// Whether a write of the label that was queued after `row` (0 = any)
+/// waits for replay.
+fn label_write_waits_in(
+    tx: &Transaction<'_>,
+    account: &AccountId,
+    label_id: &GmailLabelId,
+    row: i64,
+) -> Result<bool> {
+    Ok(tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM gmail_label_ops
+         WHERE account_id = ?1 AND label_id = ?2 AND state = 'pending' AND id > ?3)",
+        params![account.as_str(), label_id.as_str(), row],
+        |r| r.get(0),
+    )?)
+}
+
+fn mark_label_synced_in(
+    tx: &Transaction<'_>,
+    account: &AccountId,
+    label_id: &GmailLabelId,
+) -> Result<()> {
+    tx.execute(
+        "UPDATE gmail_labels SET sync = 'synced' WHERE account_id = ?1 AND label_id = ?2",
+        params![account.as_str(), label_id.as_str()],
+    )?;
+    Ok(())
+}
+
+/// Shows the change of the failed label operation `row` locally again (the
+/// user retries it; a label list in between restored the server's state),
+/// unless a newer write of the label waits.
+pub(crate) fn reapply_label_op_in(tx: &Transaction<'_>, row: i64) -> Result<()> {
+    let op = tx.query_row(
+        &format!("SELECT {LABEL_OP_COLS} FROM gmail_label_ops WHERE id = ?1"),
+        [row],
+        label_op_from_row,
+    )?;
+    if label_write_waits_in(tx, &op.account_id, &op.label_id, row)? {
+        return Ok(());
+    }
+    apply_if_possible(tx, || {
+        apply_label_op_in(tx, &op.account_id, &op.label_id, &op.op)
+    })
+}
+
+/// The label writes' part of [`Store::dismiss_failed_ops`]: a label the
+/// server never got goes with its tag; any other is marked synced, so the
+/// next label list shows it as the server has it. Returns the accounts of
+/// the deleted operations (one entry each).
+pub(crate) fn dismiss_failed_label_ops_in(
+    tx: &Transaction<'_>,
+    account: Option<&str>,
+) -> Result<Vec<AccountId>> {
+    let labels: Vec<(String, String)> = crate::util::collect_rows(
+        &mut tx.prepare(
+            "SELECT DISTINCT account_id, label_id FROM gmail_label_ops
+             WHERE state = 'failed' AND (?1 IS NULL OR account_id = ?1)",
+        )?,
+        [account],
+    )?;
+    let accounts = delete_failed(tx, WriteQueue::GmailLabel, account)?;
+    for (account, label_id) in labels {
+        let (account, label_id) = (AccountId(account), GmailLabelId(label_id));
+        if label_write_waits_in(tx, &account, &label_id, 0)? {
+            continue;
+        }
+        if label_id.as_str().starts_with(LOCAL_LABEL_PREFIX) {
+            match label_in_tx(tx, &account, &label_id) {
+                Ok(label) => remove_label_in(tx, &account, &label)?,
+                // Deleted by the user already.
+                Err(Error::NotFound { .. }) => {}
+                Err(err) => return Err(err),
+            }
+        } else {
+            mark_label_synced_in(tx, &account, &label_id)?;
+        }
+    }
+    Ok(accounts)
+}
+
+const LABEL_OP_COLS: &str = "id, account_id, label_id, kind, payload, attempts";
+
+fn label_op_from_row(r: &Row<'_>) -> rusqlite::Result<QueuedGmailLabelOp> {
+    let kind: String = r.get(3)?;
+    let payload: Option<String> = r.get(4)?;
+    let settings = || -> rusqlite::Result<GmailLabelSettings> {
+        serde_json::from_str(payload.as_deref().unwrap_or("null")).map_err(|e| {
+            rusqlite::Error::FromSqlConversionFailure(4, rusqlite::types::Type::Text, Box::new(e))
+        })
+    };
+    Ok(QueuedGmailLabelOp {
+        id: r.get(0)?,
+        account_id: AccountId(r.get(1)?),
+        label_id: GmailLabelId(r.get(2)?),
+        op: match kind.as_str() {
+            "create" => GmailLabelOp::Create(settings()?),
+            "update" => GmailLabelOp::Update(settings()?),
+            _ => GmailLabelOp::Delete,
+        },
+        attempts: r.get(5)?,
+    })
 }
 
 /// A message's Gmail data on a connection (summaries attach it).
@@ -432,8 +615,11 @@ impl Store {
     }
 
     /// Applies the server's label list: labels not on the server are
-    /// removed (unless created locally and still queued), user labels the
-    /// server renamed rename their tag on every message of the account.
+    /// removed (unless created locally and not on the server yet), user
+    /// labels the server renamed rename their tag on every message of the
+    /// account. A label created locally whose name the server has by now is
+    /// that label. A label that comes back (its deletion failed) gets its
+    /// tag back on the messages the server lists under it.
     pub fn replace_gmail_labels(
         &self,
         account: &AccountId,
@@ -451,16 +637,14 @@ impl Store {
                 let keep_local = old.sync == GmailLabelSync::Pending
                     && old.id.as_str().starts_with(LOCAL_LABEL_PREFIX);
                 match labels.iter().find(|l| l.id == old.id) {
-                    None if keep_local => {}
-                    None => {
-                        if let Some(tag) = &old.tag {
-                            retag_in_tx(tx, account, tag, None)?;
+                    None if keep_local => {
+                        if let Some(same) =
+                            labels.iter().find(|l| l.tag.is_some() && l.tag == old.tag)
+                        {
+                            adopt_server_id_in(tx, account, &old.id, &same.id)?;
                         }
-                        tx.execute(
-                            "DELETE FROM gmail_labels WHERE account_id = ?1 AND label_id = ?2",
-                            params![account.as_str(), old.id.as_str()],
-                        )?;
                     }
+                    None => remove_label_in(tx, account, old)?,
                     Some(new) => {
                         if let (Some(from), Some(to)) = (&old.tag, &new.tag)
                             && from != to
@@ -472,6 +656,16 @@ impl Store {
             }
             for label in labels {
                 upsert_label_in_tx(tx, account, label)?;
+                if let Some(tag) = &label.tag
+                    && !current.iter().any(|old| old.id == label.id)
+                {
+                    tx.execute(
+                        "INSERT OR IGNORE INTO message_tags (message_id, tag)
+                         SELECT message_id, ?3 FROM gmail_messages WHERE account_id = ?1
+                         AND EXISTS (SELECT 1 FROM json_each(label_ids) WHERE value = ?2)",
+                        params![account.as_str(), label.id.as_str(), tag],
+                    )?;
+                }
             }
             Ok(())
         })
@@ -540,56 +734,25 @@ impl Store {
         op: GmailLabelOp,
     ) -> Result<(GmailLabelId, OpId)> {
         self.with_tx(|tx| {
-            let (label_id, payload, kind) = match op {
-                GmailLabelOp::Create(settings) => {
+            let (label_id, kind) = match &op {
+                GmailLabelOp::Create(_) => {
                     let n: i64 = tx.query_row(
                         "SELECT COALESCE(MAX(id), 0) + 1 FROM gmail_label_ops",
                         [],
                         |r| r.get(0),
                     )?;
                     let id = GmailLabelId::new(format!("{LOCAL_LABEL_PREFIX}{n}"));
-                    let mut record = GmailLabelRecord::user(id.as_str(), &settings);
-                    record.sync = GmailLabelSync::Pending;
-                    upsert_label_in_tx(tx, account, &record)?;
-                    (id, Some(serde_json::to_string(&settings)?), "create")
+                    (id, "create")
                 }
-                GmailLabelOp::Update(settings) => {
-                    let old = label_in_tx(tx, account, label_id)?;
-                    if old.kind == GmailLabelKind::System {
-                        return Err(Error::InvalidData(format!(
-                            "system label {label_id} cannot be changed"
-                        )));
-                    }
-                    let mut record = GmailLabelRecord::user(label_id.as_str(), &settings);
-                    record.sync = GmailLabelSync::Pending;
-                    if let Some(from) = &old.tag
-                        && from != &settings.name
-                    {
-                        retag_in_tx(tx, account, from, Some(&settings.name))?;
-                    }
-                    upsert_label_in_tx(tx, account, &record)?;
-                    (
-                        label_id.clone(),
-                        Some(serde_json::to_string(&settings)?),
-                        "update",
-                    )
+                GmailLabelOp::Update(_) => (label_id.clone(), "update"),
+                GmailLabelOp::Delete => (label_id.clone(), "delete"),
+            };
+            apply_label_op_in(tx, account, &label_id, &op)?;
+            let payload = match op {
+                GmailLabelOp::Create(settings) | GmailLabelOp::Update(settings) => {
+                    Some(serde_json::to_string(&settings)?)
                 }
-                GmailLabelOp::Delete => {
-                    let old = label_in_tx(tx, account, label_id)?;
-                    if old.kind == GmailLabelKind::System {
-                        return Err(Error::InvalidData(format!(
-                            "system label {label_id} cannot be deleted"
-                        )));
-                    }
-                    if let Some(tag) = &old.tag {
-                        retag_in_tx(tx, account, tag, None)?;
-                    }
-                    tx.execute(
-                        "DELETE FROM gmail_labels WHERE account_id = ?1 AND label_id = ?2",
-                        params![account.as_str(), label_id.as_str()],
-                    )?;
-                    (label_id.clone(), None, "delete")
-                }
+                GmailLabelOp::Delete => None,
             };
             tx.execute(
                 "INSERT INTO gmail_label_ops (account_id, label_id, kind, payload)
@@ -606,91 +769,64 @@ impl Store {
     /// Pending label operations of an account, in queue order.
     pub fn pending_gmail_label_ops(&self, account: &AccountId) -> Result<Vec<QueuedGmailLabelOp>> {
         self.with_conn(|conn| {
-            let mut stmt = conn.prepare_cached(
-                "SELECT id, account_id, label_id, kind, payload, attempts FROM gmail_label_ops
-                 WHERE account_id = ?1 AND state = 'pending' ORDER BY id",
-            )?;
-            let rows = stmt.query_map([account.as_str()], |r| {
-                let kind: String = r.get(3)?;
-                let payload: Option<String> = r.get(4)?;
-                let settings = || -> rusqlite::Result<GmailLabelSettings> {
-                    serde_json::from_str(payload.as_deref().unwrap_or("null")).map_err(|e| {
-                        rusqlite::Error::FromSqlConversionFailure(
-                            4,
-                            rusqlite::types::Type::Text,
-                            Box::new(e),
-                        )
-                    })
-                };
-                Ok(QueuedGmailLabelOp {
-                    id: r.get(0)?,
-                    account_id: AccountId(r.get(1)?),
-                    label_id: GmailLabelId(r.get(2)?),
-                    op: match kind.as_str() {
-                        "create" => GmailLabelOp::Create(settings()?),
-                        "update" => GmailLabelOp::Update(settings()?),
-                        _ => GmailLabelOp::Delete,
-                    },
-                    attempts: r.get(5)?,
-                })
-            })?;
+            let mut stmt = conn.prepare_cached(&format!(
+                "SELECT {LABEL_OP_COLS} FROM gmail_label_ops
+                 WHERE account_id = ?1 AND state = 'pending' ORDER BY id"
+            ))?;
+            let rows = stmt.query_map([account.as_str()], label_op_from_row)?;
             Ok(rows.collect::<rusqlite::Result<_>>()?)
         })
     }
 
-    /// Records how replaying a label operation ended. A finished create
-    /// moves the label (and later queued operations) from its `local-…`
-    /// id to the server's; a finished create / update marks the label
-    /// synced.
+    /// Records how replaying a label operation ended. When it reports the
+    /// server's id, the label and its other writes move to it from their
+    /// `local-…` id. A finished write removes the older ones of the same
+    /// label that failed, so a Retry never brings an older value back
+    /// (ADR 0285), and marks the label synced unless more writes wait.
     pub fn finish_gmail_label_op(&self, op_id: i64, outcome: &GmailLabelOpOutcome) -> Result<()> {
         self.with_tx(|tx| {
-            let (account, label_id): (String, String) = tx
+            let (account, mut label): (AccountId, GmailLabelId) = tx
                 .query_row(
                     "SELECT account_id, label_id FROM gmail_label_ops WHERE id = ?1",
                     [op_id],
-                    |r| Ok((r.get(0)?, r.get(1)?)),
+                    |r| Ok((AccountId(r.get(0)?), GmailLabelId(r.get(1)?))),
                 )
                 .optional()?
                 .ok_or_else(|| Error::not_found("Gmail label operation", op_id))?;
-            match outcome {
-                GmailLabelOpOutcome::Done { server_id } => {
-                    finish_attempt(tx, WriteQueue::GmailLabel, op_id, AttemptEnd::Done)?;
-                    let mut label = label_id.clone();
-                    if let Some(server_id) = server_id
-                        && server_id != &label_id
-                    {
-                        tx.execute(
-                            "UPDATE gmail_labels SET label_id = ?3
-                             WHERE account_id = ?1 AND label_id = ?2",
-                            params![account, label_id, server_id],
-                        )?;
-                        tx.execute(
-                            "UPDATE gmail_label_ops SET label_id = ?3
-                             WHERE account_id = ?1 AND label_id = ?2 AND state = 'pending'",
-                            params![account, label_id, server_id],
-                        )?;
-                        label.clone_from(server_id);
-                    }
-                    let still_queued: bool = tx.query_row(
-                        "SELECT EXISTS (SELECT 1 FROM gmail_label_ops
-                         WHERE account_id = ?1 AND label_id = ?2 AND state = 'pending')",
-                        params![account, label],
-                        |r| r.get(0),
-                    )?;
-                    if !still_queued {
-                        tx.execute(
-                            "UPDATE gmail_labels SET sync = 'synced'
-                             WHERE account_id = ?1 AND label_id = ?2",
-                            params![account, label],
-                        )?;
-                    }
-                }
+            let server_id = match outcome {
+                GmailLabelOpOutcome::Done { server_id } => server_id,
                 GmailLabelOpOutcome::Retry(error) => {
-                    finish_attempt(tx, WriteQueue::GmailLabel, op_id, AttemptEnd::Retry(error))?;
+                    return finish_attempt(
+                        tx,
+                        WriteQueue::GmailLabel,
+                        op_id,
+                        AttemptEnd::Retry(error),
+                    );
                 }
                 GmailLabelOpOutcome::Failed(error) => {
-                    finish_attempt(tx, WriteQueue::GmailLabel, op_id, AttemptEnd::Failed(error))?;
+                    return finish_attempt(
+                        tx,
+                        WriteQueue::GmailLabel,
+                        op_id,
+                        AttemptEnd::Failed(error),
+                    );
                 }
+            };
+            finish_attempt(tx, WriteQueue::GmailLabel, op_id, AttemptEnd::Done)?;
+            if let Some(server_id) = server_id
+                && server_id != label.as_str()
+            {
+                let server_id = GmailLabelId::new(server_id.clone());
+                adopt_server_id_in(tx, &account, &label, &server_id)?;
+                label = server_id;
+            }
+            tx.execute(
+                "DELETE FROM gmail_label_ops
+                 WHERE account_id = ?1 AND label_id = ?2 AND id < ?3 AND state <> 'done'",
+                params![account.as_str(), label.as_str(), op_id],
+            )?;
+            if !label_write_waits_in(tx, &account, &label, 0)? {
+                mark_label_synced_in(tx, &account, &label)?;
             }
             Ok(())
         })

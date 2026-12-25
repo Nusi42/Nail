@@ -6,10 +6,10 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use crate::common::{account, folder, message, seeded_store};
-use nail_api::{FolderId, FolderRole, MessageId};
+use nail_api::{FolderId, FolderRole, MessageId, WriteQueue};
 use nail_store::{
     CopyAttempt, Error, FlagChange, OpId, OpState, Operation, QueuedOp, ReplayOutcome,
-    ReplayPolicy, Replayer, Store,
+    ReplayPolicy, Replayer, RetriedOps, Store,
 };
 use pretty_assertions::assert_eq;
 use serde_json::json;
@@ -22,6 +22,17 @@ fn mark_seen(id: &str, seen: bool) -> Operation {
             ..FlagChange::default()
         },
     }
+}
+
+/// The id the protocol shows for a message write.
+fn wire_id(id: OpId) -> nail_api::OpId {
+    WriteQueue::Message.op_id(id.0)
+}
+
+/// Retries one message write; whether it had failed.
+fn retried(store: &Store, id: OpId) -> bool {
+    let retried = store.retry_failed_op(WriteQueue::Message, id.0).unwrap();
+    retried.op_ids == [wire_id(id)]
 }
 
 fn add_messages(store: &Store, ids: &[&str]) {
@@ -275,11 +286,8 @@ async fn permanent_failure_and_attempt_limit() {
     assert!(store.get_message(&"m1".into()).unwrap().summary.flags.seen);
 
     // Manual retry.
-    assert!(store.retry_op(a).unwrap());
-    assert!(
-        !store.retry_op(c).unwrap(),
-        "only failed ops can be retried"
-    );
+    assert!(retried(&store, a));
+    assert!(!retried(&store, c), "only failed ops can be retried");
     let op = store.get_op(a).unwrap();
     assert_eq!((op.state, op.attempts), (OpState::Pending, 0));
     let report = store.replay_pending(&replayer, policy).await.unwrap();
@@ -449,7 +457,7 @@ fn deleting_an_account_drops_its_queue() {
 async fn queue_counts_retry_and_dismiss_failed_ops() {
     let store = store_with_messages(&["m1", "m2", "m3"]);
     assert_eq!(store.write_queue_counts().unwrap(), []);
-    assert_eq!(store.newest_failed_op().unwrap(), None);
+    assert_eq!(store.newest_failed_write().unwrap(), None);
     let a = store.enqueue(&mark_seen("m1", true)).unwrap().op.id;
     let b = store.enqueue(&mark_seen("m2", true)).unwrap().op.id;
     store.enqueue(&mark_seen("m3", true)).unwrap();
@@ -476,16 +484,25 @@ async fn queue_counts_retry_and_dismiss_failed_ops() {
         (counts[0].pending, counts[0].in_flight, counts[0].failed),
         (0, 0, 2)
     );
-    let newest = store.newest_failed_op().unwrap().unwrap();
-    assert_eq!(newest.id, b, "the same second: the higher id is newer");
-    assert_eq!(newest.last_error.as_deref(), Some("gone too"));
+    let newest = store.newest_failed_write().unwrap().unwrap();
+    assert_eq!(
+        newest.op_id,
+        wire_id(b),
+        "the same second: the higher id is newer"
+    );
+    assert_eq!(newest.message.as_deref(), Some("gone too"));
 
     // Another account's filter leaves them alone.
-    assert_eq!(store.retry_failed_ops(Some(&"other".into())).unwrap(), []);
-    assert_eq!(store.retry_failed_ops(Some(&"a1".into())).unwrap(), [a, b]);
+    assert_eq!(
+        store.retry_failed_ops(Some(&"other".into())).unwrap(),
+        RetriedOps::default()
+    );
+    let retried = store.retry_failed_ops(Some(&"a1".into())).unwrap();
+    assert_eq!(retried.op_ids, [wire_id(a), wire_id(b)]);
+    assert_eq!(retried.queues, [("a1".into(), WriteQueue::Message)]);
     let counts = store.write_queue_counts().unwrap();
     assert_eq!((counts[0].pending, counts[0].failed), (2, 0));
-    assert_eq!(store.retry_failed_ops(None).unwrap(), []);
+    assert_eq!(store.retry_failed_ops(None).unwrap(), RetriedOps::default());
 
     let replayer = ScriptedReplayer::with_script([ReplayOutcome::Fail("again".into())]);
     store
@@ -494,7 +511,7 @@ async fn queue_counts_retry_and_dismiss_failed_ops() {
         .unwrap();
     assert_eq!(store.dismiss_failed_ops(None).unwrap().count, 1);
     assert_eq!(store.write_queue_counts().unwrap(), []);
-    assert_eq!(store.newest_failed_op().unwrap(), None);
+    assert_eq!(store.newest_failed_write().unwrap(), None);
 }
 
 /// ADR 0230: a failed write keeps its error class and user-facing text
@@ -528,12 +545,12 @@ async fn a_failure_keeps_its_class_and_text() {
         .replay_pending(&replayer, ReplayPolicy::default())
         .await
         .unwrap();
-    let failed = store.newest_failed_op().unwrap().unwrap();
-    assert_eq!(failed.id, a);
+    let failed = store.newest_failed_write().unwrap().unwrap();
+    assert_eq!(failed.op_id, wire_id(a));
     assert_eq!(
-        (failed.error_code, failed.error_localized, failed.last_error),
+        (failed.code, failed.localized, failed.message),
         (
-            Some(nail_api::ErrorCode::NotFound),
+            nail_api::ErrorCode::NotFound,
             Some(localized),
             Some("gone".into())
         )
@@ -596,7 +613,7 @@ async fn a_copy_attempt_stays_until_the_operation_is_replaced() {
         id
     };
     let store = Store::open(&path).unwrap();
-    assert_eq!(store.retry_failed_ops(None).unwrap(), [id]);
+    assert_eq!(store.retry_failed_ops(None).unwrap().op_ids, [wire_id(id)]);
     let op = store.get_op(id).unwrap();
     assert_eq!((op.attempts, op.copy_attempt), (0, Some(attempt)));
     assert!(store.update_op(id, &mark_seen("m1", false)).unwrap());
@@ -606,7 +623,7 @@ async fn a_copy_attempt_stays_until_the_operation_is_replaced() {
 /// ADR 0285: failures of every queue read alike, the newest first.
 #[tokio::test]
 async fn failed_writes_of_every_queue() {
-    use nail_api::{AccountId, ErrorCode, WriteQueue};
+    use nail_api::{AccountId, ErrorCode};
     use nail_store::{FolderOp, FolderOpOutcome, OpError};
 
     let store = store_with_messages(&["m1"]);
@@ -724,7 +741,7 @@ async fn dismissing_a_failed_move_puts_the_row_back() {
         dismissed.folders,
         [FolderId::from("archive"), FolderId::from("inbox")]
     );
-    assert_eq!(dismissed.accounts, ["a1".into()]);
+    assert_eq!(dismissed.queues, [("a1".into(), WriteQueue::Message)]);
     let back = store.get_message(&"m1".into()).unwrap();
     assert_eq!(
         (back.summary.folder_id.as_str(), back.uid),

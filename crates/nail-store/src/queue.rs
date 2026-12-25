@@ -340,18 +340,6 @@ impl Operation {
     }
 }
 
-/// What [`Store::dismiss_failed_ops`] did.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct DismissedOps {
-    /// Failed operations deleted.
-    pub count: usize,
-    /// Folders whose contents changed (rows put back).
-    pub folders: Vec<FolderId>,
-    /// The accounts of the deleted operations (their next sync fetches
-    /// what was listed to fetch again).
-    pub accounts: Vec<AccountId>,
-}
-
 /// Undoes the local side of a dismissed move or delete (see
 /// [`Store::dismiss_failed_ops`]); returns the folders that changed. A row
 /// that has moved on (another write waits for it, or it has a UID again)
@@ -428,6 +416,44 @@ fn revert_move_out(tx: &Transaction<'_>, operation: &Operation) -> Result<Vec<Fo
         }
         Some(_) => Ok(Vec::new()),
     }
+}
+
+/// The message writes' part of [`Store::dismiss_failed_ops`]: deletes the
+/// failed operations of `account` and undoes their moves and deletes
+/// locally, since the server never saw them. The row goes back to its source
+/// folder with its UID, or, when the row is gone (a permanent delete), the
+/// source UID is listed to fetch again ([`Store::record_refetch`]).
+/// Returns the accounts of the operations (one entry each) and the folders
+/// whose contents changed.
+pub(crate) fn dismiss_failed_messages_in(
+    tx: &Transaction<'_>,
+    account: Option<&str>,
+) -> Result<(Vec<AccountId>, Vec<FolderId>)> {
+    let failed: Vec<QueuedOp> = {
+        let mut stmt = tx.prepare_cached(&format!(
+            "SELECT {OP_COLS} FROM op_queue
+             WHERE state = 'failed' AND (?1 IS NULL OR account_id = ?1) ORDER BY id DESC"
+        ))?;
+        let rows = stmt.query_map([account], op_from_row)?;
+        rows.collect::<rusqlite::Result<_>>()?
+    };
+    tx.execute(
+        "DELETE FROM op_queue WHERE state = 'failed' AND (?1 IS NULL OR account_id = ?1)",
+        [account],
+    )?;
+    let mut folders = Vec::new();
+    // Newest first: a chain of failed moves ends where it began.
+    for op in &failed {
+        for folder in revert_move_out(tx, &op.operation)? {
+            if !folders.contains(&folder) {
+                folders.push(folder);
+            }
+        }
+    }
+    Ok((
+        failed.into_iter().map(|op| op.account_id).collect(),
+        folders,
+    ))
 }
 
 /// Where a message is now, for [`MessageSource`].
@@ -1072,45 +1098,6 @@ impl Store {
         })
     }
 
-    /// The write queues per account (ADR 0230): `pending`, `in_flight` and
-    /// `failed` message writes (`op_queue`), plus the folder changes, Gmail
-    /// label and Exchange writes still waiting, counted as `pending` (they
-    /// have no in-flight state). Their failures are not counted: the folder
-    /// dialogs and the label / category screens report them, and
-    /// `RetryFailedOps` / `DismissFailedOps` act on message writes only.
-    /// Accounts in the order of their oldest such write; accounts with none
-    /// are left out. `done` writes are not counted.
-    pub fn write_queue_counts(&self) -> Result<Vec<nail_api::OpsAccountSummary>> {
-        self.with_conn(|conn| {
-            let mut stmt = conn.prepare_cached(
-                "SELECT account_id, SUM(pending), SUM(in_flight), SUM(failed) FROM (
-                     SELECT account_id, created_at,
-                            state = 'pending' AS pending, state = 'in_flight' AS in_flight,
-                            state = 'failed' AS failed
-                     FROM op_queue WHERE state <> 'done'
-                     UNION ALL
-                     SELECT account_id, created_at, 1, 0, 0 FROM folder_ops WHERE state = 'pending'
-                     UNION ALL
-                     SELECT account_id, created_at, 1, 0, 0 FROM gmail_label_ops
-                     WHERE state = 'pending'
-                     UNION ALL
-                     SELECT account_id, created_at, 1, 0, 0 FROM exchange_ops
-                     WHERE state = 'pending'
-                 )
-                 GROUP BY account_id ORDER BY MIN(created_at), account_id",
-            )?;
-            let rows = stmt.query_map([], |r| {
-                Ok(nail_api::OpsAccountSummary {
-                    account_id: AccountId(r.get(0)?),
-                    pending: r.get(1)?,
-                    in_flight: r.get(2)?,
-                    failed: r.get(3)?,
-                })
-            })?;
-            Ok(rows.collect::<rusqlite::Result<_>>()?)
-        })
-    }
-
     /// The `Message-ID`s (normalized) of the messages whose move or delete
     /// out of `folder` waits for replay or failed (kept until retried or
     /// dismissed). The sync must not store the server's copy of such a
@@ -1129,103 +1116,6 @@ impl Store {
             ))?;
             let rows = stmt.query_map([folder.as_str()], |r| r.get::<_, String>(0))?;
             Ok(rows.collect::<rusqlite::Result<_>>()?)
-        })
-    }
-
-    /// The most recently failed operation (by the time it failed, then by
-    /// id), if any.
-    pub fn newest_failed_op(&self) -> Result<Option<QueuedOp>> {
-        self.with_conn(|conn| {
-            Ok(conn
-                .query_row(
-                    &format!(
-                        "SELECT {OP_COLS} FROM op_queue WHERE state = 'failed'
-                         ORDER BY updated_at DESC, id DESC LIMIT 1"
-                    ),
-                    [],
-                    op_from_row,
-                )
-                .optional()?)
-        })
-    }
-
-    /// Puts every `failed` operation of `account` (of all accounts when
-    /// `None`) back to `pending`, attempt counters reset. Returns their ids,
-    /// oldest first.
-    pub fn retry_failed_ops(&self, account: Option<&AccountId>) -> Result<Vec<OpId>> {
-        let account = account.map(AccountId::as_str);
-        self.with_tx(|tx| {
-            let ids = {
-                let mut stmt = tx.prepare_cached(
-                    "SELECT id FROM op_queue
-                     WHERE state = 'failed' AND (?1 IS NULL OR account_id = ?1) ORDER BY id",
-                )?;
-                let rows = stmt.query_map([account], |r| Ok(OpId(r.get(0)?)))?;
-                rows.collect::<rusqlite::Result<Vec<_>>>()?
-            };
-            tx.execute(
-                &format!(
-                    "UPDATE op_queue SET state = 'pending', attempts = 0, updated_at = {NOW}
-                     WHERE state = 'failed' AND (?1 IS NULL OR account_id = ?1)"
-                ),
-                [account],
-            )?;
-            Ok(ids)
-        })
-    }
-
-    /// Deletes the `failed` operations of `account` (of all accounts when
-    /// `None`): the user dismissed them. A dismissed move or delete is
-    /// undone locally, since the server never saw it: the row goes back to
-    /// its source folder with its UID, or, when the row is gone (a
-    /// permanent delete), the source UID is listed to fetch again
-    /// ([`Store::record_refetch`]). Returns how many were deleted and the
-    /// folders whose contents changed.
-    pub fn dismiss_failed_ops(&self, account: Option<&AccountId>) -> Result<DismissedOps> {
-        let account = account.map(AccountId::as_str);
-        self.with_tx(|tx| {
-            let failed: Vec<QueuedOp> = {
-                let mut stmt = tx.prepare_cached(&format!(
-                    "SELECT {OP_COLS} FROM op_queue
-                     WHERE state = 'failed' AND (?1 IS NULL OR account_id = ?1) ORDER BY id DESC"
-                ))?;
-                let rows = stmt.query_map([account], op_from_row)?;
-                rows.collect::<rusqlite::Result<_>>()?
-            };
-            let count = tx.execute(
-                "DELETE FROM op_queue WHERE state = 'failed' AND (?1 IS NULL OR account_id = ?1)",
-                [account],
-            )?;
-            let mut dismissed = DismissedOps {
-                count,
-                ..DismissedOps::default()
-            };
-            // Newest first: a chain of failed moves ends where it began.
-            for op in &failed {
-                if !dismissed.accounts.contains(&op.account_id) {
-                    dismissed.accounts.push(op.account_id.clone());
-                }
-                for folder in revert_move_out(tx, &op.operation)? {
-                    if !dismissed.folders.contains(&folder) {
-                        dismissed.folders.push(folder);
-                    }
-                }
-            }
-            Ok(dismissed)
-        })
-    }
-
-    /// Puts a `failed` operation back to `pending` (e.g. a user's "retry").
-    /// Its attempt counter restarts. Returns whether it was failed.
-    pub fn retry_op(&self, id: OpId) -> Result<bool> {
-        self.with_conn(|conn| {
-            Ok(conn.execute(
-                &format!(
-                    "UPDATE op_queue SET state = 'pending', attempts = 0, updated_at = {NOW}
-                     WHERE id = ?1 AND state = 'failed'"
-                ),
-                [id.0],
-            )? > 0)
         })
     }
 

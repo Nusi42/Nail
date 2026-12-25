@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { normalizeLayout } from "../api/normalize";
-import { FRAME_SCRIPT, FRAME_SCRIPT_SOURCE } from "../api/generated";
+import { FRAME_SCRIPT, FRAME_SCRIPT_SOURCE, type WriteQueue } from "../api/generated";
 import {
   createEnv,
   renderNode,
@@ -379,11 +379,15 @@ describe("toolbar", () => {
 });
 
 /** The status bar's `ops` item over `env`'s failed writes (`[op id, failed at]`). */
-function failedOpsBar(env: Env, failed: readonly (readonly [string, string])[]): HTMLElement {
+function failedOpsBar(
+  env: Env,
+  failed: readonly (readonly [string, string])[],
+  queue: WriteQueue = "message",
+): HTMLElement {
   for (const [opId, failedAt] of failed) {
     env.transport.data.opQueue.set(opId, {
       accountId: "acc-personal",
-      queue: "message",
+      queue,
       state: "failed",
       error: "unavailable",
       failedAt,
@@ -470,6 +474,18 @@ describe("status-bar", () => {
     expect(
       within(status).getByText("A change could not be saved: The server could not be reached."),
     ).toBeInTheDocument();
+  });
+
+  it.each([
+    ["folder", /^A folder change could not be saved: /],
+    ["gmail-label", /^A label change could not be saved: /],
+    ["exchange", /^A change to the Exchange settings could not be saved: /],
+  ] as const)("says what kind of change failed: %s", (queue, text) => {
+    const env = createEnv();
+    const status = failedOpsBar(env, [["op-1", "2026-11-21T10:00:00Z"]], queue);
+    expect(within(status).getByText(text)).toBeInTheDocument();
+    expect(within(status).getByRole("button", { name: "Retry" })).toBeInTheDocument();
+    expect(within(status).getByRole("button", { name: "Dismiss" })).toBeInTheDocument();
   });
 
   it("shows sync progress, folder counts and connection problems", async () => {

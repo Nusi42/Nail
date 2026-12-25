@@ -9,16 +9,19 @@
 
 #[expect(dead_code, reason = "each test crate uses part of the shared helpers")]
 mod common;
-use common::{TIMEOUT, api_service, eventually, messages_in, mock_oauth, oauth_provider, ok};
+use common::{
+    TIMEOUT, api_service, dismiss_failed, eventually, messages_in, mock_oauth, oauth_provider, ok,
+    retry_failed, retry_fails_again, until_queued,
+};
 use nail_core::testing::TempService;
 
 use std::time::Duration;
 
 use nail_api::accounts::{AccountsConfig, SecretKind};
-use nail_api::gmail::{GmailCategory, GmailLabelKind, GmailLabelSettings};
+use nail_api::gmail::{GmailCategory, GmailLabelKind, GmailLabelSettings, GmailLabelSync};
 use nail_api::{
     AccountId, AccountState, Address, Draft, Event, FlagChange, FolderRole, MessageSummary,
-    MoveTarget, Request, Response, SearchQuery,
+    MoveTarget, Request, Response, SearchQuery, WriteQueue,
 };
 use nail_core::Service;
 use nail_proto_gmail::testing::{InjectedError, MockGmailServer};
@@ -770,4 +773,105 @@ async fn empty_wake_time_labels_are_deleted() {
         .unwrap();
     assert!(failed.is_empty(), "{failed:?}");
     env.service.shutdown().await;
+}
+
+/// The user labels as `(name, pending)`.
+async fn user_labels(env: &Env) -> Vec<(String, bool)> {
+    let account_id = AccountId::new(ACCOUNT);
+    match ok(&env.service, Request::ListGmailLabels { account_id }).await {
+        Response::GmailLabels { labels, .. } => labels
+            .into_iter()
+            .filter(|l| l.kind == GmailLabelKind::User)
+            .map(|l| (l.name, l.sync == GmailLabelSync::Pending))
+            .collect(),
+        other => panic!("unexpected {other:?}"),
+    }
+}
+
+/// Lets Gmail refuse the next label write.
+fn refuse_label_write(env: &Env, method: &str) {
+    env.gmail
+        .inject(InjectedError::status(400).on("/labels").method(method));
+}
+
+/// ADR 0285: label changes Gmail refused count as failed writes; Retry
+/// sends them again and shows them meanwhile, Dismiss brings the server's
+/// labels back, with their tags.
+#[tokio::test(flavor = "multi_thread")]
+async fn failed_label_changes_are_counted_retried_and_dismissed() {
+    let env = setup().await;
+    synced(&env).await;
+    let service = &env.service;
+    let on_server = |name: &str| env.gmail.labels().iter().any(|l| l.name == name);
+    let create = |name: &str| Request::CreateGmailLabel {
+        account_id: AccountId::new(ACCOUNT),
+        settings: GmailLabelSettings::named(name),
+    };
+
+    refuse_label_write(&env, "POST");
+    ok(service, create("Travel")).await;
+    let failure = until_queued(service, 0, 1).await.unwrap();
+    assert_eq!(failure.queue, WriteQueue::GmailLabel);
+    assert!(failure.localized.is_some(), "{failure:?}");
+    // Refused again, then taken: one label, not two.
+    refuse_label_write(&env, "POST");
+    retry_fails_again(service, &failure).await;
+    assert!(!on_server("Travel"));
+    retry_failed(service).await;
+    until_queued(service, 0, 0).await;
+    assert!(on_server("Travel"));
+    let label_id = until_label(&env, "Travel").await;
+
+    // A rename: shown while it waits, given up with Dismiss.
+    let is_listed = |name: &'static str| {
+        let env = &env;
+        move || async move {
+            let labels = user_labels(env).await;
+            labels.contains(&(name.to_owned(), false))
+        }
+    };
+    refuse_label_write(&env, "PATCH");
+    ok(
+        service,
+        Request::UpdateGmailLabel {
+            account_id: AccountId::new(ACCOUNT),
+            label_id,
+            settings: GmailLabelSettings::named("Trips"),
+        },
+    )
+    .await;
+    until_queued(service, 0, 1).await;
+    dismiss_failed(service).await;
+    until_queued(service, 0, 0).await;
+    eventually("the server's name", is_listed("Travel")).await;
+    assert!(!on_server("Trips"));
+
+    // A deletion: the label comes back with its tag on its messages.
+    let work = until_label(&env, "Work/Projects").await;
+    let tagged = || async {
+        let archive = messages(service, FolderRole::Archive).await;
+        by_subject(&archive, "Analytical engine").tags == ["Work/Projects"]
+    };
+    assert!(tagged().await);
+    refuse_label_write(&env, "DELETE");
+    ok(
+        service,
+        Request::DeleteGmailLabel {
+            account_id: AccountId::new(ACCOUNT),
+            label_id: work,
+        },
+    )
+    .await;
+    until_queued(service, 0, 1).await;
+    dismiss_failed(service).await;
+    eventually("the label", is_listed("Work/Projects")).await;
+    assert!(tagged().await);
+
+    // A label Gmail never got goes with Dismiss.
+    refuse_label_write(&env, "POST");
+    ok(service, create("Never")).await;
+    until_queued(service, 0, 1).await;
+    assert!(user_labels(&env).await.contains(&("Never".into(), true)));
+    dismiss_failed(service).await;
+    assert!(!user_labels(&env).await.iter().any(|(n, _)| n == "Never"));
 }

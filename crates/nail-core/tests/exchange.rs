@@ -13,9 +13,9 @@
 #[expect(dead_code, reason = "each test crate uses part of the shared helpers")]
 mod common;
 use common::{
-    api_service, assert_distinct_palette_colors, by_subject, eventually, eventually_progressing,
-    folder_at, folders, messages, messages_in, mock_oauth, next_matching, oauth_provider, ok,
-    online, send_now, until_some,
+    api_service, assert_distinct_palette_colors, by_subject, dismiss_failed, eventually,
+    eventually_progressing, folder_at, folders, messages, messages_in, mock_oauth, next_matching,
+    oauth_provider, ok, online, retry_fails_again, send_now, until_queued, until_some,
 };
 use nail_core::testing::TempService;
 
@@ -30,7 +30,7 @@ use nail_api::exchange::{
 };
 use nail_api::{
     AccountId, Address, Draft, Event, FlagChange, FolderRole, MessageSummary, MoveTarget, Request,
-    Response, SearchQuery,
+    Response, SearchQuery, WriteQueue,
 };
 use nail_core::Service;
 use nail_proto_ews::testing::{MockAuth, MockEwsServer};
@@ -2229,25 +2229,8 @@ async fn empty_wake_time_categories_are_deleted() {
     })
     .await;
     graph_synced(&env.service).await;
-    let on_server = |name: &str| {
-        env.graph.with_mailbox(None, |m, _| {
-            m.categories.iter().any(|c| c["displayName"] == name)
-        })
-    };
-    let listed = || async {
-        match env
-            .service
-            .handle(Request::ListExchangeCategories {
-                account_id: AccountId::new(GRAPH),
-            })
-            .await
-        {
-            Response::ExchangeCategories { categories, .. } => {
-                categories.into_iter().map(|c| c.name).collect::<Vec<_>>()
-            }
-            other => panic!("{other:?}"),
-        }
-    };
+    let on_server = |name: &str| has_category(&env.graph, name);
+    let listed = || category_names(&env.service);
     eventually(
         "both empty old wake-time categories are deleted",
         || async {
@@ -2459,4 +2442,123 @@ async fn exchange_mail_is_snoozed_into_a_shared_hidden_folder_and_back() {
         );
     }
     assert_eq!(snoozed_subjects(service).await, Vec::new());
+}
+
+/// ADR 0285: Exchange writes the server refused count as failed writes;
+/// Retry sends them again and shows them meanwhile, Dismiss ends with what
+/// the server has.
+#[tokio::test(flavor = "multi_thread")]
+async fn failed_exchange_writes_are_counted_retried_and_dismissed() {
+    let env = setup(false, "").await;
+    let service = &env.service;
+    let account = || AccountId::new(GRAPH);
+    let names = || category_names(service);
+    let on_server = |name: &str| has_category(&env.graph, name);
+    let refuse = |method: &str, path: &str| {
+        env.graph
+            .inject(InjectedError::access_denied().method(method).on(path));
+    };
+    graph_synced(service).await;
+    eventually("the categories", || async { names().await.len() == 3 }).await;
+
+    // A category: refused twice, then taken.
+    refuse("POST", "masterCategories");
+    ok(
+        service,
+        Request::CreateExchangeCategory {
+            account_id: account(),
+            settings: ExchangeCategorySettings::named("Blue"),
+        },
+    )
+    .await;
+    let failure = until_queued(service, 0, 1).await.unwrap();
+    assert_eq!(failure.queue, WriteQueue::Exchange);
+    assert_eq!(failure.code, nail_api::ErrorCode::Forbidden);
+    assert!(failure.localized.is_some(), "{failure:?}");
+    assert!(!names().await.contains(&"Blue".to_owned()));
+    refuse("POST", "masterCategories");
+    retry_fails_again(service, &failure).await;
+    let one = Request::RetryOp {
+        op_id: failure.op_id,
+    };
+    ok(service, one).await;
+    until_queued(service, 0, 0).await;
+    assert!(on_server("Blue"));
+    assert!(names().await.contains(&"Blue".to_owned()));
+
+    // Focused Inbox: back where the server has it as soon as it failed.
+    let inference = |subject: &'static str| async move {
+        let list = messages_in(service, GRAPH, FolderRole::Inbox).await;
+        let message = by_subject(&list, subject);
+        message.exchange.as_ref().unwrap().inference
+    };
+    let subject = "Fabrikam newsletter, October";
+    let list = messages_in(service, GRAPH, FolderRole::Inbox).await;
+    let news = by_subject(&list, subject).id.clone();
+    assert_eq!(
+        inference(subject).await,
+        Some(InferenceClassification::Other)
+    );
+    refuse("PATCH", "/messages/");
+    ok(
+        service,
+        Request::ClassifyFocused {
+            message_ids: vec![news],
+            classification: InferenceClassification::Focused,
+            always: false,
+        },
+    )
+    .await;
+    until_queued(service, 0, 1).await;
+    assert_eq!(
+        inference(subject).await,
+        Some(InferenceClassification::Other)
+    );
+    dismiss_failed(service).await;
+    until_queued(service, 0, 0).await;
+
+    // Automatic replies: Dismiss reads the server's again.
+    let internal_reply = || async {
+        let request = Request::GetAutomaticReplies {
+            account_id: account(),
+        };
+        match ok(service, request).await {
+            Response::AutomaticReplies { replies, .. } => replies.settings.internal_reply,
+            other => panic!("{other:?}"),
+        }
+    };
+    eventually("the automatic replies", || async {
+        internal_reply().await.contains("conference")
+    })
+    .await;
+    refuse("PATCH", "mailboxSettings");
+    out_until_monday(service, account()).await;
+    until_queued(service, 0, 1).await;
+    dismiss_failed(service).await;
+    eventually("the server's automatic replies", || async {
+        internal_reply().await.contains("conference")
+    })
+    .await;
+    until_queued(service, 0, 0).await;
+}
+
+/// The category names Nail lists.
+async fn category_names(service: &Service) -> Vec<String> {
+    let account_id = AccountId::new(GRAPH);
+    match service
+        .handle(Request::ListExchangeCategories { account_id })
+        .await
+    {
+        Response::ExchangeCategories { categories, .. } => {
+            categories.into_iter().map(|c| c.name).collect()
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+/// Whether the server has a category `name`.
+fn has_category(graph: &MockGraphServer, name: &str) -> bool {
+    graph.with_mailbox(None, |m, _| {
+        m.categories.iter().any(|c| c["displayName"] == name)
+    })
 }

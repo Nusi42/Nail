@@ -5,8 +5,8 @@
 use std::collections::HashMap;
 
 use nail_api::engine::EngineError;
-use nail_api::exchange::ExchangeArea;
 use nail_api::exchange::engine::ExchangeEngine;
+use nail_api::exchange::{ExchangeArea, LOCAL_CATEGORY_PREFIX};
 use nail_api::{AccountId, ErrorCode, Event, MessageId};
 use nail_store::exchange::{ExchangeOp, ExchangeOpOutcome};
 
@@ -37,19 +37,24 @@ pub(super) async fn replay_exchange_ops(
         ran = true;
         tracing::debug!(%account, op = ?op.op, "Exchange operation");
         let target = op.target.clone().unwrap_or_default();
+        // A category whose creation failed keeps its `local-…` id: the
+        // server does not know it.
+        let on_server = !target.starts_with(LOCAL_CATEGORY_PREFIX);
         let (result, area) = match &op.op {
-            ExchangeOp::CreateCategory { settings } => (
-                engine.create_category(settings).await.map(Some),
-                ExchangeArea::Categories,
-            ),
-            ExchangeOp::UpdateCategory { settings, .. } => (
+            ExchangeOp::UpdateCategory { settings, .. } if on_server => (
                 engine.update_category(&target, settings).await,
                 ExchangeArea::Categories,
             ),
-            ExchangeOp::DeleteCategory { .. } => (
+            ExchangeOp::CreateCategory { settings }
+            | ExchangeOp::UpdateCategory { settings, .. } => (
+                engine.create_category(settings).await.map(Some),
+                ExchangeArea::Categories,
+            ),
+            ExchangeOp::DeleteCategory { .. } if on_server => (
                 engine.delete_category(&target).await.map(|()| None),
                 ExchangeArea::Categories,
             ),
+            ExchangeOp::DeleteCategory { .. } => (Ok(None), ExchangeArea::Categories),
             ExchangeOp::SetAutomaticReplies { settings } => (
                 engine.set_automatic_replies(settings).await.map(|()| None),
                 ExchangeArea::AutomaticReplies,
@@ -81,6 +86,7 @@ pub(super) async fn replay_exchange_ops(
                 message_ids,
                 classification,
                 always,
+                previous: _,
             } => {
                 mail = true;
                 (

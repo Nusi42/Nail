@@ -157,14 +157,33 @@ impl Store {
             || self.has_pending_folder_ops(account)?)
     }
 
-    /// Records how replaying a folder change ended.
+    /// Records how replaying a folder change ended. A change that is done
+    /// removes the older failed ones of the same folder (or of the same new
+    /// folder), so a Retry never brings an older name or place back
+    /// (ADR 0285).
     pub fn finish_folder_op(&self, id: i64, outcome: &FolderOpOutcome) -> Result<()> {
         let end = match outcome {
             FolderOpOutcome::Done => AttemptEnd::Done,
             FolderOpOutcome::Retry(error) => AttemptEnd::Retry(error),
             FolderOpOutcome::Failed(error) => AttemptEnd::Failed(error),
         };
-        self.with_conn(|conn| finish_attempt(conn, WriteQueue::Folder, id, end))
+        self.with_tx(|tx| {
+            finish_attempt(tx, WriteQueue::Folder, id, end)?;
+            if matches!(outcome, FolderOpOutcome::Done) {
+                // Only a write retried while this one ran is still waiting
+                // before it. A creation names no folder: equal payloads.
+                tx.execute(
+                    "DELETE FROM folder_ops WHERE id < ?1 AND state <> 'done' AND EXISTS (
+                         SELECT 1 FROM folder_ops newer
+                         WHERE newer.id = ?1 AND newer.account_id = folder_ops.account_id
+                           AND (newer.payload = folder_ops.payload
+                                OR json_extract(newer.payload, '$.folder_id')
+                                   = json_extract(folder_ops.payload, '$.folder_id')))",
+                    [id],
+                )?;
+            }
+            Ok(())
+        })
     }
 
     /// Records the IMAP hierarchy separator of a folder (`None` = flat).

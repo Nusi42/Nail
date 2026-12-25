@@ -1,16 +1,18 @@
-//! The real state of the queue of message writes (ADR 0230): the summary
-//! the status bar shows ([`Request::GetOpsSummary`]), the coalesced
+//! The real state of the write queues (ADRs 0230, 0285: message writes,
+//! folder changes, Gmail label changes, Exchange writes): the summary the
+//! status bar shows ([`Request::GetOpsSummary`]), the coalesced
 //! [`Event::OpsChanged`] that replaces one event per operation, and the
-//! bulk Retry / Dismiss of failed writes.
+//! Retry / Dismiss of failed writes.
 //!
 //! [`Request::GetOpsSummary`]: nail_api::Request::GetOpsSummary
 
 use std::time::{Duration, Instant};
 
-use nail_api::{AccountId, ErrorCode, Event, OpFailure, OpId, OpsSummary, WriteQueue};
+use nail_api::exchange::ExchangeArea;
+use nail_api::{AccountId, ApiError, ErrorCode, Event, OpId, OpsSummary, WriteQueue};
+use nail_store::{RetriedOps, TouchedQueues};
 
 use crate::error::Result;
-use crate::ids;
 use crate::service::Service;
 
 /// Shortest time between two [`Event::OpsChanged`] sent while a replay pass
@@ -19,25 +21,14 @@ use crate::service::Service;
 pub(crate) const OPS_CHANGED_INTERVAL: Duration = Duration::from_millis(250);
 
 impl Service {
-    /// The queue's state now: counts per account and in total, and the
-    /// newest failure.
+    /// The queues' state now: counts per account and in total, and the
+    /// newest failure with the class and user-facing text recorded for it.
     pub async fn ops_summary(&self) -> Result<OpsSummary> {
-        let (accounts, newest) = self
+        let (accounts, newest_failure) = self
             .inner
             .store
-            .call(|s| Ok((s.write_queue_counts()?, s.newest_failed_op()?)))
+            .call(|s| Ok((s.write_queue_counts()?, s.newest_failed_write()?)))
             .await?;
-        // The class and user-facing text recorded with the failed write
-        // (schema v22); writes that failed before it know only the text.
-        let newest_failure = newest.map(|op| OpFailure {
-            op_id: ids::op_id(op.id),
-            queue: WriteQueue::Message,
-            account_id: op.account_id,
-            code: op.error_code.unwrap_or(ErrorCode::Internal),
-            localized: op.error_localized,
-            message: op.last_error,
-            failed_at: op.updated_at,
-        });
         Ok(OpsSummary::from_accounts(accounts, newest_failure))
     }
 
@@ -84,36 +75,54 @@ impl Service {
         });
     }
 
+    /// `RetryOp`: puts one failed write of any queue back and replays it.
+    pub(crate) async fn retry_op(&self, id: &OpId) -> Result<Vec<OpId>> {
+        let not_found = || ApiError::not_found(format!("operation {id}"));
+        let (queue, row) = WriteQueue::parse_op_id(id).ok_or_else(not_found)?;
+        let store = &self.inner.store;
+        if store
+            .call(move |s| s.write_account(queue, row))
+            .await?
+            .is_none()
+        {
+            return Err(not_found().into());
+        }
+        let retried = store.call(move |s| s.retry_failed_op(queue, row)).await?;
+        if retried.op_ids.is_empty() {
+            return Err(ApiError::new(
+                ErrorCode::Conflict,
+                format!("operation {id} has not failed"),
+            )
+            .into());
+        }
+        Ok(self.replay_retried(retried).await)
+    }
+
     /// `RetryFailedOps`: every failed write of `account` (or of all
     /// accounts) back into its queue.
     pub(crate) async fn retry_failed_ops(&self, account: Option<AccountId>) -> Result<Vec<OpId>> {
         let retried = self
             .inner
             .store
-            .call(move |s| {
-                let retried = s.retry_failed_ops(account.as_ref())?;
-                let mut accounts: Vec<AccountId> = Vec::new();
-                for id in &retried {
-                    let op = s.get_op(*id)?;
-                    if !accounts.contains(&op.account_id) {
-                        accounts.push(op.account_id);
-                    }
-                }
-                Ok((retried, accounts))
-            })
-            .await;
-        let (retried, accounts) = retried?;
-        if !retried.is_empty() {
+            .call(move |s| s.retry_failed_ops(account.as_ref()))
+            .await?;
+        Ok(self.replay_retried(retried).await)
+    }
+
+    /// Tells the clients about retried writes and wakes their engines.
+    async fn replay_retried(&self, retried: RetriedOps) -> Vec<OpId> {
+        if !retried.op_ids.is_empty() {
+            self.announce_local_changes(&retried.queues);
             self.broadcast_ops_changed().await;
         }
-        for account in &accounts {
+        for account in accounts_of(&retried.queues) {
             self.request_replay(account);
         }
-        Ok(retried.into_iter().map(ids::op_id).collect())
+        retried.op_ids
     }
 
     /// `DismissFailedOps`: forgets the failed writes of `account` (or of
-    /// all accounts). Dismissed moves and deletes are undone locally
+    /// all accounts). What the store could undo locally is undone
     /// ([`nail_store::Store::dismiss_failed_ops`]); a sync of their accounts
     /// fetches what the server still holds.
     pub(crate) async fn dismiss_failed_ops(&self, account: Option<AccountId>) -> Result<()> {
@@ -130,10 +139,58 @@ impl Service {
                 folder_ids: dismissed.folders,
             });
         }
+        self.announce_local_changes(&dismissed.queues);
         self.broadcast_ops_changed().await;
-        for account in &dismissed.accounts {
+        for account in accounts_of(&dismissed.queues) {
             self.inner.engines.request_sync(account);
         }
         Ok(())
     }
+
+    /// A Retry shows the local side of label and Exchange writes again, a
+    /// Dismiss takes it back: clients read those lists again.
+    fn announce_local_changes(&self, queues: &TouchedQueues) {
+        let mut tags = false;
+        for (account, queue) in queues {
+            match queue {
+                WriteQueue::Message | WriteQueue::Folder => {}
+                WriteQueue::GmailLabel => {
+                    tags = true;
+                    self.broadcast(Event::GmailLabelsChanged {
+                        account_id: account.clone(),
+                    });
+                }
+                WriteQueue::Exchange => {
+                    tags = true;
+                    crate::exchange::changed(
+                        self,
+                        account,
+                        &[
+                            ExchangeArea::Categories,
+                            ExchangeArea::AutomaticReplies,
+                            ExchangeArea::Rules,
+                            ExchangeArea::Status,
+                        ],
+                    );
+                }
+            }
+        }
+        if tags {
+            // Tags and Focused / Other show on messages of any folder.
+            self.broadcast(Event::MailChanged {
+                folder_ids: Vec::new(),
+            });
+        }
+    }
+}
+
+/// The accounts of `queues`, each once.
+fn accounts_of(queues: &TouchedQueues) -> Vec<&AccountId> {
+    let mut accounts: Vec<&AccountId> = Vec::new();
+    for (account, _) in queues {
+        if !accounts.contains(&account) {
+            accounts.push(account);
+        }
+    }
+    accounts
 }
