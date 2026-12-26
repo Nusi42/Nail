@@ -326,8 +326,14 @@ test("the calendar switches views and recolours a calendar from its menu", async
   const menu = page.getByRole("menu", { name: "Calendar actions" });
   const colours = page.getByRole("menu", { name: "Colour" });
   await menu.getByRole("menuitem", { name: "Colour" }).hover();
+  // The row's square is filled with the calendar's colour.
+  const square = first.locator('[data-part="calendar-list.toggle"]');
+  const fill = () => square.evaluate((el) => getComputedStyle(el).backgroundColor);
+  const before = await fill();
   await colours.getByRole("menuitem", { name: "Purple" }).click();
   await expect(menu).toBeHidden();
+  // An open menu keeps the state it was opened with: wait for the change.
+  await expect.poll(fill).not.toBe(before);
   // The colour submenu shows the new colour as chosen.
   await actions.click();
   await menu.getByRole("menuitem", { name: "Colour" }).hover();

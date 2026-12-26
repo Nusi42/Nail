@@ -1,7 +1,8 @@
 import { rmSync } from "node:fs";
+import { availableParallelism } from "node:os";
 import path from "node:path";
 import { defineConfig, devices } from "@playwright/test";
-import { EXPECT_TIMEOUT, TEST_TIMEOUT, WEBKIT_SLOWDOWN } from "./support/budget";
+import { EXPECT_TIMEOUT, MAX_WORKERS, TEST_TIMEOUT, WEBKIT_SLOWDOWN } from "./support/budget";
 import { buildOutputDir, freePort, nailBinary, repoRoot, tempDir } from "./support/nail";
 
 /**
@@ -42,6 +43,8 @@ export default defineConfig({
   // Builds the "Follow up" example plug-in for plugins.spec.ts (M2d).
   globalSetup: "./support/global-setup.ts",
   fullyParallel: true,
+  // Playwright's default (half the cores), up to the suite's limit.
+  workers: Math.min(MAX_WORKERS, Math.max(1, Math.floor(availableParallelism() / 2))),
   timeout: TEST_TIMEOUT,
   expect: { timeout: EXPECT_TIMEOUT },
   forbidOnly: !!process.env.CI,

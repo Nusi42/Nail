@@ -7,6 +7,9 @@ import { withOwnBudget } from "../support/budget";
  * and fails at its own deadline.
  */
 
+/** A timer may fire a little early by the clock that measures it (199 ms of 200). */
+const TIMER_SLACK = 20;
+
 const pause = (ms: number) =>
   new Promise<void>((resolve) => {
     setTimeout(resolve, ms);
@@ -25,7 +28,7 @@ test("work with its own budget adds the time it took to the test's timeout", asy
   expect(during).toBe(before + 5_000);
   // Afterwards only what it took is added.
   const added = test.info().timeout - before;
-  expect(added).toBeGreaterThanOrEqual(200);
+  expect(added).toBeGreaterThanOrEqual(200 - TIMER_SLACK);
   expect(added).toBeLessThan(5_000);
 });
 
@@ -36,7 +39,7 @@ test("work past its deadline fails and gives the time back", async () => {
   ).rejects.toThrow("a stuck step took longer than 300 ms");
   const added = test.info().timeout - before;
   // The deadline's time, not the stuck work's.
-  expect(added).toBeGreaterThanOrEqual(300);
+  expect(added).toBeGreaterThanOrEqual(300 - TIMER_SLACK);
   expect(added).toBeLessThan(5_000);
 });
 

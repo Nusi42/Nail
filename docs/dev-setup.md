@@ -968,8 +968,12 @@ How it works:
   backup in `<config>/backups/layout-<millis>.kdl`; the first `UpdateLayout`
   creates `layout.kdl`, so undoing it deletes the file.
 - Do not run two Playwright runs at once in one checkout (they share
-  `.nail-build/e2e/`). `ERR_NO_BUFFER_SPACE` in a `goto` under full load is
-  an OS socket flake: rerun the spec alone.
+  `.nail-build/e2e/`). `ERR_NO_BUFFER_SPACE` is the OS refusing one
+  connection, seen also with free memory, processor time and ports. A lost
+  start-up script no longer stops the app (`ui/public/start.js` loads the
+  page again); in a `goto` it still fails the test.
+- At most 8 tests run at once (`MAX_WORKERS` in `e2e/support/budget.ts`):
+  more took as long and made servers start too late.
 
 ### Visual regression (M5a, ADR 0106)
 

@@ -79,3 +79,11 @@ export const EXPECT_TIMEOUT = 5_000;
  * Chromium has over its own: three times the budgets.
  */
 export const WEBKIT_SLOWDOWN = 3;
+
+/**
+ * The most tests that run at once. Each brings a browser and mostly its own
+ * `nail serve` with mock servers. On a machine with 32 cores the whole suite
+ * took 4.9 minutes with 8 workers and 4.0 to 5.4 with 16, where servers now
+ * and then needed more than 30 s to start.
+ */
+export const MAX_WORKERS = 8;

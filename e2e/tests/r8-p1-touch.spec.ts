@@ -70,8 +70,10 @@ test("a finger that moves at once scrolls and draws nothing", async ({ page }) =
   const touch = await finger(page);
   const scroll = calendar.locator('[data-part="calendar.scroll"]');
   const before = await scroll.evaluate((el) => el.scrollTop);
-  await touch("touchStart", ...at(30));
-  for (const minute of [10, -20, -60, -120]) await touch("touchMove", ...at(minute));
+  // The first move is sent without waiting for the answer to the touch: a
+  // pause between them on a busy machine is a finger held still, which draws.
+  await Promise.all([touch("touchStart", ...at(30)), touch("touchMove", ...at(-20))]);
+  for (const minute of [-60, -120]) await touch("touchMove", ...at(minute));
   await touch("touchEnd");
   await page.waitForTimeout(700);
   await expect(calendar.locator('[data-part="calendar.draft"]')).toHaveCount(0);
