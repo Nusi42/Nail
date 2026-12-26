@@ -14,9 +14,8 @@ understand and repeat the problem: the Nail version or the commit, the steps, wh
 think it is. Never attach real mail, contacts or account data; describe them
 or use made-up examples.
 
-You will get an answer within a week. Once the problem is fixed, the fix
-ships in a release with a short note, and you are named as the finder if you
-wish.
+Once a problem is fixed, the release notes mention it, and you are named as
+the finder if you wish.
 
 ## What is covered
 
