@@ -196,7 +196,7 @@ crates/nail-config     theme.kdl / layout.kdl / accounts.kdl parsing, defaults, 
                        R10 (ADR 0264): menu `slot` / `hide` and `menu "<name>" extends="default" { hide; move }`
                        (layout.rs, LayoutFile::menu_changes), menu_changes.rs (apply on merge; the menu editor's
                        CustomizeMenu / ResetMenu write-back), render::menu_changes; tests/integration/r10_menus.rs
-crates/nail-store      SQLite metadata (v19), blob store, per-account operation queue with sync-side
+crates/nail-store      SQLite metadata, blob store, per-account operation queue with sync-side
                        merge, threading (JWZ), drafts/outbox + attachments, search filters (ADR 0015);
                        v4: collected addresses, rule runs (undo), MCP clients/grants/audit, saved searches;
                        v5: keyring, trust decisions, Autocrypt peers, vault state, message security,
