@@ -37,6 +37,12 @@ decisions behind each change are in [`docs/adr/`](docs/adr/).
   or files in it are no longer served without the grant, and forwarding one
   needs the `attachments` grant when it has files.
 
+### Fixed — a window that stayed empty
+
+- When a start-up script of the page got lost (one failed connection), the
+  window stayed empty until it was reloaded by hand. The page now loads again
+  by itself, at most three times (`ui/public/start.js`).
+
 ## [0.8.17] — 2026-12-10
 
 ### Security — release files without build-machine paths (ADR 0284)
